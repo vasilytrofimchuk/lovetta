@@ -87,6 +87,11 @@ app.post('/api/chat/stt',
     try {
       const { authenticate } = require('./src/auth-middleware');
       await new Promise((resolve, reject) => authenticate(req, res, (err) => err ? reject(err) : resolve()));
+      // Voice input is an AI call: the same paywall as a message (card #538). This is the live STT route —
+      // the one in tts-api.js is never reached, express.raw here answers first.
+      const { paidFeatureAccess } = require('./src/access-gate');
+      const gate = await paidFeatureAccess(req.userId, 'stt');
+      if (gate.blocked) return res.status(403).json({ error: 'Subscribe to talk to her by voice', code: gate.code });
       const bodyLen = req.body ? req.body.length : 0;
       console.log(`[stt] Received ${bodyLen} bytes, content-type: ${req.headers['content-type']}`);
       if (!req.body || bodyLen < 500) {
@@ -95,8 +100,13 @@ app.post('/api/chat/stt',
       const { transcribeSpeech } = require('./src/ai');
       const ct = req.headers['content-type'] || 'audio/webm';
       const ext = getAudioExtension(ct);
-      const { text } = await transcribeSpeech(req.body, `voice.${ext}`);
+      const { text, durationSec, costUsd } = await transcribeSpeech(req.body, `voice.${ext}`);
       res.json({ text });
+      // Count its cost like every AI call, so it shows in the admin and the free caps (card #538: it was not counted).
+      require('./src/consumption').trackConsumption({
+        userId: req.userId, provider: 'openai', model: 'gpt-4o-mini-transcribe', callType: 'stt', costUsd,
+        metadata: { chars: (text || '').length, audioBytes: bodyLen, durationSec },
+      }).catch((e) => console.warn('[stt] consumption tracking failed:', e.message));
     } catch (err) {
       console.error('[stt] error:', err.message);
       if (!res.headersSent) res.status(400).json({ error: 'Could not transcribe audio' });
