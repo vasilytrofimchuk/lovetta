@@ -47,6 +47,70 @@ router.get('/status', authenticate, async (req, res) => {
   }
 });
 
+// -- GET /api/billing/paywall-preview --------------------
+// What the paywall shows about HER (#809): the girl this user picked or was given — or, if they
+// have none yet, the welcome-flow girl — with her video loop, a voice demo and a first line
+// addressed to him. No chat, nothing free: just who is waiting behind the paywall.
+function firstName(displayName) {
+  const w = String(displayName || '').trim().split(/\s+/)[0] || '';
+  return /^[\p{L}][\p{L}'-]{1,19}$/u.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+}
+
+router.get('/paywall-preview', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.json({ girl: null });
+  try {
+    const { rows: [user] } = await pool.query('SELECT display_name FROM users WHERE id = $1', [req.userId]);
+    const name = firstName(user?.display_name);
+    const { rows: own } = await pool.query(
+      `SELECT uc.id, uc.name, uc.age, uc.avatar_url, uc.video_url,
+              COALESCE(t.demo_audio_url, tv.demo_audio_url) AS demo_audio_url,
+              t.tagline,
+              (SELECT COUNT(*)::int FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                WHERE c.companion_id = uc.id AND m.role = 'user') AS user_messages
+         FROM user_companions uc
+         LEFT JOIN companion_templates t ON t.id = uc.template_id
+         LEFT JOIN LATERAL (
+           SELECT demo_audio_url FROM companion_templates
+            WHERE voice_id = uc.voice_id AND demo_audio_url IS NOT NULL ORDER BY sort_order, id LIMIT 1
+         ) tv ON TRUE
+        WHERE uc.user_id = $1 AND uc.is_active = TRUE
+        ORDER BY ($2::uuid IS NOT NULL AND uc.id = $2::uuid) DESC, uc.created_at DESC
+        LIMIT 1`,
+      [req.userId, /^[0-9a-f-]{36}$/i.test(String(req.query.companionId || '')) ? req.query.companionId : null]
+    );
+    let girl = own[0] ? { ...own[0], isOwn: true } : null;
+    if (!girl) {
+      const { rows: tpl } = await pool.query(
+        `SELECT NULL AS id, name, age, avatar_url, video_url, demo_audio_url, tagline, 0 AS user_messages
+           FROM companion_templates
+          WHERE is_active = TRUE
+          ORDER BY (name = COALESCE((SELECT value #>> '{}' FROM app_settings WHERE key = 'welcome_flow_B_template_name'), 'Lily')) DESC,
+                   sort_order, id
+          LIMIT 1`
+      );
+      girl = tpl[0] ? { ...tpl[0], isOwn: false } : null;
+    }
+    if (!girl) return res.json({ girl: null });
+    const you = name ? `, ${name}` : '';
+    const line = girl.user_messages > 0
+      ? { context: 'bites her lip, phone in hand', text: `I missed you${you}… I still want to hear the rest of your story.` }
+      : { context: 'glances up, half-smiling', text: `I've been waiting for you${you}… I have so much I want to tell you.` };
+    res.json({
+      girl: {
+        id: girl.id, name: girl.name, age: girl.age, tagline: girl.tagline || null,
+        avatarUrl: girl.avatar_url || null, videoUrl: girl.video_url || null,
+        voiceUrl: girl.demo_audio_url || null, isOwn: girl.isOwn,
+        line: line.text, lineContext: line.context,
+      },
+      userName: name || null,
+    });
+  } catch (err) {
+    console.error('[billing] paywall preview error:', err.message);
+    res.json({ girl: null });
+  }
+});
+
 // -- POST /api/billing/ios/sync ---------------------------
 // Ask RevenueCat directly whether this user owns an active subscription and
 // record it, instead of waiting for the webhook. The client calls this right

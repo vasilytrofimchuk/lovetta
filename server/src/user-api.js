@@ -10,6 +10,7 @@ const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { logEvent, EVENT_TYPES } = require('./events');
+const { detectPlatform } = require('./content-levels');
 
 const router = Router();
 
@@ -17,6 +18,15 @@ const router = Router();
 // untrusted client code can't pollute the funnel.
 const CLIENT_EMITTABLE_EVENTS = new Set([
   EVENT_TYPES.PAYWALL_CLOSED_WITHOUT_SUBSCRIBE,
+  // Paywall funnel (#809): shown → CTA tap → store sheet opened → failed / cancelled / paid.
+  EVENT_TYPES.PAYWALL_SHOWN,
+  EVENT_TYPES.PAYWALL_CTA_TAP,
+  EVENT_TYPES.PURCHASE_STARTED,
+  EVENT_TYPES.PURCHASE_FAILED,
+  EVENT_TYPES.PURCHASE_CANCELLED,
+  EVENT_TYPES.PURCHASE_SUCCEEDED,
+  EVENT_TYPES.RESTORE_TAPPED,
+  EVENT_TYPES.PAYWALL_VOICE_PLAYED,
 ]);
 
 // -- POST /api/user/events --------------------------------
@@ -37,6 +47,9 @@ router.post('/events', authenticate, async (req, res) => {
     else if (v === null || ['number', 'boolean'].includes(typeof v)) trimmed[k] = v;
     kept++;
   }
+  // Where it happened is decided here, not by the client: app_store / play_store / web.
+  const platform = detectPlatform(req);
+  trimmed.platform = platform === 'appstore' ? 'ios' : platform === 'playstore' ? 'android' : 'web';
   await logEvent(req.userId, type, trimmed);
   res.json({ ok: true });
 });

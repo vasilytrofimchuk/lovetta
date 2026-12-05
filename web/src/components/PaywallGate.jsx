@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import api from '../lib/api'
 import { getAppPageHeight } from '../lib/layout'
@@ -30,6 +30,7 @@ import PlanModal from './PlanModal'
  */
 export default function PaywallGate({ children }) {
   const navigate = useNavigate()
+  const { companionId } = useParams()
   const { logout } = useAuth()
   const pageHeight = getAppPageHeight(isCapacitor())
   const [status, setStatus] = useState(null)
@@ -94,6 +95,8 @@ export default function PaywallGate({ children }) {
       dismissible={false}
       footer={footer}
       onSuccess={load}
+      surface="hard_gate"
+      companionId={companionId || null}
     />
   )
 }

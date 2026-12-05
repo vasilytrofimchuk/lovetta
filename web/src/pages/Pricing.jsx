@@ -83,6 +83,7 @@ export default function Pricing() {
           }}
           onSuccess={() => navigate('/')}
           fullScreen
+          surface="onboarding"
         />
       </div>
     )
@@ -133,6 +134,7 @@ export default function Pricing() {
         onClose={() => navigate('/')}
         onSuccess={() => navigate('/')}
         fullScreen
+        surface="pricing"
       />
     )
   }

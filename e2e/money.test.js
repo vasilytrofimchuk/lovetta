@@ -1,0 +1,162 @@
+// Money tracking, paywall preview and payer retention notes (#809).
+const { test, expect } = require('@playwright/test');
+const { Pool } = require('pg');
+const { BASE, adminHeaders, createTestUser } = require('./helpers');
+
+const RC_SECRET = process.env.REVENUECAT_SECRET_KEY || 'test-revenuecat-secret';
+const DB_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
+
+function rcEvent(request, event) {
+  return request.post(`${BASE}/api/webhooks/revenuecat`, {
+    headers: { Authorization: `Bearer ${RC_SECRET}`, 'Content-Type': 'application/json' },
+    data: { event },
+  });
+}
+
+async function addCompanion(pool, userId, name = 'Mira') {
+  const { rows } = await pool.query(
+    `INSERT INTO user_companions (user_id, name, personality, avatar_url)
+     VALUES ($1, $2, 'warm and playful', 'https://example.invalid/a.jpg') RETURNING id`,
+    [userId, name]
+  );
+  return rows[0].id;
+}
+
+test.describe('Money tracking (#809)', () => {
+  let pool;
+  test.beforeAll(() => { pool = new Pool({ connectionString: DB_URL }); });
+  test.afterAll(async () => { await pool.end(); });
+
+  test('store webhook records who, store, product, price and environment', async ({ request }) => {
+    const user = await createTestUser(request);
+    const id = `rc_money_${Date.now()}`;
+    const res = await rcEvent(request, {
+      id, type: 'INITIAL_PURCHASE', app_user_id: user.userId, subscriber_id: `sub_${id}`,
+      product_id: 'lovetta_yearly:yearly', store: 'PLAY_STORE', environment: 'PRODUCTION',
+      period_type: 'NORMAL', price: 79.5, currency: 'GBP', price_in_purchased_currency: 64.99,
+      takehome_percentage: 0.85, country_code: 'GB',
+      purchased_at_ms: Date.now(), expiration_at_ms: Date.now() + 365 * 86400000,
+    });
+    expect(res.ok()).toBeTruthy();
+    const { rows: [ev] } = await pool.query('SELECT * FROM billing_events WHERE event_id = $1', [`rc:${id}`]);
+    expect(ev.user_id).toBe(user.userId);
+    expect(ev.store).toBe('play_store');
+    expect(ev.product_id).toBe('lovetta_yearly');
+    expect(ev.plan).toBe('yearly');
+    expect(ev.environment).toBe('production');
+    expect(Number(ev.price_usd)).toBeCloseTo(79.5);
+    expect(ev.currency).toBe('GBP');
+    expect(Number(ev.price_local)).toBeCloseTo(64.99);
+    expect(ev.country).toBe('GB');
+    const { rows: [sub] } = await pool.query(
+      `SELECT store, product_id, purchased_at FROM subscriptions WHERE user_id = $1`, [user.userId]);
+    expect(sub.store).toBe('play_store');
+    expect(sub.product_id).toBe('lovetta_yearly');
+    expect(sub.purchased_at).toBeTruthy();
+  });
+
+  test('auto-renew off queues her note; switching it back on drops it', async ({ request }) => {
+    const user = await createTestUser(request);
+    const base = `rc_cancel_${Date.now()}`;
+    const exp = Date.now() + 30 * 86400000;
+    await rcEvent(request, { id: `${base}_a`, type: 'INITIAL_PURCHASE', app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', price: 19.99, expiration_at_ms: exp });
+    const cancel = await rcEvent(request, { id: `${base}_b`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
+    expect(cancel.ok()).toBeTruthy();
+
+    const { rows: touches } = await pool.query(`SELECT * FROM retention_touches WHERE user_id = $1`, [user.userId]);
+    expect(touches).toHaveLength(1);
+    expect(touches[0].kind).toBe('cancel_save');
+    expect(touches[0].status).toBe('pending');
+    const { rows: [sub] } = await pool.query(`SELECT status, cancelled_at FROM subscriptions WHERE user_id = $1`, [user.userId]);
+    expect(sub.status).toBe('canceling');
+    expect(sub.cancelled_at).toBeTruthy();
+    const { rows: [ev] } = await pool.query(
+      `SELECT metadata FROM user_events WHERE user_id = $1 AND event_type = 'subscription_cancelled'`, [user.userId]);
+    expect(ev.metadata.same_day).toBe(true);
+    expect(ev.metadata.reason).toBe('UNSUBSCRIBE');
+
+    // Switching auto-renew back on drops the pending note.
+    await rcEvent(request, { id: `${base}_c`, type: 'UNCANCELLATION', app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
+    const { rows: [after] } = await pool.query(`SELECT status, skip_reason FROM retention_touches WHERE user_id = $1`, [user.userId]);
+    expect(after.status).toBe('skipped');
+    expect(after.skip_reason).toBe('uncancelled');
+  });
+
+  test('cancel note and day-2 note land in her chat once', async ({ request }) => {
+    process.env.NODE_ENV = 'test';
+    process.env.TEST_DATABASE_URL = DB_URL;
+    const { runRetentionTouches } = require('../server/src/retention');
+
+    // Cancel note
+    const a = await createTestUser(request);
+    await addCompanion(pool, a.userId, 'Mira');
+    const exp = Date.now() + 30 * 86400000;
+    const base = `rc_touch_${Date.now()}`;
+    await rcEvent(request, { id: `${base}_1`, type: 'INITIAL_PURCHASE', app_user_id: a.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
+    await rcEvent(request, { id: `${base}_2`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', app_user_id: a.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
+    await pool.query(`UPDATE retention_touches SET due_at = NOW() - INTERVAL '1 minute' WHERE user_id = $1`, [a.userId]);
+    await runRetentionTouches({ ignoreDaytime: true, userId: a.userId });
+    await runRetentionTouches({ ignoreDaytime: true, userId: a.userId });
+    const { rows: msgsA } = await pool.query(
+      `SELECT m.content, m.proactive_slot FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        WHERE c.user_id = $1 AND m.proactive_slot LIKE 'retention_%'`, [a.userId]);
+    expect(msgsA).toHaveLength(1);
+    expect(msgsA[0].proactive_slot).toBe('retention_cancel_save');
+    expect(msgsA[0].content).not.toMatch(/subscri|discount|\$/i);
+
+    // Day-2 note: bought 48 h ago, never wrote.
+    const b = await createTestUser(request);
+    await addCompanion(pool, b.userId, 'Nora');
+    await rcEvent(request, { id: `${base}_3`, type: 'INITIAL_PURCHASE', app_user_id: b.userId, product_id: 'lovetta_monthly', store: 'PLAY_STORE', purchased_at_ms: Date.now() - 48 * 3600000, expiration_at_ms: exp });
+    await runRetentionTouches({ ignoreDaytime: true, userId: b.userId });
+    await runRetentionTouches({ ignoreDaytime: true, userId: b.userId });
+    const { rows: msgsB } = await pool.query(
+      `SELECT m.proactive_slot FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        WHERE c.user_id = $1 AND m.proactive_slot LIKE 'retention_%'`, [b.userId]);
+    expect(msgsB.map(r => r.proactive_slot)).toEqual(['retention_day2_checkin']);
+    const { rows: [t] } = await pool.query(`SELECT status FROM retention_touches WHERE user_id = $1 AND kind = 'day2_checkin'`, [b.userId]);
+    expect(t.status).toBe('sent');
+  });
+
+  test('paywall preview is about her: own girl first, else the welcome girl', async ({ request }) => {
+    const user = await createTestUser(request);
+    const none = await (await request.get(`${BASE}/api/billing/paywall-preview`, { headers: user.authHeaders })).json();
+    if (none.girl) {
+      expect(none.girl.isOwn).toBe(false);
+      expect(none.girl.line).toContain('waiting for you');
+    }
+    const cid = await addCompanion(pool, user.userId, 'Mira');
+    const own = await (await request.get(`${BASE}/api/billing/paywall-preview?companionId=${cid}`, { headers: user.authHeaders })).json();
+    expect(own.girl.name).toBe('Mira');
+    expect(own.girl.isOwn).toBe(true);
+    expect(own.girl.id).toBe(cid);
+    expect(own.girl.line).toMatch(/waiting for you/);
+  });
+
+  test('paywall funnel events are accepted with server-side platform; others refused', async ({ request }) => {
+    const user = await createTestUser(request);
+    for (const type of ['paywall_shown', 'paywall_cta_tap', 'purchase_started', 'purchase_failed']) {
+      const r = await request.post(`${BASE}/api/user/events`, {
+        headers: { ...user.authHeaders, 'X-Lovetta-Platform': 'android-native' },
+        data: { type, metadata: { surface: 'hard_gate', plan: 'yearly', platform: 'spoofed' } },
+      });
+      expect(r.ok()).toBeTruthy();
+    }
+    const bad = await request.post(`${BASE}/api/user/events`, { headers: user.authHeaders, data: { type: 'signup' } });
+    expect(bad.status()).toBe(400);
+    const { rows } = await pool.query(
+      `SELECT event_type, metadata FROM user_events WHERE user_id = $1 AND event_type LIKE ANY(ARRAY['paywall_%','purchase_%'])`, [user.userId]);
+    expect(rows).toHaveLength(4);
+    expect(rows.every(r => r.metadata.platform === 'android')).toBe(true);
+  });
+
+  test('admin money endpoint answers', async ({ request }) => {
+    const res = await request.get(`${BASE}/api/admin/money?days=7`, { headers: adminHeaders() });
+    expect(res.ok()).toBeTruthy();
+    const d = await res.json();
+    expect(d.funnel).toHaveProperty('paywall_shown');
+    expect(Array.isArray(d.byPlatform)).toBe(true);
+    expect(Array.isArray(d.revenue)).toBe(true);
+    expect(Array.isArray(d.touches)).toBe(true);
+  });
+});

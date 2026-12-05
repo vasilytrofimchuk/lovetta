@@ -707,6 +707,167 @@ router.get('/funnel', async (req, res) => {
   }
 });
 
+// -- GET /api/admin/money?days=7|30 -----------------------
+// Paywall funnel and store money (#809): signups → paywall shown → CTA tap → store sheet
+// opened → paid, by platform and country; revenue by month from billing_events; renewals;
+// same-day cancels; payer retention notes and what came of them.
+const MONEY_TEST_FILTER = `(
+  u.email IS NULL OR (
+    u.email NOT ILIKE '%@example.com' AND u.email NOT ILIKE '%@test.com'
+    AND u.email NOT ILIKE 'conativer+%@gmail.com' AND u.email <> 'conativer@gmail.com'
+    AND u.email NOT ILIKE '%+test%@%' AND u.email NOT ILIKE '%+e2e%@%'
+  )
+)`;
+
+router.get('/money', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.json({});
+  try {
+    const days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 30));
+    const stage = (type) => `EXISTS (SELECT 1 FROM user_events e WHERE e.user_id = c.id AND e.event_type = '${type}')`;
+    const cohort = `
+      WITH c AS (
+        SELECT u.id, u.created_at,
+               CASE WHEN u.device_type = 'ios' THEN 'ios'
+                    WHEN u.device_type = 'android' THEN 'android'
+                    WHEN u.device_type LIKE 'web%' THEN 'web'
+                    ELSE 'unknown' END AS platform,
+               COALESCE(NULLIF(u.country, ''), '??') AS country
+          FROM users u
+         WHERE u.created_at >= NOW() - make_interval(days => $1)
+           AND u.deleted_at IS NULL AND ${MONEY_TEST_FILTER}
+      )`;
+    const cols = `
+        COUNT(*)::int AS signups,
+        COUNT(*) FILTER (WHERE ${stage('paywall_shown')})::int AS paywall_shown,
+        COUNT(*) FILTER (WHERE ${stage('paywall_cta_tap')})::int AS cta_tap,
+        COUNT(*) FILTER (WHERE ${stage('purchase_started')})::int AS purchase_started,
+        COUNT(*) FILTER (WHERE ${stage('purchase_failed')})::int AS purchase_failed,
+        COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = c.id
+                          AND s.payment_provider IN ('revenuecat', 'stripe')))::int AS paid`;
+
+    const [total, byPlatform, byCountry] = await Promise.all([
+      pool.query(`${cohort} SELECT ${cols} FROM c`, [days]),
+      pool.query(`${cohort} SELECT platform, ${cols} FROM c GROUP BY platform ORDER BY signups DESC`, [days]),
+      pool.query(`${cohort} SELECT country, ${cols} FROM c GROUP BY country ORDER BY signups DESC LIMIT 15`, [days]),
+    ]);
+
+    // Revenue by month — only events that carry a price (recorded since v73).
+    const { rows: revenue } = await pool.query(
+      `SELECT to_char(date_trunc('month', COALESCE(event_at, processed_at)), 'YYYY-MM') AS month,
+              COALESCE(store, '?') AS store,
+              COUNT(*) FILTER (WHERE event_type IN ('revenuecat:INITIAL_PURCHASE'))::int AS new_subs,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:RENEWAL')::int AS renewals,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:NON_RENEWING_PURCHASE')::int AS tips,
+              ROUND(COALESCE(SUM(price_usd) FILTER (WHERE event_type IN ('revenuecat:INITIAL_PURCHASE','revenuecat:RENEWAL','revenuecat:NON_RENEWING_PURCHASE','revenuecat:PRODUCT_CHANGE') AND price_usd > 0), 0), 2)::float AS gross_usd,
+              ROUND(COALESCE(SUM(price_usd * COALESCE(takehome_pct, 0.7)) FILTER (WHERE event_type IN ('revenuecat:INITIAL_PURCHASE','revenuecat:RENEWAL','revenuecat:NON_RENEWING_PURCHASE','revenuecat:PRODUCT_CHANGE') AND price_usd > 0), 0), 2)::float AS net_usd,
+              ROUND(COALESCE(-SUM(price_usd) FILTER (WHERE price_usd < 0), 0), 2)::float AS refunds_usd
+         FROM billing_events
+        WHERE price_usd IS NOT NULL AND COALESCE(environment, 'production') = 'production'
+        GROUP BY 1, 2 ORDER BY 1 DESC, 2`
+    );
+
+    // Store event counts by month — all history (event type has always been recorded).
+    const { rows: eventsByMonth } = await pool.query(
+      `SELECT to_char(date_trunc('month', processed_at), 'YYYY-MM') AS month,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:INITIAL_PURCHASE')::int AS initial,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:RENEWAL')::int AS renewals,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:CANCELLATION')::int AS cancellations,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:UNCANCELLATION')::int AS uncancellations,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:EXPIRATION')::int AS expirations,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:BILLING_ISSUE')::int AS billing_issues,
+              COUNT(*) FILTER (WHERE event_type = 'revenuecat:NON_RENEWING_PURCHASE')::int AS tips,
+              COUNT(*) FILTER (WHERE event_type LIKE 'revenuecat:%' AND environment = 'sandbox')::int AS sandbox
+         FROM billing_events
+        WHERE event_type LIKE 'revenuecat:%'
+        GROUP BY 1 ORDER BY 1 DESC LIMIT 12`
+    );
+
+    // Purchases in the window and how many switched auto-renew off within 24 h.
+    const { rows: [cancels] } = await pool.query(
+      `SELECT COUNT(*)::int AS purchases,
+              COUNT(*) FILTER (WHERE s.cancelled_at IS NOT NULL)::int AS cancelled,
+              COUNT(*) FILTER (WHERE s.cancelled_at IS NOT NULL AND s.cancelled_at < s.purchased_at + INTERVAL '24 hours')::int AS cancelled_same_day
+         FROM subscriptions s JOIN users u ON u.id = s.user_id
+        WHERE s.payment_provider = 'revenuecat' AND s.purchased_at >= NOW() - make_interval(days => $1)
+          AND ${MONEY_TEST_FILTER}`,
+      [days]
+    );
+    const { rows: cancelEvents } = await pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE (metadata->>'same_day')::boolean)::int AS same_day,
+              COUNT(*) FILTER (WHERE metadata->>'reason' = 'UNSUBSCRIBE')::int AS by_user
+         FROM user_events WHERE event_type = 'subscription_cancelled'
+          AND created_at >= NOW() - make_interval(days => $1)`,
+      [days]
+    );
+
+    const { rows: byStore } = await pool.query(
+      `SELECT COALESCE(store, '?') AS store,
+              COUNT(*) FILTER (WHERE status IN ('active','canceling','trialing') AND (current_period_end IS NULL OR current_period_end > NOW()))::int AS active,
+              COUNT(*) FILTER (WHERE status = 'canceling' AND (current_period_end IS NULL OR current_period_end > NOW()))::int AS canceling,
+              COUNT(*)::int AS ever
+         FROM subscriptions GROUP BY 1 ORDER BY ever DESC`
+    );
+
+    const { rows: touches } = await pool.query(
+      `SELECT t.kind,
+              COUNT(*) FILTER (WHERE t.status = 'sent')::int AS sent,
+              COUNT(*) FILTER (WHERE t.status = 'pending')::int AS pending,
+              COUNT(*) FILTER (WHERE t.status = 'skipped')::int AS skipped,
+              COUNT(*) FILTER (WHERE t.status = 'sent' AND EXISTS (
+                SELECT 1 FROM messages m WHERE m.conversation_id = t.conversation_id AND m.role = 'user'
+                   AND m.created_at > t.sent_at AND m.created_at < t.sent_at + INTERVAL '72 hours'))::int AS replied_72h,
+              COUNT(*) FILTER (WHERE t.status = 'sent' AND t.kind = 'cancel_save' AND EXISTS (
+                SELECT 1 FROM user_events e WHERE e.user_id = t.user_id AND e.event_type = 'subscription_uncancelled'
+                   AND e.created_at > t.sent_at))::int AS uncancelled_after
+         FROM retention_touches t
+        WHERE t.created_at >= NOW() - make_interval(days => $1)
+        GROUP BY t.kind ORDER BY t.kind`,
+      [days]
+    );
+
+    const { rows: failures } = await pool.query(
+      `SELECT COALESCE(metadata->>'platform', '?') AS platform,
+              COALESCE(metadata->>'readable_code', metadata->>'code', '') AS code,
+              LEFT(COALESCE(metadata->>'reason', ''), 120) AS reason,
+              COUNT(*)::int AS n, COUNT(DISTINCT user_id)::int AS users
+         FROM user_events WHERE event_type = 'purchase_failed'
+          AND created_at >= NOW() - make_interval(days => $1)
+        GROUP BY 1, 2, 3 ORDER BY n DESC LIMIT 15`,
+      [days]
+    );
+
+    res.json({
+      days,
+      funnel: total.rows[0],
+      byPlatform: byPlatform.rows,
+      byCountry: byCountry.rows,
+      revenue,
+      eventsByMonth,
+      cancels: { ...cancels, events: cancelEvents[0] || {} },
+      byStore,
+      touches,
+      failures,
+    });
+  } catch (err) {
+    console.error('[admin] money error:', err.message);
+    res.status(500).json({ error: 'Failed to load money stats' });
+  }
+});
+
+// -- POST /api/admin/billing/refresh-stores ---------------
+// Correct subscriptions.store/product/purchase date from RevenueCat's own records.
+router.post('/billing/refresh-stores', async (req, res) => {
+  try {
+    const { refreshStoresFromRevenueCat } = require('./billing');
+    res.json(await refreshStoresFromRevenueCat());
+  } catch (err) {
+    console.error('[admin] refresh-stores error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // -- GET /api/admin/online-history ------------------------
 router.get('/online-history', async (req, res) => {
   const pool = getPool();
