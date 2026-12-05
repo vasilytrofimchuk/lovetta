@@ -1942,7 +1942,13 @@
         rows.forEach(function(r) {
           html += '<tr>' + cols.map(function(c) {
             var v = typeof c.value === 'function' ? c.value(r) : r[c.key];
-            return '<td>' + esc(v == null ? '—' : String(v)) + '</td>';
+            var full = v == null ? '—' : String(v);
+            // A long cell (a whole provider error body) is cut with the full text on hover, so it cannot
+            // stretch the section and the page sideways (card #204).
+            if (c.max && full.length > c.max) {
+              return '<td title="' + esc(full).replace(/"/g, '&quot;') + '" style="word-break:break-word;overflow-wrap:anywhere">' + esc(full.slice(0, c.max)) + '…</td>';
+            }
+            return '<td>' + esc(full) + '</td>';
           }).join('') + '</tr>';
         });
         return html + '</table></div>';
@@ -1973,7 +1979,7 @@
           { key: 'converted', label: 'Converted' }
         ], 'No value prompts');
         document.getElementById('chat-insights-media').innerHTML = simpleTable(data.mediaFailures || [], [
-          { key: 'reason', label: 'Reason' },
+          { key: 'reason', label: 'Reason', max: 120 },
           { key: 'count', label: 'Messages' }
         ], 'No media failures');
         // Wide tables scroll inside their own box on a phone instead of pushing the page (checker, 07.11):
