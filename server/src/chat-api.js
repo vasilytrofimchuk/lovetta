@@ -29,6 +29,8 @@ const {
   buildTabooPolicyPrompt,
   detectMediaIntent,
   isResponseTooSimilar,
+  findRepeatedAction,
+  dropLeadingAction,
   maybeCreateValuePrompt,
   sanitizeMediaPromise,
   updateSceneState,
@@ -619,14 +621,22 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
         platform,
         subscription: sub,
       });
-      if (aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages)) {
-        qualityFlags.push('rewritten_repetition');
-        aiResult = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt(), aiMessages, {
+      const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
+      const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
+        ? findRepeatedAction(aiResult?.content, recentMessages) : null;
+      if (tooSimilar || repeatedAction) {
+        qualityFlags.push(tooSimilar ? 'rewritten_repetition' : 'rewritten_action_repeat');
+        aiResult = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
           userId: req.userId,
           companionId: companion.id,
           platform,
           subscription: sub,
         });
+      }
+      // Still the same opening action after a rewrite: drop it rather than show it again.
+      if (actionsEnabled && aiResult?.content && !aiResult.minorSafetyBlocked && findRepeatedAction(aiResult.content, recentMessages)) {
+        aiResult = { ...aiResult, content: dropLeadingAction(aiResult.content) };
+        qualityFlags.push('dropped_action_repeat');
       }
     } finally {
       clearInterval(heartbeat);
@@ -923,9 +933,12 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
         shouldRequestTip: aiResult.shouldRequestTip || false,
         mediaBlocked: aiResult.mediaBlocked || false,
       };
-      if (aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages)) {
-        qualityFlags.push('rewritten_repetition');
-        const retry = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt(), aiMessages, {
+      const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
+      const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
+        ? findRepeatedAction(aiResult?.content, recentMessages) : null;
+      if (tooSimilar || repeatedAction) {
+        qualityFlags.push(tooSimilar ? 'rewritten_repetition' : 'rewritten_action_repeat');
+        const retry = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
           userId: req.userId,
           companionId: companion.id,
           platform,
@@ -936,6 +949,10 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
           shouldRequestTip: retry.shouldRequestTip || false,
           mediaBlocked: retry.mediaBlocked || false,
         };
+      }
+      if (actionsEnabled && doneData.fullText && !aiResult?.minorSafetyBlocked && findRepeatedAction(doneData.fullText, recentMessages)) {
+        doneData.fullText = dropLeadingAction(doneData.fullText);
+        qualityFlags.push('dropped_action_repeat');
       }
     } finally {
       clearInterval(heartbeat);
@@ -1167,6 +1184,9 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
     }
 
     if (!aborted && aiResult) {
+      if (actionsEnabled && aiResult.content && !aiResult.minorSafetyBlocked && findRepeatedAction(aiResult.content, recentMessages)) {
+        aiResult = { ...aiResult, content: dropLeadingAction(aiResult.content) };
+      }
       let { cleanText, mediaRequest } = parseMediaTags(aiResult.content);
 
       // Strip actions before sending to client if user disabled them

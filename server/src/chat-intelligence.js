@@ -149,8 +149,63 @@ function buildTabooPolicyPrompt({ analysis, platform = 'web', level = 2 } = {}) 
   };
 }
 
-function buildAntiRepetitionPrompt() {
-  return '\nREWRITE REQUIRED: Your last draft repeated recent phrasing. Write a fresh response with different wording, one new emotional or scene beat, and no recycled opening.';
+function buildAntiRepetitionPrompt({ repeatedAction = null } = {}) {
+  let prompt = '\nREWRITE REQUIRED: Your last draft repeated recent phrasing. Write a fresh response with different wording, one new emotional or scene beat, and no recycled opening.';
+  if (repeatedAction) {
+    prompt += `\nYour opening *action* ("${String(repeatedAction).slice(0, 80)}") repeats one you already used. Start with a different, short action — another gesture, not the same one reworded — or none.`;
+  }
+  return prompt;
+}
+
+// Fixed lines the app writes itself (minor-safety refusal, win-back note) — not the model repeating itself.
+const FIXED_ACTIONS = new Set(['steps back, serious', 'sends a quiet note']);
+
+function leadingAction(text) {
+  const m = String(text || '').match(/^\s*\*([^*]{2,200})\*/);
+  return m ? m[1].trim() : null;
+}
+
+function actionTokens(action) {
+  return String(action || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w && !['a', 'an', 'the', 'my', 'her', 'his', 'your', 'and', 'with', 'at', 'to', 'of', 'on', 'in', 'she', 'i'].includes(w));
+}
+
+/**
+ * Does the candidate reply open with the same *action* as one of the last 3 replies? Exact, a prefix
+ * of it (the stored line is cut to ~8 words) or a near rewording counts (audit #809: 111 replies
+ * repeated the previous action word for word).
+ * @returns {string|null} the repeated action, or null
+ */
+function findRepeatedAction(candidate, recentMessages = []) {
+  const action = leadingAction(candidate);
+  if (!action) return null;
+  const cand = actionTokens(action);
+  if (cand.length < 2) return null;
+  const previous = recentMessages
+    .filter(m => m.role === 'assistant')
+    .slice(-3)
+    .map(m => m.context_text || leadingAction(m.content))
+    .filter(a => a && !FIXED_ACTIONS.has(String(a).trim().toLowerCase()));
+  for (const prev of previous) {
+    const p = actionTokens(prev);
+    if (p.length < 2) continue;
+    const a = cand.join(' ');
+    const b = p.join(' ');
+    if (a === b) return action;
+    const shorter = cand.length <= p.length ? cand : p;
+    const longer = cand.length <= p.length ? p : cand;
+    if (shorter.length >= 3 && longer.slice(0, shorter.length).join(' ') === shorter.join(' ')) return action;
+    if (Math.min(cand.length, p.length) >= 3 && jaccard(cand, p) >= 0.7) return action;
+  }
+  return null;
+}
+
+/** Remove the leading *action* from a reply (used when a rewrite still repeated it). */
+function dropLeadingAction(text) {
+  return String(text || '').replace(/^\s*\*[^*]{2,200}\*\s*/, '');
 }
 
 function normalizeForSimilarity(text) {
@@ -364,6 +419,8 @@ module.exports = {
   detectLanguage,
   detectMediaIntent,
   isResponseTooSimilar,
+  findRepeatedAction,
+  dropLeadingAction,
   maybeCreateValuePrompt,
   sanitizeMediaPromise,
   updateSceneState,

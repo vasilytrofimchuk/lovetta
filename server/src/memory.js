@@ -351,8 +351,10 @@ function extractFactsWithRegex(messages, companionName) {
     // Name: "my name is X", "I'm X, nice to meet"
     const nameMatch = text.match(/(?:my name is|call me) ([A-Z][a-z]{1,15})\b/i)
       || text.match(/(?:I'?m |I am )([A-Z][a-z]{1,15}),?\s*(?:nice|pleased|good)/i);
-    if (nameMatch && nameMatch[1].toLowerCase() !== companionLower) {
-      facts.push({ category: 'identity', fact: `User's name is ${nameMatch[1]}` });
+    const regexName = nameMatch ? nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1).toLowerCase() : null;
+    // "call me daddy" is not a name. The user said it himself, so it may replace an older name.
+    if (regexName && isPlausibleName(regexName) && regexName.toLowerCase() !== companionLower) {
+      facts.push({ category: 'identity', fact: `User's name is ${regexName}`, selfStated: true });
     }
 
     // Age
@@ -426,9 +428,11 @@ function extractFactsWithRegex(messages, companionName) {
       if (numMatch && bevMatch) facts.push({ category: 'preferences', fact: `User drinks ${numMatch[1]} cups of ${bevMatch[1]} daily` });
     }
 
-    // Learning
-    const learnMatch = text.match(/(?:started |been )?learning (\w+(?:\s\w+)?)/i);
-    if (learnMatch) facts.push({ category: 'life', fact: `User is learning ${learnMatch[1]}` });
+    // Learning — "learning something", "learning to trust you" are not facts (audit #809)
+    const learnMatch = text.match(/\bi(?:'?m| am| started| have been|'ve been)? (?:started |been )?learning (\w+(?:\s\w+)?)/i);
+    if (learnMatch && !/^(?:something|stuff|things?|more|it|that|this|how|to|about|from|a lot|so|you|your|what)\b/i.test(learnMatch[1])) {
+      facts.push({ category: 'life', fact: `User is learning ${learnMatch[1]}` });
+    }
 
     // Friend: "friend Tom", "best friend X"
     const friendMatch = text.match(/(?:best )?friend (\b[A-Z][a-z]+)/);
@@ -479,47 +483,7 @@ async function extractFactsFromChunkAI(pool, conversationId, companionId, userId
   const cleanMsg = (text) => text.replace(/\*[^*]+\*/g, '').replace(/^["']|["']$/g, '').trim();
   const messagesText = messages.map(m => `- ${cleanMsg(m.content)}`).join('\n');
 
-  const systemPrompt = `Extract persistent facts about the USER (human) from the messages below. "${companionName}" is the AI companion, NOT the user.
-Return a JSON array of objects with "category" and "fact" keys.
-
-Categories (pick the most specific one):
-- identity     — name, age, birthday, location, nationality, zodiac, languages
-- life         — job, family members, pets, hobbies, daily habits, dreams, goals, allergies
-- preferences  — favorite movies, music, food, books, sports, general tastes
-- relationship — what the user calls ${companionName} (pet names, address style),
-                 ${companionName}'s pet names for the user,
-                 the user's own persona/name inside roleplay (e.g. "calls himself Virdi"),
-                 roleplay relationship frame (brother/sister, boyfriend, etc.)
-- intimacy     — recurring kinks, favorite intimate scenarios, roleplay themes
-                 (family RP, hypnosis, submission, dominance, etc.),
-                 narrative style (first-person action, third-person, dialogue-heavy)
-
-EXTRACT:
-- Anything the user has said about themselves that is consistent across messages.
-- Patterns in how the user addresses or is addressed by ${companionName}.
-- Recurring themes, scenarios, or tones the user initiates.
-
-DO NOT EXTRACT:
-- Single-turn requests or asks ("user wants a photo now")
-- Temporary emotions ("user feels happy today")
-- Conversation flow events ("user responded", "user agreed")
-- Placeholder values ("not mentioned", "unknown")
-
-Intimacy/relationship facts ARE valid and must be captured when they recur. They help the companion feel like it actually knows the user. The surface-level content rules elsewhere control what the companion says — that's separate.
-
-Example output:
-[
-  {"category":"identity","fact":"User's name is Alex"},
-  {"category":"life","fact":"User has a cat named Whiskers"},
-  {"category":"preferences","fact":"User's favorite movie is Inception"},
-  {"category":"relationship","fact":"User calls ${companionName} 'big sis'"},
-  {"category":"relationship","fact":"User's roleplay persona is 'Virdi'"},
-  {"category":"intimacy","fact":"User enjoys sibling roleplay scenarios"},
-  {"category":"intimacy","fact":"User prefers long first-person narrative scenes"}
-]
-
-Only extract facts that are explicitly stated or clearly recurrent. Do NOT invent.
-${existingText}`;
+  const systemPrompt = buildExtractionPrompt(companionName, existingText);
 
   const { plainChatCompletion, getAISettings } = require('./ai');
   const settings = await getAISettings();
@@ -567,7 +531,7 @@ ${existingText}`;
     metadata: { type: 'fact_extraction', factsCount: factsJson.length },
   });
 
-  return saveExtractedFacts(pool, conversationId, factsJson.slice(0, 15), messages[messages.length - 1]?.id);
+  return saveExtractedFacts(pool, conversationId, factsJson.slice(0, 8).map(f => ({ category: f?.category, fact: f?.fact })), messages[messages.length - 1]?.id);
 }
 
 // -- Save facts to DB (shared by regex + AI) ----------------------
@@ -577,9 +541,22 @@ ${existingText}`;
 // Both are level-gated in buildMemoryContext — extraction is unconditional.
 const VALID_CATEGORIES = new Set(['identity', 'preferences', 'life', 'relationship', 'intimacy']);
 
-// Reject junk facts that are conversation events, not persistent user attributes.
-// Note: intimacy vocabulary is ALLOWED — audit found that blocking it caused
-// 47% memory-miss on long RP conversations. Gating happens at injection.
+// Reject junk facts that are conversation events or passing scene beats, not lasting facts about the user.
+// Note: intimacy PREFERENCES are allowed ("likes being dominated") — what happened in one scene is not
+// (audit #809: 68% of stored facts were role-play beats like "User initiates … during the scene").
+const JUNK_RES = [
+  /^user is learning (?:something|stuff|things?|more|it|that|this|how|to|about|a lot|so)\b/i,
+  /^user (?:mentioned|talked about|said|told|asked|answered|replied|responded|continued|returned)\b/i,
+  /^user (?:wants|asked for|requests?|requested) (?:a |another |to see |more )?(?:photo|pic|picture|video|selfie|nude)s?\b/i,
+  /^user is (?:currently|now|right now|waiting|about to|getting|starting to|in the middle of)\b/i,
+  /\b(?:right now|at the moment|this time|in this scene|during this scene|in the current scene|in this moment)\b/i,
+  // A physical beat narrated in one scene ("User kisses Lily's neck", "User slides his hand …")
+  /^user (?:kisses|kissed|touches|touched|grabs|grabbed|pulls|pulled|pushes|pushed|presses|pressed|slides|slid|lifts|lifted|thrusts|thrusted|moves|moved|reaches|reached|leans|leaned|carries|carried|lays|laid|holds|held|strokes|stroked|licks|licked|bites|bit|spanks|spanked|undresses|undressed|removes|removed|walks|walked|sits|sat|stands|stood|wakes|woke|hugs|hugged|cums|came|climaxe[sd]|finishe[sd])\b/i,
+  /^user (?:narrates|narrated|describes|described|initiates|initiated|directs|directed|shares|shared|experiences|experienced|expresses|expressed|engages in sexually|verbalizes|uses highly)\b/i,
+  /^user (?:is|was|feels|felt) (?:aroused|horny|turned on|hard|wet|excited|nervous|happy|sad|tired|sleepy|bored|lonely|desperate)\b/i,
+  /\bwhile pretending\b/i,
+];
+
 function isJunkFact(fact) {
   if (fact.length < 10) return true;
   const lower = fact.toLowerCase();
@@ -594,7 +571,16 @@ function isJunkFact(fact) {
   if (junkPrefixes.some(p => lower.startsWith(p))) return true;
   // Reject placeholders
   if (/not mentioned|not specified|not provided|not stated|unknown|n\/a/i.test(fact)) return true;
+  if (JUNK_RES.some(re => re.test(fact))) return true;
   return false;
+}
+
+// "User's name is X", "User is named X", "User goes by X" — one name per chat.
+const NAME_FACT_RE = /^user(?:'s|s)?\s+(?:(?:real |first |actual )?name\s+is|is\s+(?:named|called)|goes\s+by)\s+["']?([A-Za-z][A-Za-z'-]{1,19})["']?\s*\.?$/i;
+
+function nameFromFact(fact) {
+  const m = String(fact || '').trim().match(NAME_FACT_RE);
+  return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : null;
 }
 
 // Extract a dedup key from a fact: use the subject + topic words (not just "User")
@@ -602,6 +588,7 @@ function isJunkFact(fact) {
 // "User is a software engineer" → "user software engineer"
 // "User's favorite movie is Interstellar" → "user's favorite movie"
 function factKey(fact) {
+  if (nameFromFact(fact)) return "user's name";
   const lower = fact.toLowerCase();
   // Try "User's X is Y" pattern — key = "user's x"
   const possessiveMatch = lower.match(/^user'?s?\s+(\w+(?:\s+\w+)?)\s+(?:is|are)\b/);
@@ -616,16 +603,92 @@ function factKey(fact) {
   return lower.split(/\s+/).slice(0, 5).join(' ');
 }
 
+const SIM_STOP = new Set(['user', 'users', "user's", 'the', 'a', 'an', 'and', 'or', 'of', 'to', 'in', 'on', 'with', 'for',
+  'is', 'are', 'was', 'his', 'her', 'their', 'him', 'he', 'she', 'they', 'them', 'that', 'this', 'as', 'by', 'at',
+  'during', 'often', 'frequently', 'regularly', 'recurring', 'recurrently', 'repeatedly', 'usually', 'always', 'also',
+  'very', 'really', 'likes', 'like', 'enjoys', 'enjoy', 'prefers', 'prefer', 'loves', 'love']);
+
+function stem(w) {
+  return w.replace(/(?:ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1');
+}
+
+function factTokens(fact) {
+  return [...new Set(String(fact || '').toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/)
+    .filter(w => w.length > 1 && !SIM_STOP.has(w)).map(stem).filter(w => w.length > 1))];
+}
+
+/**
+ * How alike two facts are, 0..1: the larger of word overlap (Jaccard) and how much of the shorter
+ * fact the longer one contains. "User enjoys sibling roleplay" vs "User frequently enjoys sibling
+ * roleplay scenarios" → about 0.67 / 1.0.
+ */
+function factSimilarity(a, b) {
+  const ta = factTokens(a);
+  const tb = factTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const setB = new Set(tb);
+  const overlap = ta.filter(t => setB.has(t)).length;
+  const jac = overlap / (ta.length + tb.length - overlap);
+  const contain = Math.min(ta.length, tb.length) >= 3 ? overlap / Math.min(ta.length, tb.length) : 0;
+  return Math.max(jac, contain);
+}
+
+const NEAR_DUPLICATE = 0.6;
+// Intimacy facts beyond this per chat replace the oldest intimacy fact instead of growing the list.
+const MAX_INTIMACY_FACTS = 12;
+
+/**
+ * Store facts. A fact that matches an existing one by key, or nearly by wording, updates it.
+ * The user's name is special: one per chat, and only the user himself ("my name is X", "call me X")
+ * can change it — a role-play side character calling him another name does not (audit #809).
+ */
 async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId) {
   let saved = 0;
+  let profileName;
 
   for (const item of factsJson) {
-    if (!item.category || !item.fact) continue;
-    const category = String(item.category).toLowerCase().trim();
-    const fact = String(item.fact).trim();
+    if (!item || !item.category || !item.fact) continue;
+    let category = String(item.category).toLowerCase().trim();
+    let fact = String(item.fact).trim();
     if (!VALID_CATEGORIES.has(category)) continue;
     if (!fact || fact.length > 500) continue;
     if (isJunkFact(fact)) continue;
+
+    const newName = nameFromFact(fact);
+    if (newName) {
+      if (!isPlausibleName(newName)) continue;
+      category = 'identity';
+      fact = `User's name is ${newName}`;
+      const { rows: allFacts } = await pool.query(
+        `SELECT id, fact FROM companion_memories WHERE conversation_id = $1`, [conversationId]);
+      const nameRows = allFacts.filter(e => nameFromFact(e.fact));
+      if (nameRows.length) {
+        const same = nameRows.find(e => nameFromFact(e.fact).toLowerCase() === newName.toLowerCase());
+        if (same) {
+          await pool.query(`UPDATE companion_memories SET updated_at = NOW() WHERE id = $1`, [same.id]);
+          continue;
+        }
+        if (!item.selfStated) continue; // someone in the story called him that — keep his name
+        await pool.query(
+          `UPDATE companion_memories SET fact = $1, category = 'identity', updated_at = NOW(), source_message_id = $2 WHERE id = $3`,
+          [fact, lastMessageId, nameRows[0].id]);
+        if (nameRows.length > 1) {
+          await pool.query(`DELETE FROM companion_memories WHERE id = ANY($1::uuid[])`, [nameRows.slice(1).map(r => r.id)]).catch(() =>
+            pool.query(`DELETE FROM companion_memories WHERE id = ANY($1::int[])`, [nameRows.slice(1).map(r => r.id)]));
+        }
+        continue;
+      }
+      // No name yet: a guessed name must agree with the name in his profile, when there is one.
+      if (!item.selfStated) {
+        if (profileName === undefined) {
+          const { rows: pr } = await pool.query(
+            `SELECT up.display_name FROM conversations c LEFT JOIN user_profile up ON up.user_id = c.user_id WHERE c.id = $1`,
+            [conversationId]).catch(() => ({ rows: [] }));
+          profileName = pr[0]?.display_name || null;
+        }
+        if (profileName && profileName.toLowerCase() !== newName.toLowerCase()) continue;
+      }
+    }
 
     const { rows: existing } = await pool.query(
       `SELECT id, fact FROM companion_memories WHERE conversation_id = $1 AND category = $2`,
@@ -633,7 +696,15 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
     );
 
     const key = factKey(fact);
-    const match = existing.find(e => factKey(e.fact) === key);
+    let match = existing.find(e => factKey(e.fact) === key);
+    if (!match && !newName) {
+      let best = 0;
+      for (const e of existing) {
+        if (nameFromFact(e.fact)) continue;
+        const sim = factSimilarity(fact, e.fact);
+        if (sim >= NEAR_DUPLICATE && sim > best) { best = sim; match = e; }
+      }
+    }
 
     if (match) {
       await pool.query(
@@ -641,19 +712,27 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
         [fact, lastMessageId, match.id]
       );
     } else {
-      const { rows: totalCount } = await pool.query(
-        `SELECT COUNT(*) as cnt FROM companion_memories WHERE conversation_id = $1`,
-        [conversationId]
-      );
-      if (parseInt(totalCount[0].cnt) >= MAX_FACTS) {
+      if (category === 'intimacy' && existing.length >= MAX_INTIMACY_FACTS) {
         await pool.query(
-        // Who the user is (name, age, job) is rarely repeated, so it went first under the old
-        // least-recently-touched rule (audit #809: 38 capped chats without a name) — evict it last.
-        `DELETE FROM companion_memories WHERE id = (
-            SELECT id FROM companion_memories WHERE conversation_id = $1
-            ORDER BY (category = 'identity'), updated_at ASC LIMIT 1
-          )`, [conversationId]
+          `DELETE FROM companion_memories WHERE id = (
+             SELECT id FROM companion_memories WHERE conversation_id = $1 AND category = 'intimacy'
+             ORDER BY updated_at ASC LIMIT 1)`, [conversationId]);
+      } else {
+        const { rows: totalCount } = await pool.query(
+          `SELECT COUNT(*) as cnt FROM companion_memories WHERE conversation_id = $1`,
+          [conversationId]
         );
+        if (parseInt(totalCount[0].cnt) >= MAX_FACTS) {
+          await pool.query(
+          // Who the user is (name, age, job) is rarely repeated, so it went first under the old
+          // least-recently-touched rule (audit #809: 38 capped chats without a name) — evict it last;
+          // scene-ish intimacy facts go first.
+          `DELETE FROM companion_memories WHERE id = (
+              SELECT id FROM companion_memories WHERE conversation_id = $1
+              ORDER BY (category = 'identity'), (category <> 'intimacy'), updated_at ASC LIMIT 1
+            )`, [conversationId]
+          );
+        }
       }
       await pool.query(
         `INSERT INTO companion_memories (conversation_id, category, fact, source_message_id) VALUES ($1, $2, $3, $4)`,
@@ -663,6 +742,44 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
     }
   }
   return saved;
+}
+
+/**
+ * The fact-extraction instructions. Lasting facts about the USER go here; what happened in a scene
+ * belongs to the conversation summaries, not to memory.
+ */
+function buildExtractionPrompt(companionName, existingText = '') {
+  return `You keep ${companionName}'s long-term memory about the USER (the human). "${companionName}" is the AI girlfriend, NOT the user.
+From the user's messages below, pick out only LASTING facts — things still true next month — that help her know him.
+Return a JSON array of objects with "category" and "fact" keys. Return [] when there is nothing lasting. At most 5 facts.
+
+Categories:
+- identity     — his real name, age, birthday, where he lives or is from, nationality, languages
+- life         — job, studies, family members, children, pets, health, daily routine, goals, important events in his life
+- preferences  — tastes (food, music, films, sports, hobbies), what he likes in her, boundaries ("doesn't want to be called daddy")
+- relationship — pet names between them, what he calls her, milestones of their relationship ("said I love you for the first time on 3 Dec")
+- intimacy     — a GENERAL, recurring preference or kink, in one short line ("likes being dominated", "enjoys slow romantic scenes")
+
+DO NOT EXTRACT:
+- Anything that happened inside a role-play or intimate scene: actions, positions, places, clothes, who did what to whom, how he reached climax. These belong to the story, not to memory.
+- Names, jobs or relatives of role-play characters, or a name someone in the story calls him. Only a name he gives as his own ("my name is…", "call me…").
+- One-off requests ("wants a photo"), passing moods ("is tired today"), conversation events ("asked", "agreed", "continued").
+- Vague lines ("User is learning something", "User initiates explicit content", "User is focused on affection").
+- Anything already known (see below) — not even reworded.
+
+Good:
+[
+  {"category":"identity","fact":"User's name is Alex"},
+  {"category":"life","fact":"User works night shifts as a nurse"},
+  {"category":"life","fact":"User has a daughter named Mia"},
+  {"category":"preferences","fact":"User loves sushi and old rock music"},
+  {"category":"relationship","fact":"User calls ${companionName} 'sunshine'"},
+  {"category":"intimacy","fact":"User likes slow, romantic intimate scenes"}
+]
+Bad (never return these): "User kisses ${companionName}'s neck", "User pulls her onto the bed", "User wants a selfie", "User is learning something", "User is called Captain by the crew".
+
+Only facts that are explicitly stated. Do NOT invent.
+${existingText}`;
 }
 
 // -- Summary generation ------------------------------------------
@@ -880,4 +997,10 @@ module.exports = {
   detectDisplayName,
   isPlausibleName,
   maybeCompactOldSummaries,
+  isJunkFact,
+  factSimilarity,
+  nameFromFact,
+  saveExtractedFacts,
+  extractFactsWithRegex,
+  buildExtractionPrompt,
 };
