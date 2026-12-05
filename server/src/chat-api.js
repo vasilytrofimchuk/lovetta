@@ -53,7 +53,12 @@ function formatMessagesForAI(rows) {
   // (Stored without its *action*, so it is recognised by a phrase of the reply, not the whole text.)
   const { MINOR_SAFE_MARK } = require('./minor-safety');
   const isRefusal = (m) => m?.role === 'assistant' && String(m.content || '').includes(MINOR_SAFE_MARK);
-  const kept = rows.filter((m, i) => !isRefusal(m) && !(m.role === 'user' && isRefusal(rows[i + 1])));
+  // After a refusal the scene starts over: everything up to the last refusal is dropped. Otherwise
+  // the minor-safety context check kept seeing the same old turns and refused every later message,
+  // even "Hey" (audit #809: runs of up to 16 identical refusals in 13 chats).
+  let lastRefusal = -1;
+  rows.forEach((m, i) => { if (isRefusal(m)) lastRefusal = i; });
+  const kept = rows.slice(lastRefusal + 1);
   return kept.map(m => {
     let content = m.role === 'assistant'
       ? stripLectureOpener(m.content || '').replace(MEDIA_FAILURE_LINE_RE, '')

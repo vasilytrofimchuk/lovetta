@@ -466,7 +466,7 @@ Return ONLY the personality text, nothing else.`;
       userId: req.userId,
       platform: await companionPlatform(req),
     });
-    res.json({ personality: result.fullText.trim().replace(/^["']|["']$/g, '') });
+    res.json({ personality: String(result.content || '').trim().replace(/^["']|["']$/g, '') });
   } catch (err) {
     console.error('[companions] imagine-personality error:', err.message);
     res.status(500).json({ error: 'Failed to generate personality' });

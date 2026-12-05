@@ -92,19 +92,19 @@ async function buildMemoryContext(conversationId, opts = {}) {
   }
 
   if (memoryPrompt.length > MAX_MEMORY_CHARS) {
-    if (summaries.length > 1) {
-      memoryPrompt = '';
-      if (facts.length > 0) {
-        memoryPrompt += '\nWHAT YOU REMEMBER ABOUT THE USER:\n';
-        memoryPrompt += facts.map(f => `- ${f.fact}`).join('\n');
-        memoryPrompt += '\n';
-      }
-      const last = summaries[summaries.length - 1];
-      memoryPrompt += `\nRECENT CONVERSATION HISTORY:\n[${timeAgo(last.created_at)}] ${last.summary}\n`;
+    // Too long: keep the latest summary whole and fit as many facts as there is room for —
+    // identity first. The old plain cut dropped the summaries entirely in the longest chats
+    // (audit #809: 88 chats).
+    const last = summaries[summaries.length - 1];
+    const tail = last ? `\nRECENT CONVERSATION HISTORY:\n[${timeAgo(last.created_at)}] ${String(last.summary).slice(0, 1200)}\n` : '';
+    const ordered = [...facts.filter(f => f.category === 'identity'), ...facts.filter(f => f.category !== 'identity')];
+    let factLines = '';
+    for (const f of ordered) {
+      const line = `- ${f.fact}\n`;
+      if (31 + factLines.length + line.length + tail.length > MAX_MEMORY_CHARS) break;
+      factLines += line;
     }
-    if (memoryPrompt.length > MAX_MEMORY_CHARS) {
-      memoryPrompt = memoryPrompt.slice(0, MAX_MEMORY_CHARS);
-    }
+    memoryPrompt = (factLines ? `\nWHAT YOU REMEMBER ABOUT THE USER:\n${factLines}` : '') + tail;
   }
 
   return memoryPrompt;
@@ -647,8 +647,11 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
       );
       if (parseInt(totalCount[0].cnt) >= MAX_FACTS) {
         await pool.query(
-          `DELETE FROM companion_memories WHERE id = (
-            SELECT id FROM companion_memories WHERE conversation_id = $1 ORDER BY updated_at ASC LIMIT 1
+        // Who the user is (name, age, job) is rarely repeated, so it went first under the old
+        // least-recently-touched rule (audit #809: 38 capped chats without a name) — evict it last.
+        `DELETE FROM companion_memories WHERE id = (
+            SELECT id FROM companion_memories WHERE conversation_id = $1
+            ORDER BY (category = 'identity'), updated_at ASC LIMIT 1
           )`, [conversationId]
         );
       }
