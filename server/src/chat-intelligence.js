@@ -11,9 +11,9 @@ const TAG_LIMIT = 12;
 const LANGUAGE_PATTERNS = [
   { code: 'bn', re: /[\u0980-\u09ff]/ },
   { code: 'hi', re: /[\u0900-\u097f]/ },
-  { code: 'es', re: /\b(hola|amor|bebe|beso|besame|corazon|te amo|quiero|foto|video)\b/i },
+  { code: 'es', re: /\b(hola|amor|bebe|beso|besame|corazon|te amo|quiero)\b/i },
   { code: 'bn-latn', re: /\b(tumi|ami|bhalobashi|valo|kemon|jan|jaan|shona|sona|babu|chumu|kiss koro|ki korcho|dekhao)\b/i },
-  { code: 'hi-latn', re: /\b(tum|main|mujhe|pyaar|pyar|jaan|baby|chumma|dikhao|bhejo|kya kar rahi|kaise ho)\b/i },
+  { code: 'hi-latn', re: /\b(tum|mujhe|pyaar|pyar|jaan|chumma|dikhao|bhejo|kya kar rahi|kaise ho)\b/i },
 ];
 
 const MEDIA_VIDEO_RE = /\b(video|clip|reel|move|moving|nachte|dance|twerk|walk for me)\b/i;

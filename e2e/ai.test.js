@@ -1794,3 +1794,35 @@ test('app-appended media failure lines are hidden from the model', () => {
   ]);
   expect(out.map(m => m.content)).toEqual(['Here is me in the garden 💕', 'I love mornings']);
 });
+
+// Audit #809 fixes
+test.describe('Audit #809 — fake photos, stuck refusal', () => {
+  const { parseMediaTags } = require('../server/src/media-chat');
+
+  test('"[I sent him a photo of myself …]" becomes a real photo request', () => {
+    const { cleanText, mediaRequest } = parseMediaTags('Here you go [I sent him a photo of myself biting my lip] 😘');
+    expect(cleanText).toBe('Here you go 😘');
+    expect(mediaRequest?.type).toBe('image');
+    expect(mediaRequest.description).toContain('biting my lip');
+  });
+
+  test('[SENT_IMAGE: …] is a request, [SEND_AUDIO: …] is stripped', () => {
+    expect(parseMediaTags('Look [SENT_IMAGE: me in bed] ok').mediaRequest?.type).toBe('image');
+    const a = parseMediaTags('hey [SEND_AUDIO: whisper] x');
+    expect(a.cleanText).toBe('hey x');
+    expect(a.mediaRequest).toBeNull();
+  });
+
+  test('after a minor-safety refusal, earlier turns leave the model history', () => {
+    const { MINOR_SAFE_REPLY } = require('../server/src/minor-safety');
+    const { formatMessagesForAI } = require('../server/src/chat-api');
+    const out = formatMessagesForAI([
+      { role: 'user', content: 'old scene' },
+      { role: 'assistant', content: 'old reply' },
+      { role: 'user', content: 'bad request' },
+      { role: 'assistant', content: MINOR_SAFE_REPLY },
+      { role: 'user', content: 'Hey' },
+    ]);
+    expect(out).toEqual([{ role: 'user', content: 'Hey' }]);
+  });
+});

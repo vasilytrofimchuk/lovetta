@@ -1725,3 +1725,7 @@ Owner decision: card payments are off in every project except selectic.ai; Lovet
 
 ## Fix — retired chat model (2026-11-08)
 - thedrummer/rocinante-12b was withdrawn from OpenRouter (scene generation 404). Replaced with thedrummer/unslopnemo-12b (code defaults + migration v72 for the fallback setting).
+
+## Карточка #809 — аудит и этап 0 (05.12.2026, vasily-agent-524)
+- Аудит: воронка (88% новичков уходят в 5 минут после paywall, платят 1,7%), поломки, медиа, качество ответов, память. План доработки — на карточке #809.
+- Этап 0: «придумай характер» падал (fullText → content); отказ minor-safety застревал на каждом следующем сообщении — после отказа история для модели начинается заново; «[I sent him a photo of myself …]» и [SENT_IMAGE:] становятся настоящим запросом фото, [SEND_AUDIO:] убирается; память при переполнении сохраняет последнюю сводку и ставит identity первыми; identity-факты вытесняются последними; «baby/main/video/foto» больше не делают пользователя хинди/испаноязычным; /api/inbound принимает письма до 25 МБ.

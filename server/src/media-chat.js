@@ -55,19 +55,21 @@ const TAG_SYNONYMS = {
 // -- Tag parsing --------------------------------------------------
 
 // "[Photo: …]", "[selfie of me …]", "(sends a pic of …)", "(attached: video …)"
-const FAKE_MEDIA_RE = /[\[(]\s*(?:sends?\s+(?:you\s+)?an?\s+|sending\s+(?:you\s+)?an?\s+|attached:?\s*(?:an?\s+)?)?(photo|pic(?:ture)?|selfie|image|video|clip)\b([^\])]{0,240})[\])]/i;
+const FAKE_MEDIA_RE = /[\[(]\s*(?:I\s+(?:just\s+)?sent\s+(?:him\s+|you\s+)?an?\s+|sends?\s+(?:you\s+)?an?\s+|sending\s+(?:you\s+)?an?\s+|attached:?\s*(?:an?\s+)?)?(photo|pic(?:ture)?|selfie|image|video|clip)\b([^\])]{0,240})[\])]/i;
 
 /**
  * Extract [SEND_IMAGE: ...] or [SEND_VIDEO: ...] tags from LLM text.
  * Returns clean text (tags stripped) and parsed media request.
  */
 function parseMediaTags(text) {
-  const imageMatch = text.match(/\[SEND_IMAGE:\s*(.+?)\]/i);
-  const videoMatch = text.match(/\[SEND_VIDEO:\s*(.+?)\]/i);
+  const imageMatch = text.match(/\[SEN[DT]_IMAGE:\s*(.+?)\]/i);
+  const videoMatch = text.match(/\[SEN[DT]_VIDEO:\s*(.+?)\]/i);
 
   const cleanText = text
-    .replace(/\[SEND_IMAGE:\s*.+?\]/gi, '')
-    .replace(/\[SEND_VIDEO:\s*.+?\]/gi, '')
+    .replace(/\[SEN[DT]_IMAGE:\s*.+?\]/gi, '')
+    .replace(/\[SEN[DT]_VIDEO:\s*.+?\]/gi, '')
+    .replace(/\[SEN[DT]_AUDIO:\s*.+?\]/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
     // Strip hallucinated echoes of past media annotations — the LLM sometimes
     // mimics the "[I sent a photo/video ...]" marker from context with fake URLs,
     // which iOS then auto-linkifies into tappable dead links.

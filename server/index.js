@@ -104,6 +104,8 @@ app.post('/api/chat/stt',
   }
 );
 
+// Inbound mail carries whole letters (HTML, attachments) — the default 100 KB lost them with a 413.
+app.use('/api/inbound', express.json({ limit: '25mb' }));
 app.use(express.json());
 app.use(cookieParser());
 // The web app is for the iOS app only (2026-11-04): browsers get the App Store page instead.
