@@ -28,8 +28,8 @@ function generateVerifyToken(email) {
   return jwt.sign({ email, purpose: 'verify' }, JWT_SECRET, { expiresIn: '24h' });
 }
 
-function verifyVerifyToken(token) {
-  const decoded = jwt.verify(token, JWT_SECRET);
+function verifyVerifyToken(token, { ignoreExpiration = false } = {}) {
+  const decoded = jwt.verify(token, JWT_SECRET, { ignoreExpiration });
   if (decoded.purpose !== 'verify') throw new Error('Invalid token purpose');
   return decoded;
 }

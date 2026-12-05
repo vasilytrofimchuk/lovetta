@@ -13,7 +13,72 @@ const ADMIN_EMAIL = 'v@lovetta.ai';
 const ADMIN_EMAILS = ['v@lovetta.ai', 'hello@lovetta.ai'];
 const ADMIN_FORWARD_EMAIL = (process.env.ADMIN_FORWARD_EMAIL || '').trim();
 
-async function sendEmail({ from, to, subject, html, text, headers }) {
+// -- Undeliverable addresses (#809) ---------------------------
+//
+// Hard bounces, spam complaints and the provider's suppression list switch the address off on the
+// user (email_disabled + reason). Every scheduled mail already skips email_disabled users; sendEmail
+// itself also refuses those addresses, so no path can keep mailing them.
+const UNDELIVERABLE_REASONS = ['bounced', 'complaint', 'suppressed', 'invalid_domain'];
+
+async function markEmailUndeliverable(address, reason) {
+  const email = String(address || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) return 0;
+  const pool = getPool();
+  if (!pool) return 0;
+  const { rowCount } = await pool.query(
+    `UPDATE users SET email_disabled = true, email_disabled_reason = $2
+      WHERE (LOWER(email) = $1 OR LOWER(real_email) = $1)
+        AND NOT (COALESCE(email_disabled, false) AND email_disabled_reason = $2)`,
+    [email, reason]
+  );
+  if (rowCount) console.log(`[email] ${email} switched off: ${reason}`);
+  return rowCount;
+}
+
+/** Reason the address must not be mailed, or null. Transactional mail still reaches complainers. */
+async function undeliverableReason(address, { transactional = false } = {}) {
+  const pool = getPool();
+  const email = String(address || '').trim().toLowerCase();
+  if (!pool || !email) return null;
+  try {
+    const { rows } = await pool.query(
+      `SELECT email_disabled_reason AS reason FROM users
+        WHERE (LOWER(email) = $1 OR LOWER(real_email) = $1)
+          AND email_disabled = true AND email_disabled_reason = ANY($2)
+        LIMIT 1`,
+      [email, UNDELIVERABLE_REASONS]
+    );
+    const reason = rows[0]?.reason || null;
+    if (reason === 'complaint' && transactional) return null;
+    return reason;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Hard-bounced recipients in a delivery-failure report (MAILER-DAEMON / postmaster mail).
+ * Only permanent failures (status 5.x.x); a temporary 4.x.x is retried by the sender.
+ */
+function parseBounceRecipients({ from, subject, text } = {}) {
+  const fromStr = String(typeof from === 'object' && from ? (from.address || from.email || '') : from || '');
+  const isReport = /mailer-daemon|postmaster|mail delivery (?:subsystem|system)/i.test(fromStr) ||
+    /delivery status notification|undeliver|delivery (?:has )?failed|returned mail|failure notice/i.test(String(subject || ''));
+  if (!isReport) return [];
+  const body = String(text || '');
+  const out = new Set();
+  const blocks = body.split(/\n\s*\n(?=[\s\S]*Final-Recipient)/i);
+  for (const block of blocks.length ? blocks : [body]) {
+    const recipient = block.match(/Final-Recipient:\s*rfc822;\s*<?([^\s<>;]+@[^\s<>;]+)>?/i);
+    if (!recipient) continue;
+    const status = block.match(/Status:\s*([245])\.\d+\.\d+/i);
+    const failed = /Action:\s*failed/i.test(block);
+    if ((status && status[1] === '5') || (!status && failed)) out.add(recipient[1].toLowerCase());
+  }
+  return [...out];
+}
+
+async function sendEmail({ from, to, subject, html, text, headers, transactional = false }) {
   if (!RESEND_API_KEY) {
     console.log(`[email] Skipping (no API key): ${subject} -> ${to}`);
     return {};
@@ -22,6 +87,12 @@ async function sendEmail({ from, to, subject, html, text, headers }) {
   // Skip all emails to test users
   if (/^conativer\+/.test(to)) {
     console.log(`[email] Skipping test user: ${subject} -> ${to}`);
+    return {};
+  }
+
+  const blockedReason = await undeliverableReason(to, { transactional });
+  if (blockedReason) {
+    console.log(`[email] Skipping undeliverable address (${blockedReason}): ${subject} -> ${to}`);
     return {};
   }
 
@@ -43,6 +114,8 @@ async function sendEmail({ from, to, subject, html, text, headers }) {
     if (!res.ok) {
       const err = await res.text();
       console.error('[email] Resend error:', err);
+      // The provider keeps a suppression list (earlier bounces/complaints) — stop trying that address.
+      if (/suppress/i.test(err)) await markEmailUndeliverable(to, 'suppressed').catch(() => {});
       return {};
     }
 
@@ -75,6 +148,10 @@ async function processAdminInbound({ from, to, cc, subject, text, html, headers 
   const messageId = hdrs['message-id'] || hdrs['Message-ID'] || hdrs['Message-Id'] || null;
   const inReplyTo = hdrs['in-reply-to'] || hdrs['In-Reply-To'] || null;
 
+  // A delivery-failure report: switch the bounced address off, keep the report, do not forward it.
+  const bounced = parseBounceRecipients({ from: fromAddr, subject, text: bodyText });
+  for (const address of bounced) await markEmailUndeliverable(address, 'bounced').catch(() => {});
+
   const { rows } = await pool.query(
     `INSERT INTO admin_emails (direction, from_address, to_address, subject, body_text, body_html, message_id, in_reply_to, headers, is_marketing)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
@@ -84,7 +161,7 @@ async function processAdminInbound({ from, to, cc, subject, text, html, headers 
   console.log(`[email] Admin inbound email #${rows[0].id} from=${fromAddr} marketing=${isMarketing}`);
 
   // Forward non-marketing to admin
-  if (!isMarketing && ADMIN_FORWARD_EMAIL) {
+  if (!isMarketing && !bounced.length && ADMIN_FORWARD_EMAIL) {
     try {
       await sendEmail({
         from: `Lovetta Forwarded <${ADMIN_EMAIL}>`,
@@ -106,6 +183,7 @@ async function sendVerificationEmail(email, token) {
   await sendEmail({
     to: email,
     subject: 'Verify your email — Lovetta',
+    transactional: true,
     text: `Verify your Lovetta email address:\n\n${link}\n\nIf you didn't create an account, you can ignore this.`,
   });
 }
@@ -115,6 +193,7 @@ async function sendResetEmail(email, token) {
   await sendEmail({
     to: email,
     subject: 'Reset your password — Lovetta',
+    transactional: true,
     text: `Reset your Lovetta password (link expires in 1 hour):\n\n${link}\n\nIf you didn't request this, you can ignore this.`,
   });
 }
@@ -211,6 +290,13 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
 
   const fromAddr = typeof from === 'object' ? (from.address || from.email || String(from)) : String(from || '');
   const toAddr = typeof to === 'object' ? (to.address || to.email || String(to)) : String(to || '');
+
+  // A delivery-failure report for a companion email: switch the address off, nothing to answer.
+  const bounced = parseBounceRecipients({ from: fromAddr, subject, text });
+  if (bounced.length) {
+    for (const address of bounced) await markEmailUndeliverable(address, 'bounced').catch(() => {});
+    return;
+  }
 
   // Parse companion short ID from "to" address
   const shortId = parseCompanionEmailId(toAddr);
@@ -587,6 +673,7 @@ async function sendLowBalanceAlert(provider, statusCode, errorText) {
 
 module.exports = {
   sendEmail, sendVerificationEmail, sendResetEmail,
+  markEmailUndeliverable, parseBounceRecipients, undeliverableReason,
   sendCompanionEmail, companionEmailAddress, parseCompanionEmailId,
   processCompanionReply, processAdminInbound,
   sendNewRegistrationNotification, sendAbandonedPaymentReminder,

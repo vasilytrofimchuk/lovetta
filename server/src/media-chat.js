@@ -198,12 +198,15 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   const originalType = type;
   const tags = extractTags(description);
 
-  // Rate limit — downgrade video to image if exceeded
+  // Rate limit — downgrade video to image if exceeded. The caller tells the player in her voice
+  // that the video comes tomorrow (#809: 41 of 77 videos turned into photos without a word).
+  let downgradedFromVideo = false;
   if (type === 'video') {
     const allowed = await checkRateLimit(pool, companion.id, 'video');
     if (!allowed) {
       console.log('[media] video rate limit reached, downgrading to image');
       type = 'image';
+      downgradedFromVideo = true;
     }
   }
 
@@ -224,7 +227,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level);
   if (existing) {
     console.log(`[media] reusing existing ${type}: ${existing.media_url} (tags: ${existing.tags})`);
-    return { url: existing.media_url, type: existing.media_type, reused: true };
+    return { url: existing.media_url, type: existing.media_type, reused: true, downgradedFromVideo };
   }
 
   // Generate new
@@ -245,7 +248,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     );
 
     console.log(`[media] generated new image: ${result.url} (tags: ${tags})`);
-    return { url: result.url, type: 'image', reused: false };
+    return { url: result.url, type: 'image', reused: false, downgradedFromVideo };
   }
 
   if (type === 'video') {
@@ -344,6 +347,27 @@ const FAILURE_LINES = {
     bold:      ["Camera glitched — ask me again, I'll send it 😏", "That one didn't come through. Try me again in a sec 🔥", "Phone froze, babe. Ask again 💋"],
     shy:       ["My camera glitched… could you ask me again? 🙈", "It didn't save, sorry 💕 Ask me again in a moment?", "Something went wrong with my phone… try again? 🥺"],
   },
+  // A video was asked for, today's video is used up, a photo goes instead (#809).
+  video_later: {
+    playful:   ["Today's video is already yours 😘 Here's a photo for now — tomorrow I'll record you a new video", "Here's a pic instead, babe — tomorrow I'll make you a video 💕"],
+    romantic:  ["Here's a photo for now, my love — tomorrow I'll record a video just for you 🌙", "A photo tonight, and tomorrow a new video, just for you 💕"],
+    bold:      ["Have a photo for now — tomorrow's video will be worth the wait 🔥", "Photo now, babe. Tomorrow I'll make you a video 😏"],
+    shy:       ["Here's a photo for now… tomorrow I'll record you a video 🙈", "A photo today, and tomorrow a video, okay? 💕"],
+  },
+  // The video service turned the scene down; the photo made for it is sent instead.
+  video_as_photo: {
+    playful:   ["The video didn't come out right 😅 so here's a photo instead", "My video didn't come through, babe — have a photo instead 😘"],
+    romantic:  ["The video didn't come out, love — here's a photo of me instead 💕", "That video didn't come through, so here's a photo instead 🌙"],
+    bold:      ["Video didn't come out right — take a photo instead 😏", "The video didn't come through, babe. Photo instead 🔥"],
+    shy:       ["The video didn't come out… here's a photo instead 🙈", "My video didn't come through, so here's a photo 💕"],
+  },
+  // Photos are paused for this account (monthly media budget) — nothing is generated.
+  media_paused: {
+    playful:   ["My camera's taking a little break right now 😅 Keep talking to me — I'll send you photos again soon", "No new photos from me for a bit, babe 😘 but I'm all yours to talk to"],
+    romantic:  ["My camera's resting for a while, love — but I'm right here with you 💕", "No new photos for a little while, sweetheart — talk to me meanwhile? 🌙"],
+    bold:      ["Camera's on a break for now — but I'm not going anywhere 😏", "No new pics for a bit, babe. Keep talking to me 🔥"],
+    shy:       ["My camera's taking a break for a while… but I'm still here 🙈", "No new photos for a little while… talk to me? 💕"],
+  },
   content_policy: {
     playful:   ["That one didn't come out right 😅 Want a different pic instead — maybe something cute and flirty?", "Hmm, my camera didn't like that one — let me send you something else? 😘"],
     romantic:  ["That photo didn't work out, love — want a different one instead? 💕", "Let me send you another moment instead, sweetheart 🌙"],
@@ -368,7 +392,45 @@ function getMediaFailureLine(reason, companion) {
   return bucket[Math.floor(Math.random() * bucket.length)];
 }
 
+// -- Promises without a photo (#809) ----------------------------
+//
+// "Uploading the first one—right now", "here's a little pic for you" with no SEND tag: the player
+// waits for a photo that was never going to come. Such a reply becomes a real media request (the
+// normal limits still apply); only when media is blocked is the promise taken out of the text.
+
+const MEDIA_NOUN = '(?:photos?|pics?|pictures?|images?|selfies?|snaps?|shots?|videos?|clips?|recordings?)';
+const MEDIA_PROMISE_RES = [
+  // "here's a pic", "sending you a selfie", "uploading the video", "attached a photo"
+  new RegExp(`\\b(?:here['’]?s|here is|here are|sending|sent|uploading|uploaded|attaching|attached|snapping|taking)\\b[^.!?\\n]{0,40}?\\b${MEDIA_NOUN}\\b`, 'i'),
+  // "sending it now", "uploading the first one—right now"
+  /\b(?:sending|uploading|snapping)\s+(?:(?:it|them)\s+(?:to\s+)?you\s+|you\s+)?(?:it|this|that|one|them|the (?:first|next|last|new) one|something|a little something)\b[^.!?\n]{0,25}?\b(?:right now|now|right away|in a sec(?:ond)?)\b/i,
+];
+const MEDIA_PROMISE_NEGATION_RE = /\b(?:can['’]?t|cannot|won['’]?t|not|never|don['’]?t|wish|later|tomorrow|maybe|if you|would you|want me to|should i|shall i|do you want|you send|send me)\b|\byou(?:['’]re| are)? (?:sent|send|sending|uploaded)\b/i;
+
+/** 'image' | 'video' when her reply promises media right now; null otherwise. */
+function detectMediaPromise(text) {
+  const plain = String(text || '').replace(/\*[^*]*\*/g, ' ');
+  const sentences = plain.match(/[^.!?\n]+[.!?]*/g) || [];
+  for (const sentence of sentences) {
+    if (!MEDIA_PROMISE_RES.some(re => re.test(sentence))) continue;
+    if (MEDIA_PROMISE_NEGATION_RE.test(sentence) || /\?\s*$/.test(sentence)) continue;
+    return /\b(?:videos?|clips?|recording|recorded)\b/i.test(sentence) ? 'video' : 'image';
+  }
+  return null;
+}
+
+/** Her line for a photo/video that came differently than asked; null when it came as asked. */
+function mediaFollowUpReason(mediaResult) {
+  if (!mediaResult || !mediaResult.url) return null;
+  if (mediaResult.videoFallback) return 'video_as_photo';
+  if (mediaResult.downgradedFromVideo) return 'video_later';
+  return null;
+}
+
 module.exports = {
+  detectMediaPromise,
+  mediaFollowUpReason,
+  FAILURE_LINES,
   parseMediaTags,
   extractTags,
   findReusableMedia,

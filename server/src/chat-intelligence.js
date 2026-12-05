@@ -233,12 +233,18 @@ function isResponseTooSimilar(candidate, recentMessages = []) {
   return assistants.some(m => jaccard(candTokens, normalizeForSimilarity(m.content)) > 0.72);
 }
 
+// When no photo/video is coming, the sentences promising one are taken out (#809: the old rewrite
+// to «I want you to imagine this» read oddly). The app appends her in-character line instead.
+const STALE_MEDIA_PROMISE_RE = /\b(?:here'?s|here is|sending|sent|attached|uploading)\s+(?:you\s+)?(?:a\s+)?(?:photo|pic|picture|image|selfie|video|clip)\b|\b(?:look at this|can you see it\??|do you see it\??)/i;
+
 function sanitizeMediaPromise(text, willSendMedia) {
   if (willSendMedia) return text || '';
-  let value = text || '';
-  value = value.replace(/\b(here'?s|here is|sending|sent|attached|uploading)\s+(you\s+)?(a\s+)?(photo|pic|picture|image|selfie|video|clip)\b/ig, 'I want you to imagine this');
-  value = value.replace(/\b(look at this|can you see it\??|do you see it\??)\b/ig, 'picture me like this');
-  return value.trim();
+  const { detectMediaPromise } = require('./media-chat');
+  const value = text || '';
+  const parts = value.split(/(?<=[.!?…])\s+|\n+/);
+  const kept = parts.filter(p => !(STALE_MEDIA_PROMISE_RE.test(p) || detectMediaPromise(p)));
+  if (kept.length === parts.length) return value.trim();
+  return kept.join(' ').replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 function inferSceneState(previousState, analysis, userMessage, assistantText) {

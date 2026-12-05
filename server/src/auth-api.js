@@ -346,7 +346,16 @@ router.get('/verify-email', async (req, res) => {
     const { token } = req.query;
     if (!token) return res.status(400).json({ error: 'Token is required' });
 
-    const decoded = verifyVerifyToken(token);
+    let decoded;
+    try {
+      decoded = verifyVerifyToken(token);
+    } catch (err) {
+      // An old link is the common case (#809): the page offers a new one instead of an error.
+      if (err && err.name === 'TokenExpiredError') {
+        return res.status(400).json({ error: 'This link has expired', code: 'expired' });
+      }
+      return res.status(400).json({ error: 'Invalid or expired token', code: 'invalid' });
+    }
 
     const { rowCount } = await pool.query(
       `UPDATE users SET email_verified = TRUE, verify_token = NULL
@@ -355,13 +364,47 @@ router.get('/verify-email', async (req, res) => {
     );
 
     if (rowCount === 0) {
-      return res.status(400).json({ error: 'Already verified or invalid token' });
+      const { rows } = await pool.query('SELECT email_verified FROM users WHERE LOWER(email) = LOWER($1)', [decoded.email]);
+      if (rows[0]?.email_verified) return res.json({ ok: true, alreadyVerified: true });
+      return res.status(400).json({ error: 'Already verified or invalid token', code: 'invalid' });
     }
 
     res.json({ ok: true });
   } catch (err) {
     console.error('[auth] verify-email error:', err.message);
-    res.status(400).json({ error: 'Invalid or expired token' });
+    res.status(400).json({ error: 'Invalid or expired token', code: 'invalid' });
+  }
+});
+
+// -- POST /api/auth/verify-email/resend --------------------
+// From the page of an expired link, without signing in: the old link proves which address it was.
+router.post('/verify-email/resend', resendLimiter, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Service unavailable' });
+
+  try {
+    const { token } = req.body || {};
+    if (!token) return res.status(400).json({ error: 'Token is required' });
+    let decoded;
+    try {
+      decoded = verifyVerifyToken(token, { ignoreExpiration: true });
+    } catch {
+      return res.status(400).json({ error: 'Invalid link', code: 'invalid' });
+    }
+    const { rows } = await pool.query(
+      'SELECT id, email, email_verified FROM users WHERE LOWER(email) = LOWER($1)',
+      [decoded.email]
+    );
+    if (!rows[0]) return res.status(400).json({ error: 'Invalid link', code: 'invalid' });
+    if (rows[0].email_verified) return res.json({ ok: true, alreadyVerified: true });
+
+    const verifyToken = generateVerifyToken(rows[0].email);
+    await pool.query('UPDATE users SET verify_token = $1 WHERE id = $2', [verifyToken, rows[0].id]);
+    await sendVerificationEmail(rows[0].email, verifyToken);
+    res.json({ ok: true, sent: true });
+  } catch (err) {
+    console.error('[auth] verify-email resend error:', err.message);
+    res.status(500).json({ error: 'Failed to send a new link' });
   }
 });
 

@@ -703,8 +703,9 @@ async function generateImage(prompt, opts = {}) {
 
 /**
  * Generate an image of a character using a reference image.
- * Uses PuLID Flux (no safety filter, supports NSFW, ~20-30s, ~$0.025).
- * Falls back to Kontext (faster but blocks NSFW) for SFW content.
+ * Uses PuLID Flux (~5-60s, ~$0.025). fal checks the PROMPT on every model (422 on explicit
+ * wording, whatever enable_safety_checker says), so a refusal steps down to a softer prompt
+ * (imagePromptLadder); Kontext only covers PuLID being unavailable.
  * @param {string} referenceImageUrl - Full body avatar URL of the companion
  * @param {string} prompt - Scene/pose description
  * @param {object} opts - { userId, companionId, platform? }
@@ -725,6 +726,78 @@ async function imageByteSize(url) {
   }
 }
 
+// Words that make fal's prompt checker refuse a photo outright (422 content_policy_violation — it
+// reads the PROMPT, whatever enable_safety_checker says) or turn the fallback model's frame black.
+// The softened prompt keeps the scene (where she is, the mood) and drops only these.
+const EXPLICIT_IMAGE_WORDS = /\b(?:nude|naked|nudity|topless|bottomless|undress(?:ed|ing)?|strip(?:s|ped|ping)?|lingerie|lacy|lace|bra|bras|panties|pantie|thong|g-string|underwear|stockings?|garters?|nipples?|breasts?|boobs?|tits?|cleavage|ass|butt|booty|bum|crotch|groin|genitals?|pussy|vagina|sexy|sexily|seductive(?:ly)?|sensual(?:ly)?|erotic|explicit|provocative(?:ly)?|horny|aroused|lustful|naughty|kinky|bondage|tied up|handcuffs?|sex|cum|orgasm\w*|moan(?:s|ing)?|wet|dripping|biting (?:her |my )?lips?|bites? (?:her |my )?lips?|spread(?:ing)?|legs apart|on all fours|bent over|bending over|from behind|revealing|see-through|sheer|bikini|swimsuit|swimwear|towel|shower(?:ing)?|bath(?:ing|tub)?|bare|skin|body|curves|hips|thighs?|bed(?:room)? sheets?|between the sheets|in bed|on (?:the |my )?bed|bed|pov)\b/gi;
+
+const MODEST_IMAGE_PROMPT = 'cute flirty selfie, fully clothed in a pretty outfit, warm smile, looking at camera';
+
+/** The requested scene without the words that get a photo refused; null when nothing would change. */
+function softenImagePrompt(prompt) {
+  const original = String(prompt || '');
+  const cleaned = original
+    .replace(EXPLICIT_IMAGE_WORDS, ' ')
+    .replace(/\b(?:in|on|with|wearing|and|of|her|my|a|an|the)\s*(?=[,.;]|$)/gi, ' ')
+    .replace(/\s+([,.;])/g, '$1')
+    .replace(/([,.;])(?:\s*[,.;])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s,.;-]+|[\s,.;-]+$/g, '');
+  if (cleaned === original.trim()) return null;
+  const scene = cleaned.split(/\s+/).filter(Boolean).length >= 2 ? `${cleaned}, ` : '';
+  return `${scene}wearing a pretty casual outfit, fully clothed, playful smile, looking at camera`;
+}
+
+/** Prompts to try, softest last: the scene as asked, the same scene softened, a modest selfie. */
+function imagePromptLadder(prompt) {
+  const ladder = [String(prompt || '').trim() || MODEST_IMAGE_PROMPT];
+  const softened = softenImagePrompt(prompt);
+  if (softened && !ladder.includes(softened)) ladder.push(softened);
+  if (!ladder.includes(MODEST_IMAGE_PROMPT)) ladder.push(MODEST_IMAGE_PROMPT);
+  return ladder;
+}
+
+function isContentPolicyError(text) {
+  return /content[_\s-]?policy|flagged by a content checker|nsfw|safety[_\s-]?check|inappropriate|moderation/i.test(String(text || ''));
+}
+
+/** One fal call; returns { url } for a usable frame, { refused, error } or { error } otherwise. */
+async function falCharacterFrame(model, body) {
+  let response;
+  try {
+    response = await fetch(`${FAL_BASE}/${model}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Key ${FAL_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      // A request that never answers used to leave the photo «on its way» for ever.
+      signal: AbortSignal.timeout(IMAGE_CALL_TIMEOUT_MS),
+    });
+  } catch (e) {
+    return { error: `${model} ${e.name === 'TimeoutError' ? 'timeout' : e.message}` };
+  }
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    checkAndAlertBalance('fal.ai', response.status, errText);
+    return { error: `${model} ${response.status}: ${errText.slice(0, 200)}`, refused: isContentPolicyError(errText) };
+  }
+  const data = await response.json().catch(() => null);
+  const url = data?.images?.[0]?.url || data?.image?.url || null;
+  if (!url) return { error: `${model}: no image in the response` };
+  // The fallback model's safety filter does not refuse — it answers 200 with a BLACK image and
+  // flags it in has_nsfw_concepts (support #151, 2026-07-26). Black frames also arrive WITHOUT the
+  // flag (07.11 review: 2–40 KB against ~650 KB for a real photo).
+  if (Array.isArray(data.has_nsfw_concepts) && data.has_nsfw_concepts.some(Boolean)) {
+    return { error: `${model}: safety-filtered (black) frame`, refused: true };
+  }
+  const size = await imageByteSize(url);
+  if (size !== null && size < BLACK_FRAME_MAX_BYTES) {
+    return { error: `${model}: ${size}-byte (blank) frame`, refused: true };
+  }
+  return { url };
+}
+
+const IMAGE_CALL_TIMEOUT_MS = 120000;
+
 async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
   if (!referenceImageUrl || typeof referenceImageUrl !== 'string' || !referenceImageUrl.trim()) {
@@ -737,7 +810,6 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     throw new Error('generateCharacterImage: referenceImageUrl is required (companion has no avatar_url)');
   }
 
-  const model = 'fal-ai/flux-pulid';
   // The image level of this user's platform shapes the photo (it used to be left to the chat
   // model's wording alone — 07.11 review found topless frames in the iOS app). "18+" pulled the
   // look young, other people appeared in frames; the subject is now a woman in her mid-twenties, alone.
@@ -745,100 +817,52 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   const levelWords = imageLevel <= 0 ? 'fully clothed in a casual or elegant outfit, no revealing clothing'
     : imageLevel === 1 ? 'no nudity, at most lingerie or swimwear'
     : 'tasteful';
-  const fullPrompt = `${prompt}, ${levelWords}, solo, she is alone in the photo, no other people, photorealistic, beautiful adult woman in her mid-twenties`;
 
-  let response;
-  let usedModel = model;
-  let falData = null;
-
-  // Use PuLID — supports NSFW with enable_safety_checker: false
-  try {
-    response = await fetch(`${FAL_BASE}/${model}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Key ${FAL_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        reference_image_url: referenceImageUrl,
-        prompt: fullPrompt,
-        image_size: 'portrait_4_3',
-        // Stricter levels (the store apps) keep the provider's own nudity check on.
-        enable_safety_checker: imageLevel < 2,
-        id_weight: 0.9,
-      }),
+  // #809: ~19% of photos never arrived. fal's prompt checker refuses an explicit scene (422) on
+  // every model; the old chain then sent the SAME scene to Kontext (black frame) and only after that
+  // tried one modest selfie. Now each refusal steps straight down to a softer prompt on the
+  // face-keeping model; Kontext only covers PuLID being down, never with the explicit wording.
+  const ladder = imagePromptLadder(prompt);
+  const failures = [];
+  let falUrl = null;
+  let usedModel = null;
+  let usedPrompt = prompt;
+  for (const scene of ladder) {
+    const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
+      reference_image_url: referenceImageUrl,
+      prompt: `${scene}, ${levelWords}, solo, she is alone in the photo, no other people, photorealistic, beautiful adult woman in her mid-twenties`,
+      image_size: 'portrait_4_3',
+      // Stricter levels (the store apps) keep the provider's own nudity check on.
+      enable_safety_checker: imageLevel < 2,
+      id_weight: 0.9,
     });
-    if (response.ok) {
-      falData = await response.json();
-    }
-  } catch (e) {
-    console.warn('[ai] PuLID fetch failed, trying Kontext:', e.message);
-    response = null;
-  }
-
-  // Fallback to Kontext if PuLID fails (Kontext is faster but blocks NSFW)
-  if (!falData) {
-    if (response && !response.ok) {
-      const errText = await response.text();
-      checkAndAlertBalance('fal.ai', response.status, errText);
-      console.warn(`[ai] PuLID ${response.status}, falling back to Kontext:`, errText.slice(0, 100));
-    }
-    usedModel = 'fal-ai/flux-pro/kontext';
-    response = await fetch(`${FAL_BASE}/${usedModel}`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Key ${FAL_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        image_url: referenceImageUrl,
-        prompt: `Change the scene: ${prompt}. The subject is a clearly adult woman, 18+ years old.`,
-      }),
+    if (pulid.url) { falUrl = pulid.url; usedModel = 'fal-ai/flux-pulid'; usedPrompt = scene; break; }
+    failures.push(`pulid: ${pulid.error}`);
+    if (pulid.refused) continue; // the wording was the problem — soften it, same model
+    // PuLID itself failed (down, timeout, bad reference) — the same wording on the other model.
+    const kontext = await falCharacterFrame('fal-ai/flux-pro/kontext', {
+      image_url: referenceImageUrl,
+      prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone.`,
     });
+    if (kontext.url) { falUrl = kontext.url; usedModel = 'fal-ai/flux-pro/kontext'; usedPrompt = scene; break; }
+    failures.push(`kontext: ${kontext.error}`);
   }
 
-  if (!falData) {
-    if (!response.ok) {
-      const err = await response.text();
-      checkAndAlertBalance('fal.ai', response.status, err);
-      throw new Error(`fal.ai ${usedModel} ${response.status}: ${err}`);
-    }
-    falData = await response.json();
+  if (!falUrl) {
+    console.warn(`[ai] character image failed on every step: ${failures.join(' | ').slice(0, 600)}`);
+    const refused = failures.some(f => /content|flagged|black|blank|nsfw/i.test(f));
+    throw new Error(`${refused ? 'content_policy: ' : ''}image generation failed — ${failures.join(' | ').slice(0, 400)}`);
   }
-
-  // The fallback model's safety filter does not refuse — it answers 200 with a BLACK image and
-  // flags it in has_nsfw_concepts. That frame used to be sent to the user and saved to the
-  // companion's catalog, where it could be reused for others (support #151, 2026-07-26: «a picture
-  // is just showing as a black screen»). A flagged frame is no image: the caller's existing
-  // «no URL» path handles it like any other failed generation.
-  let flagged = Array.isArray(falData.has_nsfw_concepts) && falData.has_nsfw_concepts.some(Boolean);
-  // Black frames also arrive WITHOUT the flag (6 of 134 photos in the 07.11 review, 2–40 KB against
-  // ~650 KB for a real photo): a 768×1024 frame that small is a filled rectangle, not a picture.
-  if (!flagged && falData.images?.[0]?.url) {
-    const size = await imageByteSize(falData.images[0].url);
-    if (size !== null && size < BLACK_FRAME_MAX_BYTES) {
-      flagged = true;
-      console.warn(`[ai] ${usedModel} returned a ${size}-byte frame — treating it as blank`);
-    }
-  }
-  if (flagged) console.warn(`[ai] ${usedModel} returned a safety-filtered (black) frame — discarding it`);
-  // One more try with a modest version of the scene, so the player gets a photo, not an excuse.
-  if (flagged && !opts._modestRetry) {
-    console.warn('[ai] retrying the photo once as a modest, fully clothed selfie');
-    return generateCharacterImage(referenceImageUrl, 'cute flirty selfie, fully clothed in a pretty outfit, warm smile, looking at camera', { ...opts, _modestRetry: true });
-  }
-  const falUrl = flagged ? null : (falData.images?.[0]?.url || null);
+  if (usedPrompt !== prompt) console.warn(`[ai] photo sent with a softer scene after: ${failures.join(' | ').slice(0, 300)}`);
   const costUsd = FAL_PRICING[usedModel] || 0.04;
 
   let imageUrl = falUrl;
-  if (falUrl) {
-    try {
-      const folder = opts.companionId ? `images/${opts.companionId}` : 'images/misc';
-      const { url } = await uploadFromUrl(falUrl, folder);
-      imageUrl = url;
-    } catch (e) {
-      console.error('[r2] Character image upload failed, using fal.ai URL:', e.message);
-    }
+  try {
+    const folder = opts.companionId ? `images/${opts.companionId}` : 'images/misc';
+    const { url } = await uploadFromUrl(falUrl, folder);
+    imageUrl = url;
+  } catch (e) {
+    console.error('[r2] Character image upload failed, using fal.ai URL:', e.message);
   }
 
   let consumptionResult = { shouldRequestTip: false };
@@ -851,11 +875,11 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
       model: usedModel,
       callType: 'image',
       costUsd,
-      metadata: { prompt: prompt.slice(0, 200), type: 'character' },
+      metadata: { prompt: String(prompt).slice(0, 200), type: 'character', softened: usedPrompt !== prompt, attempts: failures.length + 1 },
     });
   }
 
-  return { url: imageUrl, cost: costUsd, ...consumptionResult };
+  return { url: imageUrl, cost: costUsd, softened: usedPrompt !== prompt, ...consumptionResult };
 }
 
 // -- fal.ai (video generation) --------------------------------
@@ -877,6 +901,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
 
   // Submit to async queue instead of synchronous call
   const submitRes = await fetch(`https://queue.fal.run/${model}`, {
+    signal: AbortSignal.timeout(60000),
     method: 'POST',
     headers: {
       'Authorization': `Key ${FAL_KEY}`,
@@ -908,22 +933,28 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
   const maxWait = 300000; // 5 min max
   const pollInterval = 3000;
   const start = Date.now();
+  let completed = false;
 
   while (Date.now() - start < maxWait) {
     await new Promise(r => setTimeout(r, pollInterval));
     const statusRes = await fetch(pollUrl, {
       headers: { 'Authorization': `Key ${FAL_KEY}` },
-    });
-    if (!statusRes.ok) continue;
-    const status = await statusRes.json();
-    if (status.status === 'COMPLETED') break;
+      signal: AbortSignal.timeout(30000),
+    }).catch(() => null);
+    if (!statusRes || !statusRes.ok) continue;
+    const status = await statusRes.json().catch(() => ({}));
+    if (status.status === 'COMPLETED') { completed = true; break; }
     if (status.status === 'FAILED') throw new Error(`fal.ai video generation failed: ${JSON.stringify(status)}`);
   }
+
+  // It used to fetch the result even after the 5 minutes ran out and fail on an obscure 4xx.
+  if (!completed) throw new Error(`fal.ai video timeout after ${Math.round(maxWait / 1000)}s (${request_id})`);
 
   // Fetch result
   const resultUrl = response_url || `https://queue.fal.run/${model}/requests/${request_id}`;
   const resultRes = await fetch(resultUrl, {
     headers: { 'Authorization': `Key ${FAL_KEY}` },
+    signal: AbortSignal.timeout(60000),
   });
 
   if (!resultRes.ok) {
@@ -1015,11 +1046,42 @@ function elevenVoiceFor(voiceId) {
   return /^[A-Za-z0-9]{20}$/.test(id) ? id : ELEVEN_DEFAULT_VOICE;
 }
 
-async function generateSpeechFal(text, voiceId) {
+// Words fal's checker refuses to voice (422 content_policy, 3.4% of voice requests in the #809 audit).
+const EXPLICIT_SPEECH_WORDS = /\b(?:fuck\w*|cock\w*|dick\w*|pussy|pussies|cunt\w*|clit\w*|cum\w*|orgasm\w*|nipples?|tits?|boobs?|breasts?|naked|nude|horny|wet|moan\w*|thrust\w*|suck\w*|lick\w*|sex\w*|ass|asses|grind\w*|stroke\w*|ride|riding|spread\w*|panties|thong|lingerie|underwear|throb\w*|hard(?:er)?|deep(?:er)?|inside)\b/i;
+
+/**
+ * A voice line the checker will accept: no *actions* or [tags], and without the sentences that
+ * carry explicit words. Null when nothing speakable is left.
+ */
+function softenSpeechText(text) {
+  const plain = String(text || '')
+    .replace(/\*[^*]*\*/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentences = plain.match(/[^.!?…]+[.!?…]*/g) || [];
+  const kept = sentences.filter(x => !EXPLICIT_SPEECH_WORDS.test(x)).join(' ').replace(/\s+/g, ' ').trim();
+  return /[a-z]/i.test(kept) ? kept : null;
+}
+
+async function generateSpeechFal(text, voiceId, { softened = false } = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
   // Fish reads [laughing]-style tags as sounds; this model would say the word aloud.
   const spoken = text.replace(/\[[a-z ]+\]\s*/gi, '').replace(/\s+/g, ' ').trim();
   if (!spoken) throw new Error('Empty text for TTS');
+  try {
+    return await speakOnFal(spoken, voiceId);
+  } catch (err) {
+    // A refused line still gets a voice: once more without the explicit sentences.
+    if (softened || !isContentPolicyError(err.message)) throw err;
+    const softer = softenSpeechText(text);
+    if (!softer || softer === spoken) throw err;
+    console.warn(`[tts] voice refused by the checker — retrying with ${softer.length}/${spoken.length} chars`);
+    return generateSpeechFal(softer, voiceId, { softened: true });
+  }
+}
+
+async function speakOnFal(spoken, voiceId) {
   const response = await fetch(`${FAL_BASE}/${FAL_TTS_MODEL}`, {
     method: 'POST',
     headers: { 'Authorization': `Key ${FAL_KEY}`, 'Content-Type': 'application/json' },
@@ -1233,6 +1295,9 @@ module.exports = {
   generateVideo,
   generateSpeech,
   transcribeSpeech,
+  softenImagePrompt,
+  imagePromptLadder,
+  softenSpeechText,
   getFishAudioBalance,
   getAISettings,
   buildSystemPrompt,

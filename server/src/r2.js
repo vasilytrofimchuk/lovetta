@@ -58,7 +58,7 @@ async function uploadFromUrl(sourceUrl, folder, opts = {}) {
   }
 
   // Download the file
-  const response = await fetch(sourceUrl);
+  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(120000) });
   if (!response.ok) {
     throw new Error(`Failed to download from ${sourceUrl}: ${response.status}`);
   }

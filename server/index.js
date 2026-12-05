@@ -318,19 +318,19 @@ app.post('/api/email-events', async (req, res) => {
   try {
     const { type, data } = req.body || {};
 
-    if (type === 'email.bounced' || type === 'email.complained') {
-      const recipientEmail = (Array.isArray(data?.to) ? data.to[0] : data?.to) || '';
-      if (recipientEmail) {
-        const { getPool } = require('./src/db');
-        const pool = getPool();
-        if (pool) {
-          await pool.query(
-            `UPDATE users SET email_disabled = true, email_disabled_reason = $2
-             WHERE LOWER(email) = LOWER($1) OR LOWER(real_email) = LOWER($1)`,
-            [recipientEmail, type === 'email.bounced' ? 'bounced' : 'complaint']
-          );
-          console.log(`[email-events] Disabled email for ${recipientEmail}: ${type}`);
-        }
+    // Hard bounces, complaints and suppressed sends switch the address off (#809).
+    const bounceType = data?.bounce?.type || data?.bounce?.subType || '';
+    const reason = type === 'email.complained' ? 'complaint'
+      : type === 'email.suppressed' ? 'suppressed'
+      : type === 'email.bounced' && !/transient|soft/i.test(bounceType) ? 'bounced'
+      : type === 'email.failed' && /suppress/i.test(JSON.stringify(data || {})) ? 'suppressed'
+      : null;
+    if (reason) {
+      const { markEmailUndeliverable } = require('./src/email');
+      const recipients = Array.isArray(data?.to) ? data.to : [data?.to];
+      for (const recipient of recipients.filter(Boolean)) {
+        await markEmailUndeliverable(recipient, reason);
+        console.log(`[email-events] Disabled email for ${recipient}: ${type}`);
       }
     }
 
