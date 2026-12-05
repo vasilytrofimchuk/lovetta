@@ -5,6 +5,7 @@ const { BASE, adminHeaders } = require('./helpers');
 // Card #19: «Chat Insights» shows where people drop a conversation, the most active users and
 // whether a girl's own message (a reminder) gets an answer.
 const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
+const LONG_REASON = 'fal.ai result fetch 422: ' + JSON.stringify({ detail: [{ loc: ['body', 'prompt'], msg: 'x'.repeat(600), type: 'value_error' }] });
 
 test.describe('Chat Insights: drop-off, most active, reminders', () => {
   let pool;
@@ -40,6 +41,10 @@ test.describe('Chat Insights: drop-off, most active, reminders', () => {
     await msg(active, 'user', ago(28));
     for (let i = 0; i < 11; i++) await msg(active, 'user', ago(20 - i));
     await msg(active, 'assistant', ago(3), true);
+    // A whole provider error body as the media failure reason (card #204): one line, no spaces to break on.
+    await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, created_at, media_error) VALUES ($1, 'assistant', 'x', $2, $3)`,
+      [active, ago(1), LONG_REASON]);
   });
 
   test.afterAll(async () => {
@@ -86,6 +91,12 @@ test.describe('Chat Insights: drop-off, most active, reminders', () => {
       expect(wide.w).toBeGreaterThan(450);
       expect(wide.sw, id).toBeLessThanOrEqual(wide.cw);
     }
+    // A long media failure reason is cut with the full text on hover and does not widen the page (card #204).
+    const cut = page.locator('#chat-insights-media td[title]').first();
+    await expect(cut).toBeVisible();
+    expect(await cut.getAttribute('title')).toBe(LONG_REASON);
+    expect((await cut.textContent()).length).toBeLessThanOrEqual(121);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
     // On a phone no block sticks out past the screen: the two-column grids shrink (checker, 07.11).
     await page.setViewportSize({ width: 390, height: 844 });
     const rights = await page.locator('#tab-chat-insights .section').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
