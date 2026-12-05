@@ -10,6 +10,7 @@ const {
   sendRenewalReminder,
 } = require('./email');
 const { runProactiveMessages } = require('./proactive');
+const { runRetentionTouches } = require('./retention');
 const { startDigestWorker } = require('./daily-digest');
 
 const ONE_HOUR = 60 * 60 * 1000;
@@ -314,6 +315,10 @@ function startScheduler() {
   // Proactive companion messages — every 30 min
   setInterval(runProactiveMessages, THIRTY_MINUTES);
   setTimeout(runProactiveMessages, 2 * 60 * 1000);
+
+  // Payer retention notes (cancelled auto-renew / quiet on day 2) — every 30 min
+  setInterval(() => runRetentionTouches().catch(() => {}), THIRTY_MINUTES);
+  setTimeout(() => runRetentionTouches().catch(() => {}), 3 * 60 * 1000);
 
   // Online user snapshots — every 1 min
   setInterval(runOnlineSnapshot, ONE_MINUTE);

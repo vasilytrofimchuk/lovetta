@@ -1488,6 +1488,74 @@ const MIGRATIONS = [
             AND (LOWER(u.email) = b.e OR LOWER(u.real_email) = b.e)
             AND NOT COALESCE(u.email_disabled, FALSE);`,
   },
+  {
+    // Money tracking (#809). billing_events stored only the event type; now every store event
+    // keeps who, what, where and how much, so revenue, renewals and same-day cancels can be
+    // counted from our own data. subscriptions get the store, the product, when it was bought
+    // and when auto-renew was last switched off. retention_touches records the in-character
+    // notes sent to payers (cancelled auto-renew / quiet on day 2) so their effect is measurable.
+    name: 'v74_money_tracking',
+    sql: `
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS user_id UUID;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS store TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS product_id TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS plan TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS period_type TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS environment TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS price_usd NUMERIC(10,2);
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS currency TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS price_local NUMERIC(12,2);
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS takehome_pct NUMERIC(6,4);
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS country TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS cancel_reason TEXT;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS renewal_number INTEGER;
+      ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS event_at TIMESTAMPTZ;
+      CREATE INDEX IF NOT EXISTS idx_billing_events_user ON billing_events(user_id, processed_at);
+      CREATE INDEX IF NOT EXISTS idx_billing_events_type ON billing_events(event_type, processed_at);
+
+      -- Derivable backfill: every non-RevenueCat row came from the card webhook.
+      UPDATE billing_events SET store = 'stripe' WHERE store IS NULL AND event_type NOT LIKE 'revenuecat:%';
+
+      ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS store TEXT;
+      ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS product_id TEXT;
+      ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS purchased_at TIMESTAMPTZ;
+      ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+
+      -- Store backfill: card rows are Stripe, gift/manual are ours; a store row is Google Play
+      -- when its owner signed up in the Android app, else the App Store (web sign-ups buy in the
+      -- iPhone app — card checkout is off). The admin "refresh from RevenueCat" action corrects
+      -- the guess from RevenueCat's own record.
+      UPDATE subscriptions SET store = CASE
+          WHEN payment_provider = 'stripe' OR stripe_subscription_id IS NOT NULL THEN 'stripe'
+          WHEN payment_provider IN ('gift', 'manual') THEN payment_provider
+          WHEN payment_provider = 'revenuecat' AND EXISTS (
+            SELECT 1 FROM users u WHERE u.id = subscriptions.user_id AND u.device_type = 'android') THEN 'play_store'
+          WHEN payment_provider = 'revenuecat' THEN 'app_store'
+          ELSE NULL END
+        WHERE store IS NULL;
+      UPDATE subscriptions SET purchased_at = created_at WHERE purchased_at IS NULL;
+
+      CREATE TABLE IF NOT EXISTS retention_touches (
+        id              SERIAL PRIMARY KEY,
+        user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind            TEXT NOT NULL,
+        ref             TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'pending',
+        due_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        companion_id    UUID,
+        conversation_id UUID,
+        message_id      UUID,
+        skip_reason     TEXT,
+        created_at      TIMESTAMPTZ DEFAULT NOW(),
+        sent_at         TIMESTAMPTZ,
+        UNIQUE (user_id, kind, ref)
+      );
+      CREATE INDEX IF NOT EXISTS idx_retention_touches_due ON retention_touches(status, due_at);
+
+      INSERT INTO app_settings (key, value) VALUES ('retention_touches_enabled', 'true')
+      ON CONFLICT (key) DO NOTHING;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

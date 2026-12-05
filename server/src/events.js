@@ -57,6 +57,19 @@ const EVENT_TYPES = {
   SIGNUP_RESPONSE_SENT: 'signup_response_sent',
   FIRST_AUTHENTICATED_REQUEST: 'first_authenticated_request',
   PAYWALL_CLOSED_WITHOUT_SUBSCRIBE: 'paywall_closed_without_subscribe',
+  // Paywall + purchase funnel, client-side (#809)
+  PAYWALL_SHOWN: 'paywall_shown',
+  PAYWALL_CTA_TAP: 'paywall_cta_tap',
+  PURCHASE_STARTED: 'purchase_started',
+  PURCHASE_FAILED: 'purchase_failed',
+  PURCHASE_CANCELLED: 'purchase_cancelled',
+  PURCHASE_SUCCEEDED: 'purchase_succeeded',
+  RESTORE_TAPPED: 'restore_tapped',
+  PAYWALL_VOICE_PLAYED: 'paywall_voice_played',
+  // Server-side, from the store webhook / retention scheduler
+  SUBSCRIPTION_CANCELLED: 'subscription_cancelled',
+  SUBSCRIPTION_UNCANCELLED: 'subscription_uncancelled',
+  RETENTION_TOUCH_SENT: 'retention_touch_sent',
 };
 
 module.exports = { logEvent, hasEvent, EVENT_TYPES };

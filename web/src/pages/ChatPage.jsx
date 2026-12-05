@@ -299,6 +299,8 @@ export default function ChatPage() {
         isOpen={showPlanFromLimit}
         onClose={() => { setShowPlanFromLimit(false); clearError(); }}
         onSuccess={() => { setShowPlanFromLimit(false); clearError(); }}
+        surface="chat_limit"
+        companionId={companionId}
       />
     </div>
   );

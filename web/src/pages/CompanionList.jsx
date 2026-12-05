@@ -255,6 +255,7 @@ export default function CompanionList() {
 
       <PlanModal
         isOpen={showPlanModal}
+        surface="home"
         onClose={() => { localStorage.setItem('lovetta-plan-skipped', '1'); setShowPlanModal(false); }}
         onSuccess={() => { setShowPlanModal(false); api.get('/api/billing/status').then(({ data }) => setSubscription(data)).catch(() => {}); }}
       />

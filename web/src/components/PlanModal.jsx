@@ -1,5 +1,5 @@
 import { APP_STORE_URL, storeName } from '../lib/appStore'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from './Toast'
 import api, { getErrorMessage } from '../lib/api'
@@ -31,6 +31,11 @@ function withTimeout(promise, ms, message) {
   ])
 }
 
+/** Paywall funnel event (#809). Fire-and-forget: tracking never blocks or breaks a purchase. */
+function track(type, metadata = {}) {
+  try { api.post('/api/user/events', { type, metadata }).catch(() => {}) } catch {}
+}
+
 function openLink(url) {
   if (isCapacitor()) Browser.open({ url, presentationStyle: 'popover' })
   else window.open(url, '_blank')
@@ -50,7 +55,7 @@ function openLink(url) {
  *                 for the support / sign-out escape hatches App Store review
  *                 requires to stay reachable behind a paywall)
  */
-export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = false, dismissible = true, footer = null }) {
+export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = false, dismissible = true, footer = null, surface = 'plan_modal', companionId = null }) {
   const pageHeight = getAppPageHeight()
   const { user } = useAuth()
   const toast = useToast()
@@ -60,15 +65,56 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
   const [error, setError] = useState('')
   const [loadingMessage, setLoadingMessage] = useState('')
   const [offerings, setOfferings] = useState(null)
+  const [girl, setGirl] = useState(null)
+  const [voicePlaying, setVoicePlaying] = useState(false)
+  const audioRef = useRef(null)
 
   useEffect(() => {
     if (!isOpen) return
     setError('')
     setLoadingMessage('')
-    if (isAppStore()) {
-      getSubscriptionOfferings().then(setOfferings).catch(() => {})
+    let cancelled = false
+    const offeringsReady = isAppStore()
+      ? getSubscriptionOfferings().then((o) => { if (!cancelled) setOfferings(o); return o }).catch(() => null)
+      : Promise.resolve(null)
+    const previewReady = api.get('/api/billing/paywall-preview', { params: companionId ? { companionId } : {} })
+      .then(({ data }) => { if (!cancelled) setGirl(data?.girl || null); return data?.girl || null })
+      .catch(() => null)
+    Promise.all([offeringsReady, previewReady]).then(([o, g]) => {
+      if (cancelled) return
+      track('paywall_shown', {
+        surface,
+        variant: g ? 'girl_v1' : 'plans_only',
+        has_girl: !!g,
+        girl_is_own: !!g?.isOwn,
+        has_voice: !!g?.voiceUrl,
+        offerings: o ? 'store' : (isAppStore() ? 'fallback' : 'web'),
+        path: typeof window !== 'undefined' ? window.location.pathname : null,
+      })
+    })
+    return () => {
+      cancelled = true
+      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null }
+      setVoicePlaying(false)
     }
-  }, [isOpen])
+  }, [isOpen, companionId, surface])
+
+  const toggleVoice = () => {
+    if (!girl?.voiceUrl) return
+    if (voicePlaying && audioRef.current) {
+      audioRef.current.pause()
+      setVoicePlaying(false)
+      return
+    }
+    if (!audioRef.current) {
+      audioRef.current = new Audio(girl.voiceUrl)
+      audioRef.current.onended = () => setVoicePlaying(false)
+      audioRef.current.onerror = () => setVoicePlaying(false)
+    }
+    audioRef.current.currentTime = 0
+    audioRef.current.play().then(() => setVoicePlaying(true)).catch(() => setVoicePlaying(false))
+    track('paywall_voice_played', { surface, girl_is_own: !!girl?.isOwn })
+  }
 
   const sub = (plan) => offerings?.[plan] || FALLBACK_SUBSCRIPTION_PRICES[plan]
   const monthlyPrice = sub('monthly')?.price || 19.99
@@ -80,6 +126,8 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     setError('')
     setLoading(plan)
     setLoadingMessage('Loading subscription…')
+    track('paywall_cta_tap', { surface, plan, store: isAppStore() ? (isAndroid() ? 'play_store' : 'app_store') : 'web' })
+    let started = false
     try {
       if (isAppStore()) {
         if (!user?.id) {
@@ -99,6 +147,13 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         if (offeringPkg) {
           // Use offerings-based purchase (enables experiments/A/B tests)
           console.log('[billing] purchasePackage', { plan, productId: offeringPkg.product?.identifier })
+          started = true
+          track('purchase_started', {
+            surface, plan, via: 'offering',
+            product: offeringPkg.product?.identifier || null,
+            price: offeringPkg.product?.priceString || null,
+            currency: offeringPkg.product?.currencyCode || null,
+          })
           await Purchases.purchasePackage({ aPackage: offeringPkg })
         } else {
           // Fallback: fetch products directly by ID
@@ -119,9 +174,17 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           if (!product) {
             throw new Error(`The store did not return the expected subscription product: ${productIdentifier}`)
           }
+          started = true
+          track('purchase_started', {
+            surface, plan, via: 'products',
+            product: product.identifier || null,
+            price: product.priceString || null,
+            currency: product.currencyCode || null,
+          })
           await Purchases.purchaseStoreProduct({ product })
         }
         console.log('[billing] purchase resolved', { plan })
+        track('purchase_succeeded', { surface, plan })
 
         setLoadingMessage('Syncing subscription…')
         const synced = await waitForSubscriptionSync()
@@ -132,7 +195,17 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
       }
     } catch (err) {
       if (isAppStore()) {
-        if (isRevenueCatCancelError(err)) return
+        const details = serializeRevenueCatError(err)
+        if (isRevenueCatCancelError(err)) {
+          track('purchase_cancelled', { surface, plan, started })
+          return
+        }
+        track('purchase_failed', {
+          surface, plan, started,
+          reason: String(details.message || details.errorMessage || err?.message || 'unknown').slice(0, 200),
+          code: details.code != null ? String(details.code) : null,
+          readable_code: details.readableErrorCode || null,
+        })
         const message = getRevenueCatErrorMessage(err, purchaseErrorMessage())
         console.error('[billing] subscribe failed', serializeRevenueCatError(err))
         setError(message)
@@ -153,6 +226,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     setError('')
     setRestoring(true)
     setLoadingMessage('Restoring purchases…')
+    track('restore_tapped', { surface })
     try {
       if (isAppStore()) {
         if (!user?.id) {
@@ -189,10 +263,58 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
 
   const content = (
     <div className={`flex-1 flex flex-col justify-center px-5 md:px-6 lg:px-8 pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))] ${safeTop}`}>
-      <div className="text-center mb-5">
-        <h2 className="text-xl font-bold text-brand-text">Unlock Everything</h2>
-        <p className="text-brand-text-secondary text-sm mt-1">Meet your girlfriend. Cancel anytime.</p>
-      </div>
+      {girl ? (
+        <div data-testid="paywall-girl" className="mb-4">
+          <div className="relative mx-auto w-full max-w-[360px] h-[min(34vh,280px)] min-h-[180px] rounded-2xl overflow-hidden border border-brand-border bg-brand-surface shadow-[0_0_24px_rgba(214,51,108,0.25)]">
+            {girl.videoUrl ? (
+              <video
+                src={girl.videoUrl}
+                poster={girl.avatarUrl || undefined}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="absolute inset-0 w-full h-full object-cover object-top"
+              />
+            ) : girl.avatarUrl ? (
+              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-top" />
+            ) : null}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent" />
+            {girl.voiceUrl && (
+              <button
+                type="button"
+                data-testid="paywall-voice"
+                onClick={toggleVoice}
+                className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/55 backdrop-blur px-3 py-1.5 text-[0.78rem] font-semibold text-white border border-white/15"
+                aria-label={voicePlaying ? `Stop ${girl.name}'s voice` : `Hear ${girl.name}'s voice`}
+              >
+                <span aria-hidden="true">{voicePlaying ? '❚❚' : '▶'}</span>
+                {voicePlaying ? 'Playing…' : 'Hear her voice'}
+              </button>
+            )}
+            <div className="absolute left-0 right-0 bottom-0 p-3.5">
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className="w-2 h-2 rounded-full bg-green-400 shadow-[0_0_6px_rgba(74,222,128,0.9)]" />
+                <span className="text-white font-bold text-lg leading-none">{girl.name}{girl.age ? `, ${girl.age}` : ''}</span>
+                <span className="text-[0.7rem] text-green-300/90">online</span>
+              </div>
+              <div className="rounded-xl rounded-bl-sm bg-brand-card/90 border border-brand-border px-3 py-2 text-left">
+                {girl.lineContext && <div className="text-[0.72rem] italic text-brand-muted mb-0.5">*{girl.lineContext}*</div>}
+                <div className="text-[0.92rem] text-brand-text leading-snug">{girl.line}</div>
+              </div>
+            </div>
+          </div>
+          <div className="text-center mt-3">
+            <h2 className="text-xl font-bold text-brand-text">{girl.name} is waiting for you</h2>
+            <p className="text-brand-text-secondary text-sm mt-1">Subscribe to answer her. Cancel anytime.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="text-center mb-5">
+          <h2 className="text-xl font-bold text-brand-text">Unlock Everything</h2>
+          <p className="text-brand-text-secondary text-sm mt-1">Meet your girlfriend. Cancel anytime.</p>
+        </div>
+      )}
 
       {/* Plan cards */}
       <div className="grid grid-cols-2 gap-2.5 mb-5">
@@ -239,7 +361,9 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
 
       {/* Features */}
       <ul className="list-none p-0 mb-3 space-y-1.5">
-        {['Unlimited messages with your girlfriend', 'Unique personality & memory', 'Voice messages & photos'].map(f => (
+        {(girl
+          ? [`Unlimited messages with ${girl.name}`, 'She remembers everything you tell her', 'Her voice messages & photos']
+          : ['Unlimited messages with your girlfriend', 'Unique personality & memory', 'Voice messages & photos']).map(f => (
           <li key={f} className="flex items-start gap-2 text-[0.85rem] text-brand-text-secondary">
             <span className="text-brand-accent font-bold text-[0.9rem] leading-none mt-px flex-shrink-0">✓</span>
             <span>{f}</span>

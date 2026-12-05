@@ -7,6 +7,8 @@
 const { getPool } = require('./db');
 const { resetTipCounter, invalidateThresholdCache } = require('./consumption');
 const { firePayPostback } = require('./trafficstars');
+const { logEvent } = require('./events');
+const { enqueueTouch, cancelPendingTouches, CANCEL_TOUCH_DELAY_HOURS } = require('./retention');
 
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:3900').trim();
 
@@ -169,13 +171,54 @@ async function completeIosTipIntent(client, intentId, { revenuecatEventId, tipId
   );
 }
 
-async function markRevenueCatEventProcessed(pool, eventId, eventType) {
+/** RevenueCat event.store → our store label (subscriptions.store / billing_events.store). */
+function storeLabel(store) {
+  const s = String(store || '').toUpperCase();
+  if (s === 'APP_STORE' || s === 'MAC_APP_STORE') return 'app_store';
+  if (s === 'PLAY_STORE') return 'play_store';
+  if (s === 'STRIPE' || s === 'RC_BILLING') return 'stripe';
+  if (s === 'PROMOTIONAL') return 'promotional';
+  return s ? s.toLowerCase() : null;
+}
+
+function numOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function msToDate(ms) {
+  const n = Number(ms);
+  return Number.isFinite(n) && n > 0 ? new Date(n) : null;
+}
+
+/**
+ * Record a RevenueCat event once (dedup by event id) with everything we need for money
+ * metrics: who, which store and product, sandbox or not, price in USD and in the buyer's
+ * currency, the store's take-home share, country, cancel reason. Returns false for a duplicate.
+ */
+async function markRevenueCatEventProcessed(pool, eventId, eventType, event = {}) {
   if (!eventId) return true;
+  const productId = event.product_id || null;
+  const isSub = productId && !TIP_PRODUCT_CENTS[storeProductId(productId)];
+  const userId = /^[0-9a-f-]{36}$/i.test(String(event.app_user_id || '')) ? event.app_user_id : null;
   const { rowCount } = await pool.query(
-    `INSERT INTO billing_events (event_id, event_type)
-      VALUES ($1, $2)
+    `INSERT INTO billing_events (
+        event_id, event_type, user_id, store, product_id, plan, period_type, environment,
+        price_usd, currency, price_local, takehome_pct, country, cancel_reason, renewal_number, event_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       ON CONFLICT (event_id) DO NOTHING`,
-    [`rc:${eventId}`, `revenuecat:${eventType}`]
+    [
+      `rc:${eventId}`, `revenuecat:${eventType}`, userId,
+      storeLabel(event.store), productId ? storeProductId(productId) : null,
+      productId ? (isSub ? planForProduct(productId) : 'tip') : null,
+      event.period_type || null,
+      event.environment ? String(event.environment).toLowerCase() : null,
+      numOrNull(event.price), event.currency || null, numOrNull(event.price_in_purchased_currency),
+      numOrNull(event.takehome_percentage), event.country_code || null,
+      event.cancel_reason || event.expiration_reason || null,
+      Number.isInteger(event.renewal_number) ? event.renewal_number : null,
+      msToDate(event.purchased_at_ms) || msToDate(event.event_timestamp_ms) || new Date(),
+    ]
   );
   return rowCount > 0;
 }
@@ -192,8 +235,12 @@ async function getLatestRevenueCatSubscription(pool, userId) {
   return rows[0] || null;
 }
 
-async function upsertRevenueCatSubscription(pool, { userId, plan, status = 'active', subscriberId = null, expiresAt = null }) {
+async function upsertRevenueCatSubscription(pool, {
+  userId, plan, status = 'active', subscriberId = null, expiresAt = null,
+  store = null, productId = null, purchasedAt = null, cancelledAt = null,
+}) {
   const existing = await getLatestRevenueCatSubscription(pool, userId);
+  const product = productId ? storeProductId(productId) : null;
 
   if (existing) {
     const { rows } = await pool.query(
@@ -203,22 +250,27 @@ async function upsertRevenueCatSubscription(pool, { userId, plan, status = 'acti
               payment_provider = 'revenuecat',
               revenuecat_id = COALESCE($4, revenuecat_id),
               current_period_end = COALESCE($5, current_period_end),
+              store = COALESCE($6, store),
+              product_id = COALESCE($7, product_id),
+              purchased_at = COALESCE($8, purchased_at),
+              cancelled_at = COALESCE($9, cancelled_at),
               updated_at = NOW()
         WHERE id = $1
         RETURNING *`,
-      [existing.id, plan, status, subscriberId, expiresAt]
+      [existing.id, plan, status, subscriberId, expiresAt, store, product, purchasedAt, cancelledAt]
     );
     return rows[0] || existing;
   }
 
   const { rows } = await pool.query(
     `INSERT INTO subscriptions (
-        user_id, plan, status, payment_provider, revenuecat_id, current_period_end, updated_at
+        user_id, plan, status, payment_provider, revenuecat_id, current_period_end,
+        store, product_id, purchased_at, cancelled_at, updated_at
       ) VALUES (
-        $1, $2, $3, 'revenuecat', $4, $5, NOW()
+        $1, $2, $3, 'revenuecat', $4, $5, $6, $7, COALESCE($8, NOW()), $9, NOW()
       )
       RETURNING *`,
-    [userId, plan, status, subscriberId, expiresAt]
+    [userId, plan, status, subscriberId, expiresAt, store, product, purchasedAt, cancelledAt]
   );
   return rows[0] || null;
 }
@@ -653,6 +705,9 @@ async function syncRevenueCatSubscription(userId) {
       userId, plan, status,
       subscriberId: best.original_customer_id || userId,
       expiresAt,
+      store: best.store || null,
+      productId: storeId || null,
+      purchasedAt: msToDate(best.starts_at),
     });
     console.log(`[revenuecat] direct sync: user=${userId} plan=${plan} status=${status}`
       + `${best.environment === 'sandbox' ? ' [SANDBOX]' : ''}`);
@@ -662,6 +717,45 @@ async function syncRevenueCatSubscription(userId) {
     console.warn('[revenuecat] direct sync error:', err.message);
     return null;
   }
+}
+
+/**
+ * Correct subscriptions.store / product_id / purchased_at from RevenueCat's own record for
+ * every store subscription (the v73 migration could only guess the store from the sign-up
+ * device). Admin-triggered, idempotent; returns counts. Never throws per row.
+ */
+async function refreshStoresFromRevenueCat({ limit = 1000 } = {}) {
+  const pool = getPool();
+  const key = REVENUECAT_WEBHOOK_SECRET;
+  if (!pool) throw new Error('Database not available');
+  if (!key.startsWith('sk_')) throw new Error('REVENUECAT_SECRET_KEY is not a REST key');
+  const projectId = await getRcProjectId(key);
+  if (!projectId) throw new Error('RevenueCat project not found');
+  const products = await getRcProductMap(projectId, key);
+  const { rows } = await pool.query(
+    `SELECT id, user_id FROM subscriptions WHERE payment_provider = 'revenuecat' ORDER BY id DESC LIMIT $1`, [limit]
+  );
+  const result = { checked: 0, updated: 0, notFound: 0, byStore: {} };
+  for (const row of rows) {
+    result.checked++;
+    try {
+      const subs = await rcGet(`/projects/${projectId}/customers/${encodeURIComponent(row.user_id)}/subscriptions`, key);
+      const items = subs?.items || [];
+      if (!items.length) { result.notFound++; continue; }
+      const latest = items.reduce((a, b) => (Number(b.starts_at) > Number(a.starts_at) ? b : a));
+      const storeId = products[latest.product_id] || '';
+      await pool.query(
+        `UPDATE subscriptions SET store = COALESCE($2, store), product_id = COALESCE($3, product_id),
+                purchased_at = COALESCE($4, purchased_at) WHERE id = $1`,
+        [row.id, latest.store || null, storeId ? storeProductId(storeId) : null, msToDate(latest.starts_at)]
+      );
+      result.updated++;
+      result.byStore[latest.store || 'unknown'] = (result.byStore[latest.store || 'unknown'] || 0) + 1;
+    } catch (err) {
+      console.warn('[revenuecat] store refresh failed for', row.user_id, err.message);
+    }
+  }
+  return result;
 }
 
 async function handleRevenueCatWebhook(body, authHeader) {
@@ -684,7 +778,7 @@ async function handleRevenueCatWebhook(body, authHeader) {
   const productId = event.product_id;
   const subscriberId = event.subscriber_id || event.original_app_user_id;
   const isSandbox = event.environment === 'SANDBOX';
-  const processed = await markRevenueCatEventProcessed(pool, event.id, rcType);
+  const processed = await markRevenueCatEventProcessed(pool, event.id, rcType, event);
   if (!processed) {
     return { status: 'duplicate', type: rcType };
   }
@@ -700,6 +794,9 @@ async function handleRevenueCatWebhook(body, authHeader) {
   // App Store id or Google Play "subscription:basePlan"
   const plan = planForProduct(productId);
   const source = storeSource(event.store);
+  const store = storeLabel(event.store);
+  // What the buyer actually paid, in USD (RevenueCat converts); list price when absent.
+  const paidUsd = numOrNull(event.price) || (plan === 'yearly' ? 99.99 : 19.99);
 
   // Determine period end from event
   const expiresAt = event.expiration_at_ms
@@ -717,15 +814,22 @@ async function handleRevenueCatWebhook(body, authHeader) {
         status: 'active',
         subscriberId,
         expiresAt,
+        store,
+        productId,
+        purchasedAt: rcType === 'INITIAL_PURCHASE' ? (msToDate(event.purchased_at_ms) || new Date()) : null,
       });
       await markRecentValuePromptsConverted(pool, userId);
+      if (rcType === 'UNCANCELLATION') {
+        logEvent(userId, 'subscription_uncancelled', { store, plan });
+        try { await cancelPendingTouches(userId, 'cancel_save', 'uncancelled'); } catch (e) { console.warn('[revenuecat] touch cancel error:', e.message); }
+      }
       console.log(`[revenuecat] ${rcType}: user=${userId} plan=${plan}`);
 
       // Tracker event for initial iOS purchase (production only — sandbox renewals fire daily and pollute analytics)
       if (rcType === 'INITIAL_PURCHASE' && !isSandbox) {
         pool.query('SELECT email FROM users WHERE id = $1', [userId]).then(({ rows }) => {
           if (rows[0]) {
-            fetch('https://selectic.games/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.TRACKER_TOKEN || '' }, body: JSON.stringify({ projectId: 'lovetta', eventType: 'subscription', userEmail: rows[0].email, meta: { plan, amount: plan === 'yearly' ? 99.99 : 19.99, source, trial: true } }) }).catch(() => {});
+            fetch('https://selectic.games/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.TRACKER_TOKEN || '' }, body: JSON.stringify({ projectId: 'lovetta', eventType: 'subscription', userEmail: rows[0].email, meta: { plan, amount: paidUsd, source, trial: event.period_type === 'TRIAL' } }) }).catch(() => {});
           }
         }).catch(() => {});
       }
@@ -734,7 +838,7 @@ async function handleRevenueCatWebhook(body, authHeader) {
       if (rcType === 'RENEWAL' && !isSandbox) {
         pool.query('SELECT email FROM users WHERE id = $1', [userId]).then(({ rows }) => {
           if (rows[0]) {
-            fetch('https://selectic.games/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.TRACKER_TOKEN || '' }, body: JSON.stringify({ projectId: 'lovetta', eventType: 'payment', userEmail: rows[0].email, meta: { plan, amount: plan === 'yearly' ? 99.99 : 19.99, source } }) }).catch(() => {});
+            fetch('https://selectic.games/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.TRACKER_TOKEN || '' }, body: JSON.stringify({ projectId: 'lovetta', eventType: 'payment', userEmail: rows[0].email, meta: { plan, amount: paidUsd, source } }) }).catch(() => {});
           }
         }).catch(() => {});
       }
@@ -748,21 +852,41 @@ async function handleRevenueCatWebhook(body, authHeader) {
       }
       // Credit referral commission
       if (rcType === 'INITIAL_PURCHASE' || rcType === 'RENEWAL') {
-        const amount = plan === 'yearly' ? 9999 : 1999;
+        const amount = Math.round(paidUsd * 100);
         try { await creditReferralCommission(pool, userId, 'subscription', `rc_${event.id || Date.now()}`, amount); } catch (e) { console.warn('[revenuecat] referral error:', e.message); }
       }
       break;
     }
 
     case 'CANCELLATION': {
-      await upsertRevenueCatSubscription(pool, {
+      // RevenueCat sends CANCELLATION for "auto-renew switched off" (UNSUBSCRIBE), billing
+      // failures and refunds alike. Only a user's own switch-off gets her note.
+      const reason = event.cancel_reason || 'UNKNOWN';
+      const before = await getLatestRevenueCatSubscription(pool, userId);
+      const sub = await upsertRevenueCatSubscription(pool, {
         userId,
         plan,
         status: 'canceling',
         subscriberId,
         expiresAt,
+        store,
+        productId,
+        cancelledAt: new Date(),
       });
-      console.log(`[revenuecat] Cancellation: user=${userId}`);
+      const boughtAt = before?.purchased_at || before?.created_at || null;
+      const hoursSincePurchase = boughtAt ? (Date.now() - new Date(boughtAt).getTime()) / 3600000 : null;
+      logEvent(userId, 'subscription_cancelled', {
+        store, plan, reason,
+        hours_since_purchase: hoursSincePurchase == null ? null : Math.round(hoursSincePurchase * 10) / 10,
+        same_day: hoursSincePurchase != null && hoursSincePurchase < 24,
+        sandbox: isSandbox,
+      });
+      if (reason === 'UNSUBSCRIBE' && expiresAt && expiresAt > new Date() && sub?.id) {
+        try {
+          await enqueueTouch(userId, 'cancel_save', `${sub.id}:${expiresAt.toISOString().slice(0, 10)}`, CANCEL_TOUCH_DELAY_HOURS);
+        } catch (e) { console.warn('[revenuecat] touch enqueue error:', e.message); }
+      }
+      console.log(`[revenuecat] Cancellation: user=${userId} reason=${reason}`);
       break;
     }
 
@@ -773,6 +897,8 @@ async function handleRevenueCatWebhook(body, authHeader) {
         status: 'canceled',
         subscriberId,
         expiresAt,
+        store,
+        productId,
       });
       console.log(`[revenuecat] Expiration: user=${userId}`);
       break;
@@ -847,6 +973,8 @@ module.exports = {
   getIosTipIntent,
   isIosTipThankYouReady,
   handleRevenueCatWebhook,
+  refreshStoresFromRevenueCat,
+  storeLabel,
   syncRevenueCatSubscription,
   getUserSubscription,
   grantSubscription,

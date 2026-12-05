@@ -304,6 +304,7 @@
       <button class="tab" data-tab="visitors" onclick="switchTab('visitors')">Visitors</button>
       <button class="tab" data-tab="users" onclick="switchTab('users')">Users <span class="badge" id="users-badge" style="display:none;background:rgba(214,51,108,0.15);color:var(--accent);font-size:0.6rem;padding:1px 4px;border-radius:6px;margin-left:2px;"></span></button>
       <button class="tab" data-tab="economics" onclick="switchTab('economics')">Economics</button>
+      <button class="tab" data-tab="money" onclick="switchTab('money')">Money</button>
       <button class="tab" data-tab="funnel" onclick="switchTab('funnel')">Funnel</button>
       <button class="tab" data-tab="chat-insights" onclick="switchTab('chat-insights')">Chat Insights</button>
       <button class="tab" data-tab="girls" onclick="switchTab('girls')">Girls</button>
@@ -424,6 +425,36 @@
         <h3>All Payments</h3>
         <div id="econ-payments-table"></div>
         <div class="pagination" id="econ-payments-pagination"></div>
+      </div>
+    </div>
+
+    <!-- Money Tab (#809): paywall funnel, store revenue, renewals, cancels, retention notes -->
+    <div id="tab-money" class="tab-content">
+      <div class="tab-header"><h2>Money</h2><button class="refresh-btn" onclick="loadMoney(moneyDays||30)">↻ Refresh</button></div>
+      <div style="display:flex;gap:8px;margin-bottom:20px;">
+        <button class="econ-period" onclick="loadMoney(7, this)">7d</button>
+        <button class="econ-period active" onclick="loadMoney(30, this)">30d</button>
+        <button class="econ-period" onclick="loadMoney(90, this)">90d</button>
+      </div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:16px;">
+        Cohort = sign-ups in the window, test e-mails excluded. Paywall shown / CTA / store sheet are client events recorded since 05.12.2026 — older sign-ups show 0 there.
+        Revenue counts only store events that carry a price (recorded since 05.12.2026), production only.
+      </div>
+      <div class="section" style="margin-bottom:24px;"><h3>Paywall funnel</h3><div id="money-funnel"></div></div>
+      <div class="breakdown-grid">
+        <div class="section"><h3>By platform</h3><div id="money-platform"></div></div>
+        <div class="section"><h3>By country (top 15)</h3><div id="money-country"></div></div>
+      </div>
+      <div class="section" style="margin-top:24px;"><h3>Revenue by month (USD)</h3><div id="money-revenue"></div></div>
+      <div class="section" style="margin-top:24px;"><h3>Store events by month</h3><div id="money-events"></div></div>
+      <div class="breakdown-grid" style="margin-top:24px;">
+        <div class="section"><h3>Auto-renew switched off</h3><div id="money-cancels"></div></div>
+        <div class="section"><h3>Subscriptions by store</h3><div id="money-stores"></div>
+          <button class="tab" style="margin-top:10px;" onclick="refreshStores(this)">Refresh stores from RevenueCat</button></div>
+      </div>
+      <div class="breakdown-grid" style="margin-top:24px;">
+        <div class="section"><h3>Her notes to payers</h3><div id="money-touches"></div></div>
+        <div class="section"><h3>Purchase failures</h3><div id="money-failures"></div></div>
       </div>
     </div>
 
@@ -748,7 +779,7 @@
     function showDashboard() {
       document.getElementById('auth-gate').style.display = 'none';
       document.getElementById('dashboard').style.display = 'block';
-      var validTabs = ['overview','visitors','users','economics','funnel','chat-insights','settings','reports','sentry','email','companion-emails','cashouts','support','feedback','chats'];
+      var validTabs = ['overview','visitors','users','economics','money','funnel','chat-insights','girls','settings','reports','sentry','email','companion-emails','cashouts','support','feedback','chats'];
       var hash = window.location.hash.slice(1);
       var initialTab = validTabs.indexOf(hash) !== -1 ? hash : 'overview';
       switchTab(initialTab);
@@ -777,6 +808,7 @@
       else if (name === 'sentry') loadSentry();
       else if (name === 'economics') loadEconomics(econPeriod || '7d');
       else if (name === 'funnel') loadFunnel(funnelDays || 7);
+      else if (name === 'money') loadMoney(moneyDays || 30);
       else if (name === 'chat-insights') loadChatInsights(chatInsightsDays || 7);
       else if (name === 'girls') loadGirls(girlsDays || 365);
       else if (name === 'email') loadEmails();
@@ -1802,6 +1834,77 @@
     }
 
     var funnelDays = 7;
+    var moneyDays = 30;
+
+    function moneyTable(rows, cols) {
+      if (!rows || !rows.length) return '<p style="color:var(--muted);padding:12px;">No data yet</p>';
+      var h = '<table style="font-size:0.85rem;"><tr>' + cols.map(function(c) { return '<th>' + esc(c[1]) + '</th>'; }).join('') + '</tr>';
+      rows.forEach(function(r) {
+        h += '<tr>' + cols.map(function(c) {
+          var v = typeof c[2] === 'function' ? c[2](r) : r[c[0]];
+          return '<td>' + (v == null ? '' : esc(String(v))) + '</td>';
+        }).join('') + '</tr>';
+      });
+      return h + '</table>';
+    }
+
+    function pctOf(n, d) { return d ? (100 * (n || 0) / d).toFixed(1) + '%' : '-'; }
+
+    function loadMoney(days, btn) {
+      moneyDays = parseInt(days, 10) || 30;
+      document.querySelectorAll('#tab-money .econ-period').forEach(function(b) {
+        b.classList.toggle('active', btn ? b === btn : parseInt(b.textContent, 10) === moneyDays);
+      });
+      var el = document.getElementById('money-funnel');
+      el.innerHTML = '<p style="color:var(--muted);padding:16px;">Loading...</p>';
+      apiFetch('/api/admin/money?days=' + moneyDays).then(function(d) {
+        if (d.error) throw new Error(d.error);
+        var f = d.funnel || {};
+        var stages = [['Signups', f.signups], ['Paywall shown', f.paywall_shown], ['Tapped Subscribe', f.cta_tap],
+          ['Store sheet opened', f.purchase_started], ['Paid', f.paid], ['Purchase failed (any)', f.purchase_failed]];
+        var h = '<table style="font-size:0.85rem;"><tr><th>Stage</th><th style="text-align:right;">Users</th><th style="text-align:right;">% of signups</th></tr>';
+        stages.forEach(function(s) {
+          h += '<tr><td>' + esc(s[0]) + '</td><td style="text-align:right;">' + formatNumber(s[1] || 0) + '</td><td style="text-align:right;color:var(--muted);">' + pctOf(s[1], f.signups) + '</td></tr>';
+        });
+        el.innerHTML = h + '</table>';
+        var fcols = function(first, label) {
+          return [[first, label], ['signups', 'Signups'], ['paywall_shown', 'Shown'], ['cta_tap', 'CTA'],
+            ['purchase_started', 'Sheet'], ['paid', 'Paid'], ['rate', 'Paid %', function(r) { return pctOf(r.paid, r.signups); }]];
+        };
+        document.getElementById('money-platform').innerHTML = moneyTable(d.byPlatform, fcols('platform', 'Platform'));
+        document.getElementById('money-country').innerHTML = moneyTable(d.byCountry, fcols('country', 'Country'));
+        document.getElementById('money-revenue').innerHTML = moneyTable(d.revenue, [['month', 'Month'], ['store', 'Store'],
+          ['new_subs', 'New'], ['renewals', 'Renewals'], ['tips', 'Tips'],
+          ['gross_usd', 'Gross $', function(r) { return '$' + Number(r.gross_usd || 0).toFixed(2); }],
+          ['net_usd', 'Net $', function(r) { return '$' + Number(r.net_usd || 0).toFixed(2); }],
+          ['refunds_usd', 'Refunds $', function(r) { return '$' + Number(r.refunds_usd || 0).toFixed(2); }]]);
+        document.getElementById('money-events').innerHTML = moneyTable(d.eventsByMonth, [['month', 'Month'], ['initial', 'New subs'],
+          ['renewals', 'Renewals'], ['cancellations', 'Auto-renew off'], ['uncancellations', 'Back on'], ['expirations', 'Expired'],
+          ['billing_issues', 'Billing issues'], ['tips', 'Tips'], ['sandbox', 'Sandbox']]);
+        var c = d.cancels || {}; var ce = c.events || {};
+        document.getElementById('money-cancels').innerHTML =
+          '<div class="stat-cards">' +
+          card('Purchases (window)', formatNumber(c.purchases || 0)) +
+          card('Switched off', formatNumber(c.cancelled || 0), pctOf(c.cancelled, c.purchases)) +
+          card('Same day (<24h)', formatNumber(c.cancelled_same_day || 0), pctOf(c.cancelled_same_day, c.purchases)) +
+          card('Cancel events', formatNumber(ce.total || 0), (ce.by_user || 0) + ' by user · ' + (ce.same_day || 0) + ' same day') +
+          '</div>';
+        document.getElementById('money-stores').innerHTML = moneyTable(d.byStore, [['store', 'Store'], ['active', 'Active now'], ['canceling', 'Ending'], ['ever', 'Ever']]);
+        document.getElementById('money-touches').innerHTML = moneyTable(d.touches, [['kind', 'Note'], ['sent', 'Sent'], ['pending', 'Waiting'],
+          ['skipped', 'Skipped'], ['replied_72h', 'He replied (72h)'], ['uncancelled_after', 'Turned renew back on']]);
+        document.getElementById('money-failures').innerHTML = moneyTable(d.failures, [['platform', 'Platform'], ['code', 'Code'], ['reason', 'Reason'], ['n', 'Times'], ['users', 'Users']]);
+      }).catch(function(err) {
+        el.innerHTML = '<p style="color:var(--error);padding:16px;">Failed to load: ' + esc(err.message || 'unknown error') + '</p>';
+      });
+    }
+
+    function refreshStores(btn) {
+      btn.disabled = true; btn.textContent = 'Refreshing…';
+      fetch('/api/admin/billing/refresh-stores', { method: 'POST', headers: headers() }).then(function(r) { return r.json(); })
+        .then(function(d) { btn.textContent = d.error ? ('Failed: ' + d.error) : ('Updated ' + d.updated + ' of ' + d.checked); loadMoney(moneyDays); })
+        .catch(function(e) { btn.textContent = 'Failed: ' + e.message; })
+        .finally(function() { btn.disabled = false; });
+    }
 
     function loadFunnel(days, btn) {
       funnelDays = parseInt(days, 10) || 7;
