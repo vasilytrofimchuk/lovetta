@@ -319,6 +319,12 @@ function startScheduler() {
   setInterval(runOnlineSnapshot, ONE_MINUTE);
   setTimeout(runOnlineSnapshot, 15 * 1000);
 
+  // Photos/videos left «on their way» (a restart mid-generation) get her line and an error (#809)
+  const runStaleMedia = () => require('./chat-api').resolveStaleMediaPending(getPool())
+    .catch(err => console.error('[scheduler] stale media sweep error:', err.message));
+  setInterval(runStaleMedia, 10 * ONE_MINUTE);
+  setTimeout(runStaleMedia, 3 * ONE_MINUTE);
+
   // Daily admin digest — checks hourly, sends at 9:00 UTC
   startDigestWorker();
 }

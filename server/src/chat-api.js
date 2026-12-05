@@ -15,7 +15,7 @@ const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory } = require('./memory');
 const { getEffectiveTextLevel } = require('./content-levels');
-const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine } = require('./media-chat');
+const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener } = require('./text-trim');
 const { checkMediaBlocked, checkAccess, acquireTipRequestSlot } = require('./consumption');
 const { getRedis } = require('./redis');
@@ -49,6 +49,18 @@ const RATE_LIMIT_WINDOW = 60;    // seconds
 // model sees, or it starts inventing "my phone keeps freezing" while a photo is on its way.
 const MEDIA_FAILURE_LINE_RE = /\n\n[^\n]*(?:camera|phone|photo|pic|video)[^\n]*(?:glitch|froze|frozen|didn['’]t save|got lost|didn['’]t come|limit|tomorrow|rest|needs a break)[^\n]*$/i;
 
+let knownFailureLines = null;
+/** Drops the line the app appended after a photo/video (any FAILURE_LINES entry, or older wording). */
+function stripMediaFailureLine(text) {
+  if (!knownFailureLines) {
+    const { FAILURE_LINES } = require('./media-chat');
+    knownFailureLines = new Set(Object.values(FAILURE_LINES).flatMap(pool => Object.values(pool).flat()));
+  }
+  const cut = text.lastIndexOf('\n\n');
+  if (cut >= 0 && knownFailureLines.has(text.slice(cut + 2).trim())) return text.slice(0, cut);
+  return text.replace(MEDIA_FAILURE_LINE_RE, '');
+}
+
 function formatMessagesForAI(rows) {
   // A turn refused by minor-safety (the player's message and the fixed refusal) is left out of what
   // the model sees: the model copied that blunt "No. Nothing involving …" into later replies.
@@ -63,7 +75,7 @@ function formatMessagesForAI(rows) {
   const kept = rows.slice(lastRefusal + 1);
   return kept.map(m => {
     let content = m.role === 'assistant'
-      ? stripLectureOpener(m.content || '').replace(MEDIA_FAILURE_LINE_RE, '')
+      ? stripMediaFailureLine(stripLectureOpener(m.content || ''))
       : (m.content || '');
     if (m.media_url && m.role === 'assistant') {
       const label = m.media_type === 'video' ? 'video' : 'photo';
@@ -198,15 +210,41 @@ async function checkRateLimit(userId) {
 
 // -- Background media generation (non-blocking) ---------------
 
+// A photo or video that has not arrived by then is given up on: the message gets her line and an
+// error instead of staying «on its way» for ever (#809: one row pending since 2026-07-10).
+const MEDIA_DEADLINE_MS = { image: 8 * 60 * 1000, video: 14 * 60 * 1000 };
+
+function withDeadline(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 60000)} min`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function mediaFailureReason(errMsg) {
+  return /content[_\s-]?policy|nsfw|safety[_\s-]?check|inappropriate|forbidden|blocked|moderation|prohibited|flagged|black|blank/i.test(String(errMsg || ''))
+    ? 'content_policy' : 'generation_error';
+}
+
 function generateMediaInBackground(pool, messageId, companion, mediaRequest, opts) {
-  generateOrReuseMedia(companion, mediaRequest, opts)
+  const deadline = MEDIA_DEADLINE_MS[mediaRequest.type] || MEDIA_DEADLINE_MS.image;
+  return withDeadline(generateOrReuseMedia(companion, mediaRequest, opts), deadline, `${mediaRequest.type} generation`)
     .then(async (mediaResult) => {
       if (mediaResult && mediaResult.url) {
+        // A video that came as a photo is said out loud, in her voice (#809).
+        const followUp = mediaFollowUpReason(mediaResult);
+        const line = followUp ? getMediaFailureLine(followUp, companion) : null;
         await pool.query(
-          `UPDATE messages SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = NULL WHERE id = $3`,
-          [mediaResult.url, mediaResult.type, messageId]
+          `UPDATE messages
+           SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = $4,
+               content = CASE WHEN $5::text IS NULL THEN content
+                              WHEN content IS NULL OR content = '' THEN $5::text
+                              ELSE content || E'\n\n' || $5::text END
+           WHERE id = $3 AND media_pending = TRUE`,
+          [mediaResult.url, mediaResult.type, messageId, followUp, line]
         );
-        console.log(`[media-bg] ${mediaResult.type} ready for message ${messageId}: ${mediaResult.url}`);
+        console.log(`[media-bg] ${mediaResult.type} ready for message ${messageId}: ${mediaResult.url}${followUp ? ` (${followUp})` : ''}`);
         return;
       }
       // No media (rate-limited) — clear pending flag AND append an
@@ -217,15 +255,10 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
     })
     .catch(async (err) => {
       console.error(`[media-bg] generation failed for message ${messageId}:`, err.message);
-      // Detect fal.ai content policy / safety blocks and use a more honest
-      // in-character line that hints the prompt was the problem (instead of
-      // a generic "phone broke" message). The actual error text is still
-      // persisted in media_error for admin inspection.
-      const msg = String(err && err.message || '');
-      const isContentPolicy = /content[_\s-]?policy|nsfw|safety[_\s-]?check|inappropriate|forbidden|blocked|moderation|prohibited/i.test(msg);
-      const reason = isContentPolicy ? 'content_policy' : 'generation_error';
+      // Content-policy refusals get a line that offers another photo instead of a "phone broke"
+      // excuse. The actual error text is still persisted in media_error for admin inspection.
       try {
-        await appendFailureLineAndClear(pool, messageId, companion, reason, err.message);
+        await appendFailureLineAndClear(pool, messageId, companion, mediaFailureReason(err.message), err.message);
       } catch (e) {
         console.warn('[media-bg] cleanup failed:', e.message);
       }
@@ -241,9 +274,37 @@ async function appendFailureLineAndClear(pool, messageId, companion, reason, err
          content = COALESCE(content, '') ||
                    CASE WHEN content IS NULL OR content = '' THEN $1 ELSE E'\n\n' || $1 END,
          media_error = $2
-     WHERE id = $3`,
-    [line, errMsg || reason, messageId]
+     WHERE id = $3 AND media_url IS NULL`,
+    [line, String(errMsg || reason).slice(0, 500), messageId]
   );
+}
+
+/**
+ * Photos and videos still «on their way» long after any generation could have finished — the
+ * server restarted mid-generation (every deploy), or an old bug. Each gets her line and an error.
+ */
+async function resolveStaleMediaPending(pool, { olderThanMinutes = 20 } = {}) {
+  if (!pool) return 0;
+  const { rows } = await pool.query(
+    `SELECT m.id, uc.communication_style
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       LEFT JOIN user_companions uc ON uc.id = c.companion_id
+      WHERE m.media_pending = TRUE AND m.media_url IS NULL
+        AND m.created_at < NOW() - make_interval(mins => $1)
+      LIMIT 500`,
+    [olderThanMinutes]
+  );
+  for (const row of rows) {
+    await appendFailureLineAndClear(pool, row.id, { communication_style: row.communication_style }, 'generation_error', 'stale_pending: generation never finished');
+  }
+  if (rows.length) console.warn(`[media-bg] resolved ${rows.length} stale pending media message(s)`);
+  return rows.length;
+}
+
+/** In-chat line + recorded reason when media was wanted but is paused for this account. */
+function mediaPausedLine(companion) {
+  return getMediaFailureLine('media_paused', companion);
 }
 
 // -- Email notification (fire-and-forget) ---------------------
@@ -664,6 +725,13 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
         const type = requestedMediaType === 'video' && !videoEnabled ? 'image' : requestedMediaType;
         effectiveMediaRequest = { type, description: fallbackMediaDescription(type, trimmedContent) };
       }
+      // She promised a photo right now ("uploading it now") without the tag — make it real (#809).
+      const promisedType = mediaEnabled && !effectiveMediaRequest ? detectMediaPromise(cleanText) : null;
+      if (promisedType) {
+        const type = promisedType === 'video' && !videoEnabled ? 'image' : promisedType;
+        effectiveMediaRequest = { type, description: fallbackMediaDescription(type, cleanText) };
+        console.log(`[chat] reply promised a ${type} without a tag — sending one`);
+      }
       if (effectiveMediaRequest) {
         if (aiResult.mediaBlocked) {
           mediaBlocked = true;
@@ -673,6 +741,9 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
       }
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
+      // these in 14 days ended with neither a photo nor a word).
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       let parsed = parseContextText(cleanText);
@@ -740,9 +811,9 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
         `INSERT INTO messages (
            conversation_id, role, content, context_text, scene_text, media_url,
            media_type, media_pending, language, intent_tags, quality_flags,
-           media_intent, monetization_prompt_reason
+           media_intent, monetization_prompt_reason, media_error
          )
-         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, $11)
+         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING id, created_at`,
         [
           conversation.id,
@@ -756,6 +827,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
           assistantQualityFlags,
           effectiveMediaRequest?.type || turnAnalysis.mediaIntent || null,
           valuePrompt ? valueReason : null,
+          mediaBlocked ? 'media_blocked' : null,
         ]
       );
 
@@ -971,6 +1043,11 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       let mediaBlocked = false;
       let mediaPending = false;
       let effectiveMediaRequest = mediaEnabledNext ? mediaRequest : null;
+      // She promised a photo right now without the tag — make it real (#809).
+      if (mediaEnabledNext && !effectiveMediaRequest) {
+        const promisedType = detectMediaPromise(cleanText);
+        if (promisedType) effectiveMediaRequest = { type: promisedType, description: fallbackMediaDescription(promisedType, cleanText) };
+      }
       if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabledNext) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
@@ -983,6 +1060,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       }
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       const parsed = parseContextText(cleanText);
@@ -1012,9 +1090,9 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       const { rows: [savedMsg] } = await pool.query(
         `INSERT INTO messages (
            conversation_id, role, content, context_text, scene_text, media_url,
-           media_type, media_pending, language, intent_tags, quality_flags, media_intent
+           media_type, media_pending, language, intent_tags, quality_flags, media_intent, media_error
          )
-         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10)
+         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id, created_at`,
         [
           conversation.id,
@@ -1027,6 +1105,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
           nextAnalysis.tags,
           nextAssistantQualityFlags,
           effectiveMediaRequest?.type || null,
+          mediaBlocked ? 'media_blocked' : null,
         ]
       );
       await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
@@ -1194,7 +1273,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
         cleanText = cleanText.replace(/\*[^*]+\*\s*/g, '').trim();
       }
 
-      const parsed = parseContextText(cleanText);
+      let parsed = parseContextText(cleanText);
 
       // Strip context/scene if user disabled actions
       if (!actionsEnabled) {
@@ -1214,6 +1293,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
       if (!mediaPending) {
         parsed = parseContextText(cleanText);
         if (!actionsEnabled) {
@@ -1253,9 +1333,9 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
         `INSERT INTO messages (
            conversation_id, role, content, context_text, scene_text, media_url,
            media_type, media_pending, language, intent_tags, media_intent,
-           monetization_prompt_reason
+           monetization_prompt_reason, media_error
          )
-         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10)
+         VALUES ($1, 'assistant', $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id, created_at`,
         [
           conversation.id,
@@ -1268,6 +1348,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
           mediaAnalysis.tags,
           effectiveMediaRequest.type,
           valuePrompt ? 'media_request' : null,
+          mediaBlocked ? 'media_blocked' : null,
         ]
       );
       await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
@@ -1365,7 +1446,7 @@ router.get('/message/:messageId/media', authenticate, async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `SELECT m.media_url, m.media_type, m.media_pending, m.media_error
+      `SELECT m.media_url, m.media_type, m.media_pending, m.media_error, m.content
        FROM messages m
        JOIN conversations c ON c.id = m.conversation_id
        WHERE m.id = $1 AND c.user_id = $2`,
@@ -1380,6 +1461,8 @@ router.get('/message/:messageId/media', authenticate, async (req, res) => {
       mediaType: msg.media_type,
       pending: msg.media_pending || false,
       mediaError: msg.media_error || null,
+      // Her line when the photo did not come, or came as a photo instead of a video (#809).
+      content: msg.content,
     });
   } catch (err) {
     console.error('[chat] media poll error:', err.message);
@@ -1424,3 +1507,5 @@ router.post('/:companionId/report', authenticate, async (req, res) => {
 
 module.exports = router;
 module.exports.formatMessagesForAI = formatMessagesForAI;
+module.exports.generateMediaInBackground = generateMediaInBackground;
+module.exports.resolveStaleMediaPending = resolveStaleMediaPending;

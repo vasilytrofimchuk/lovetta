@@ -179,3 +179,38 @@ test.describe('Auth pages', () => {
     expect([200, 404]).toContain(response.status());
   });
 });
+
+// #809: an expired verification link offers a new one instead of an error.
+test.describe('Verify email — expired link', () => {
+  const jwt = require('jsonwebtoken');
+  const TEST_JWT_SECRET = 'test-jwt-secret-000'; // e2e/global-setup.js
+
+  test('expired link answers code=expired and can send a new link', async ({ request }) => {
+    const user = await createTestUser(request);
+    const email = user.user?.email || user.email;
+    expect(email).toBeTruthy();
+    const expired = jwt.sign({ email, purpose: 'verify', exp: Math.floor(Date.now() / 1000) - 60 }, TEST_JWT_SECRET);
+
+    const res = await request.get(`${BASE}/api/auth/verify-email?token=${encodeURIComponent(expired)}`);
+    expect(res.status()).toBe(400);
+    expect((await res.json()).code).toBe('expired');
+
+    const resend = await request.post(`${BASE}/api/auth/verify-email/resend`, { data: { token: expired } });
+    expect(resend.ok()).toBeTruthy();
+    expect((await resend.json()).sent).toBe(true);
+
+    const bad = await request.post(`${BASE}/api/auth/verify-email/resend`, { data: { token: 'not-a-token' } });
+    expect(bad.status()).toBe(400);
+  });
+
+  test('a used link says already verified, not an error', async ({ request }) => {
+    const user = await createTestUser(request);
+    const email = user.user?.email || user.email;
+    const token = jwt.sign({ email, purpose: 'verify' }, TEST_JWT_SECRET, { expiresIn: '1h' });
+    const first = await request.get(`${BASE}/api/auth/verify-email?token=${encodeURIComponent(token)}`);
+    expect(first.ok()).toBeTruthy();
+    const again = await request.get(`${BASE}/api/auth/verify-email?token=${encodeURIComponent(token)}`);
+    expect(again.ok()).toBeTruthy();
+    expect((await again.json()).alreadyVerified).toBe(true);
+  });
+});

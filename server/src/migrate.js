@@ -1464,6 +1464,30 @@ const MIGRATIONS = [
     sql: `UPDATE app_settings SET value = '"thedrummer/unslopnemo-12b"' WHERE key = 'openrouter_fallback_model' AND value = '"thedrummer/rocinante-12b"';
           UPDATE app_settings SET value = '"thedrummer/unslopnemo-12b"' WHERE key = 'openrouter_model' AND value = '"thedrummer/rocinante-12b"';`,
   },
+  {
+    // #809: photos/videos «on their way» for days (one since 2026-07-10) — generation died with a
+    // restart. The app now resolves these itself (chat-api.js resolveStaleMediaPending).
+    name: 'v73_media_clear_stale_pending',
+    sql: `UPDATE messages SET media_pending = FALSE, media_type = NULL,
+            media_error = COALESCE(media_error, 'stale_pending: generation never finished')
+          WHERE media_pending = TRUE AND media_url IS NULL AND created_at < NOW() - INTERVAL '1 day';`,
+  },
+  {
+    // #809: 223 users had hard-bounced (delivery-failure reports in admin_emails), 3 were switched
+    // off — the bounce webhook was dead. Switch off every address with a permanent (5.x.x) failure.
+    name: 'v73_media_email_backfill_bounces',
+    sql: `UPDATE users u SET email_disabled = TRUE, email_disabled_reason = 'bounced'
+          FROM (
+            SELECT DISTINCT LOWER(substring(body_text FROM 'Final-Recipient: *rfc822; *<?([^[:space:]<>;]+@[^[:space:]<>;]+)')) AS e
+            FROM admin_emails
+            WHERE direction = 'inbound'
+              AND (from_address ILIKE 'mailer-daemon@%' OR from_address ILIKE 'postmaster@%')
+              AND body_text ~* 'Status: *5\\.[0-9]+\\.[0-9]+'
+          ) b
+          WHERE b.e IS NOT NULL
+            AND (LOWER(u.email) = b.e OR LOWER(u.real_email) = b.e)
+            AND NOT COALESCE(u.email_disabled, FALSE);`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

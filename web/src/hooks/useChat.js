@@ -100,7 +100,7 @@ export default function useChat(companionId) {
     setMediaLoadingType(mediaType || 'image');
 
     const startTime = Date.now();
-    const maxWait = 5 * 60 * 1000; // 5 min
+    const maxWait = 15 * 60 * 1000; // the server gives up on a video at 14 min
 
     const timer = setInterval(async () => {
       if (Date.now() - startTime > maxWait) {
@@ -113,12 +113,25 @@ export default function useChat(companionId) {
 
       try {
         const { data } = await api.get(`/api/chat/message/${messageId}/media`);
+        if (!data.mediaUrl && !data.pending) {
+          // The photo did not come — show her line now instead of spinning for minutes (#809).
+          clearInterval(timer);
+          mediaPollTimers.current.delete(messageId);
+          setMessages(prev => prev.map(m =>
+            m.id === messageId
+              ? { ...m, media_type: null, media_pending: false, media_error: data.mediaError, ...(typeof data.content === 'string' ? { content: data.content } : {}) }
+              : m
+          ));
+          setMediaLoading(false);
+          setMediaLoadingType(null);
+          return;
+        }
         if (data.mediaUrl && !data.pending) {
           clearInterval(timer);
           mediaPollTimers.current.delete(messageId);
           setMessages(prev => prev.map(m =>
             m.id === messageId
-              ? { ...m, media_url: data.mediaUrl, media_type: data.mediaType, media_pending: false }
+              ? { ...m, media_url: data.mediaUrl, media_type: data.mediaType, media_pending: false, ...(typeof data.content === 'string' ? { content: data.content } : {}) }
               : m
           ));
           setMediaLoading(false);

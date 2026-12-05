@@ -8,6 +8,8 @@
 
 // Ensure test env before any module requires getPool()
 process.env.NODE_ENV = 'test';
+// The photo chain is tested against a mocked fetch (#809); it refuses to start without a key.
+process.env.FAL_KEY = process.env.FAL_KEY || 'test-fal-key';
 
 const { test, expect } = require('@playwright/test');
 const { BASE, adminHeaders, createTestUser } = require('./helpers');
@@ -1575,9 +1577,11 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
   });
 
   test('sanitizes media promises when no job is queued', () => {
-    const text = chatIntel.sanitizeMediaPromise("Here's a photo for you, look at this", false);
-    expect(text).not.toMatch(/here'?s a photo/i);
-    expect(text).toContain('imagine');
+    const text = chatIntel.sanitizeMediaPromise("Mmm, you asked so nicely. Here's a photo for you, look at this! Uploading the first one—right now 😘", false);
+    expect(text).not.toMatch(/here'?s a photo|uploading/i);
+    expect(text).not.toContain('imagine');
+    expect(text).toBe('Mmm, you asked so nicely.');
+    expect(chatIntel.sanitizeMediaPromise("Here's a photo for you", true)).toBe("Here's a photo for you");
   });
 
   test('creates value prompt when free user is engaged and uncapped', async () => {
@@ -1824,5 +1828,243 @@ test.describe('Audit #809 — fake photos, stuck refusal', () => {
       { role: 'user', content: 'Hey' },
     ]);
     expect(out).toEqual([{ role: 'user', content: 'Hey' }]);
+  });
+});
+
+// ============================================================
+// #809 — media that always ends: photos, videos, voice, promises
+// ============================================================
+
+test.describe('Audit #809 — photo chain steps down to a softer prompt', () => {
+  const ai = require('../server/src/ai');
+  let origFetch;
+  test.beforeEach(() => { origFetch = global.fetch; });
+  test.afterEach(() => { global.fetch = origFetch; });
+
+  test('explicit wording is softened, the scene stays', () => {
+    const soft = ai.softenImagePrompt('lying on bed in black lace lingerie at sunset, biting lip, seductive');
+    expect(soft).not.toMatch(/lingerie|lace|biting|seductive|\bbed\b/i);
+    expect(soft).toContain('sunset');
+    expect(soft).toContain('fully clothed');
+    expect(ai.softenImagePrompt('selfie in the kitchen, smiling')).toBeNull();
+    const ladder = ai.imagePromptLadder('naked in the shower');
+    expect(ladder).toHaveLength(3);
+    expect(ladder[0]).toBe('naked in the shower');
+    expect(ladder[2]).toMatch(/fully clothed/);
+  });
+
+  function mockFal(handler) {
+    const calls = [];
+    global.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : null;
+      if (init.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-length': '700000' } });
+      calls.push({ url: String(url), prompt: body?.prompt || '' });
+      return handler(String(url), body, calls.length);
+    };
+    return calls;
+  }
+  const ok = (url) => new Response(JSON.stringify({ images: [{ url }], has_nsfw_concepts: [false] }), { status: 200 });
+  const refused = () => new Response(JSON.stringify({ detail: [{ type: 'content_policy_violation', msg: 'flagged by a content checker' }] }), { status: 422 });
+
+  test('a refused explicit prompt goes straight to the softened prompt on PuLID, never Kontext', async () => {
+    const calls = mockFal((url, body) => (/lingerie/.test(body.prompt) ? refused() : ok('https://fal.media/soft.png')));
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'posing in red lingerie on the balcony', {});
+    expect(r.url).toBe('https://fal.media/soft.png');
+    expect(r.softened).toBe(true);
+    expect(calls.map(c => c.url.includes('pulid'))).toEqual([true, true]);
+    expect(calls[1].prompt).toContain('balcony');
+  });
+
+  test('black frames step down to the modest selfie', async () => {
+    const calls = mockFal((url, body, n) => n < 3
+      ? new Response(JSON.stringify({ images: [{ url: 'https://fal.media/black.png' }], has_nsfw_concepts: [true] }), { status: 200 })
+      : ok('https://fal.media/modest.png'));
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'topless on the beach', {});
+    expect(r.url).toBe('https://fal.media/modest.png');
+    expect(calls).toHaveLength(3);
+    expect(calls[2].prompt).toMatch(/cute flirty selfie/);
+  });
+
+  test('PuLID down → Kontext with the same wording', async () => {
+    const calls = mockFal((url) => (url.includes('pulid') ? new Response('boom', { status: 500 }) : ok('https://fal.media/k.png')));
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'reading in a cafe', {});
+    expect(r.url).toBe('https://fal.media/k.png');
+    expect(calls.map(c => c.url.includes('kontext'))).toEqual([false, true]);
+  });
+
+  test('when every step is refused the error says content_policy', async () => {
+    mockFal(() => refused());
+    await expect(ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'nude in bed', {})).rejects.toThrow(/content_policy/);
+  });
+
+  test('a refused voice line is retried without the explicit sentences', async () => {
+    expect(ai.softenSpeechText('*bites lip* Mmm baby. I want you inside me. Come closer, I missed you!')).toBe('Mmm baby. Come closer, I missed you!');
+    expect(ai.softenSpeechText('Fuck me harder')).toBeNull();
+    const texts = [];
+    global.fetch = async (url, init = {}) => {
+      if (String(url).includes('elevenlabs')) {
+        const { text } = JSON.parse(init.body);
+        texts.push(text);
+        if (/inside/.test(text)) return new Response('{"detail":[{"type":"content_policy_violation"}]}', { status: 422 });
+        return new Response(JSON.stringify({ audio: { url: 'https://fal.media/a.mp3' } }), { status: 200 });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    };
+    const r = await ai.generateSpeech('Mmm baby. I want you inside me. Come closer, I missed you!', 'b089032e45db460fb1934ece75a8c51d');
+    expect(r.buffer.length).toBe(3);
+    expect(texts).toEqual(['Mmm baby. I want you inside me. Come closer, I missed you!', 'Mmm baby. Come closer, I missed you!']);
+  });
+});
+
+test.describe('Audit #809 — promises, follow-up lines', () => {
+  const mediaChat = require('../server/src/media-chat');
+
+  test('a promise of a photo right now is detected; questions and refusals are not', () => {
+    expect(mediaChat.detectMediaPromise('Uploading the first one—right now 😘')).toBe('image');
+    expect(mediaChat.detectMediaPromise("*grabs phone* Here's a little pic for you")).toBe('image');
+    expect(mediaChat.detectMediaPromise('Sending you a video right now')).toBe('video');
+    expect(mediaChat.detectMediaPromise('Want me to send you a selfie?')).toBeNull();
+    expect(mediaChat.detectMediaPromise("I can't send pics right now")).toBeNull();
+    expect(mediaChat.detectMediaPromise('You sent me a photo!')).toBeNull();
+    expect(mediaChat.detectMediaPromise("I'm sending love your way now")).toBeNull();
+    expect(mediaChat.detectMediaPromise("I'll send you a photo tomorrow")).toBeNull();
+  });
+
+  test('a video sent as a photo gets a line; a plain photo does not', () => {
+    expect(mediaChat.mediaFollowUpReason({ url: 'x', downgradedFromVideo: true })).toBe('video_later');
+    expect(mediaChat.mediaFollowUpReason({ url: 'x', videoFallback: true })).toBe('video_as_photo');
+    expect(mediaChat.mediaFollowUpReason({ url: 'x' })).toBeNull();
+    const line = mediaChat.getMediaFailureLine('video_later', { communication_style: 'shy' });
+    expect(line).toMatch(/tomorrow/i);
+    expect(line).not.toMatch(/earn|greedy|patient|\(/i);
+  });
+
+  test('every appended line is hidden from the model', () => {
+    const { formatMessagesForAI } = require('../server/src/chat-api');
+    for (const pool of Object.values(mediaChat.FAILURE_LINES)) {
+      for (const line of Object.values(pool).flat()) {
+        const [m] = formatMessagesForAI([{ role: 'assistant', content: `Hi there 💕\n\n${line}` }]);
+        expect(m.content).toBe('Hi there 💕');
+      }
+    }
+  });
+});
+
+test.describe('Audit #809 — every media request ends', () => {
+  const { Pool } = require('pg');
+  const ai = require('../server/src/ai');
+  const chatApi = require('../server/src/chat-api');
+  const { generateOrReuseMedia } = require('../server/src/media-chat');
+  let pool, userId, companionId, conversationId, origImg, origVid;
+
+  test.beforeAll(async () => {
+    pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+    userId = (await pool.query(
+      `INSERT INTO users (email, password_hash, display_name, email_verified, birth_month, birth_year)
+       VALUES ($1, 'hash', 'Media809', true, 1, 2000) RETURNING id`, [`conativer+lvmedia_${Date.now()}@gmail.com`]
+    )).rows[0].id;
+    companionId = (await pool.query(
+      `INSERT INTO user_companions (user_id, name, personality, avatar_url, age, communication_style)
+       VALUES ($1, 'Mia809', 'sweet', 'https://example.com/a809.jpg', 24, 'shy') RETURNING id`, [userId]
+    )).rows[0].id;
+    conversationId = (await pool.query(
+      'INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [userId, companionId]
+    )).rows[0].id;
+    origImg = ai.generateCharacterImage;
+    origVid = ai.generateVideo;
+  });
+
+  test.afterAll(async () => {
+    ai.generateCharacterImage = origImg;
+    ai.generateVideo = origVid;
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+    await pool.end();
+  });
+
+  async function pendingMessage(type, ageMinutes = 0) {
+    const { rows } = await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, media_type, media_pending, created_at)
+       VALUES ($1, 'assistant', 'Here you go', $2, TRUE, NOW() - make_interval(mins => $3)) RETURNING id`,
+      [conversationId, type, ageMinutes]
+    );
+    return rows[0].id;
+  }
+
+  test('video over the daily limit comes as a photo with her «tomorrow» line', async () => {
+    await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags) VALUES ($1, 'https://cdn.test/v0.mp4', 'video', 'x', '{}')`, [companionId]);
+    ai.generateCharacterImage = async () => ({ url: 'https://cdn.test/photo809.jpg', cost: 0.03 });
+    const result = await generateOrReuseMedia({ id: companionId, avatar_url: 'https://example.com/a809.jpg' }, { type: 'video', description: 'dancing in the kitchen' }, { userId });
+    expect(result.type).toBe('image');
+    expect(result.downgradedFromVideo).toBe(true);
+
+    const id = await pendingMessage('video');
+    await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: 'https://example.com/a809.jpg', communication_style: 'shy' }, { type: 'video', description: 'waving at the beach' }, { userId });
+    const { rows: [m] } = await pool.query('SELECT media_url, media_type, media_pending, media_error, content FROM messages WHERE id = $1', [id]);
+    expect(m.media_pending).toBe(false);
+    expect(m.media_type).toBe('image');
+    expect(m.media_error).toBe('video_later');
+    expect(m.content).toMatch(/^Here you go\n\n.*tomorrow/i);
+  });
+
+  test('a failed photo records the error and appends her line', async () => {
+    ai.generateCharacterImage = async () => { throw new Error('content_policy: image generation failed'); };
+    const id = await pendingMessage('image');
+    await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: 'https://example.com/a809.jpg', communication_style: 'shy' }, { type: 'image', description: 'a brand new scene nobody asked before' }, { userId });
+    const { rows: [m] } = await pool.query('SELECT media_pending, media_error, content FROM messages WHERE id = $1', [id]);
+    expect(m.media_pending).toBe(false);
+    expect(m.media_error).toMatch(/content_policy/);
+    expect(m.content.length).toBeGreaterThan('Here you go'.length);
+  });
+
+  test('stale pending media is resolved with a line and an error', async () => {
+    const stale = await pendingMessage('image', 60);
+    const fresh = await pendingMessage('image', 1);
+    await chatApi.resolveStaleMediaPending(pool, { olderThanMinutes: 20 });
+    const { rows } = await pool.query('SELECT id, media_pending, media_error FROM messages WHERE id = ANY($1)', [[stale, fresh]]);
+    const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+    expect(byId[stale].media_pending).toBe(false);
+    expect(byId[stale].media_error).toMatch(/stale_pending/);
+    expect(byId[fresh].media_pending).toBe(true);
+  });
+});
+
+test.describe('Audit #809 — bounced addresses are not mailed', () => {
+  const email = require('../server/src/email');
+  const { Pool } = require('pg');
+
+  test('a delivery-failure report yields the hard-bounced recipient only', () => {
+    const text = `An error occurred while trying to deliver the mail to the following recipients:
+hdheidvdj77@gmail.com
+Reporting-MTA: dns; a4-1.smtp-out.eu-west-1.amazonses.com
+
+Action: failed
+Final-Recipient: rfc822; HdheidVdj77@gmail.com
+Diagnostic-Code: smtp; 550-5.1.1 The email account that you tried to reach does not exist.
+Status: 5.1.1
+`;
+    expect(email.parseBounceRecipients({ from: 'MAILER-DAEMON@eu-west-1.amazonses.com', subject: 'Delivery Status Notification (Failure)', text })).toEqual(['hdheidvdj77@gmail.com']);
+    expect(email.parseBounceRecipients({ from: 'MAILER-DAEMON@x', subject: 'Delayed', text: 'Final-Recipient: rfc822; a@b.com\nAction: delayed\nStatus: 4.4.1' })).toEqual([]);
+    expect(email.parseBounceRecipients({ from: 'friend@gmail.com', subject: 'hi', text })).toEqual([]);
+  });
+
+  test('a bounced address is switched off and refused, a complaint still gets transactional mail', async () => {
+    const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+    const addr = `bounce809_${Date.now()}@lovetta-test.invalid`;
+    const { rows: [u] } = await pool.query(
+      `INSERT INTO users (email, password_hash, display_name, email_verified, birth_month, birth_year)
+       VALUES ($1, 'hash', 'Bounce809', true, 1, 2000) RETURNING id`, [addr]
+    );
+    try {
+      expect(await email.undeliverableReason(addr)).toBeNull();
+      await email.markEmailUndeliverable(addr.toUpperCase(), 'bounced');
+      expect(await email.undeliverableReason(addr)).toBe('bounced');
+      expect(await email.undeliverableReason(addr, { transactional: true })).toBe('bounced');
+      await email.markEmailUndeliverable(addr, 'complaint');
+      expect(await email.undeliverableReason(addr)).toBe('complaint');
+      expect(await email.undeliverableReason(addr, { transactional: true })).toBeNull();
+    } finally {
+      await pool.query('DELETE FROM users WHERE id = $1', [u.id]);
+      await pool.end();
+    }
   });
 });
