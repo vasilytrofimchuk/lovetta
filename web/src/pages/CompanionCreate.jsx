@@ -191,7 +191,10 @@ export default function CompanionCreate() {
         filters,
       });
       if (data.personality) setCustomPersonality(data.personality);
-    } catch {}
+    } catch (err) {
+      // Refused without a subscription (card #538) — say so instead of a button that silently does nothing.
+      if (err.response?.status === 403) setError('Subscribe to let her imagine a personality for you');
+    }
     setImagining(false);
   }
 

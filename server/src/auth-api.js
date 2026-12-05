@@ -16,6 +16,7 @@ const {
 const { authenticate } = require('./auth-middleware');
 const { sendVerificationEmail, sendResetEmail, sendNewRegistrationNotification, sendAppleReviewerLoginAlert } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
+const { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } = require('./disposable-email');
 const { fireSignupPostback } = require('./trafficstars');
 const { classifyDevice } = require('./device');
 const { logEvent, EVENT_TYPES } = require('./events');
@@ -127,6 +128,9 @@ router.post('/signup', authLimiter, async (req, res) => {
 
     if (!(await emailDomainExists(email))) {
       return res.status(400).json({ error: EMAIL_DOMAIN_ERROR });
+    }
+    if (isDisposableEmail(email)) {
+      return res.status(400).json({ error: DISPOSABLE_EMAIL_ERROR });
     }
 
     // Check duplicate

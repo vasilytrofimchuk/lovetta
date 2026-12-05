@@ -1085,6 +1085,15 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
     }
 
     const sub = await getUserSubscription(req.userId);
+    // The same paywall as a message (card #538): «send a photo» used to reach the AI with no subscription.
+    {
+      const { blocked, reason, code } = await checkAccess(req.userId, isSubscriptionActive(sub));
+      if (blocked) {
+        logEvent(req.userId, EVENT_TYPES.PAYWALL_BLOCKED, { source: 'request_media', companion_id: req.params.companionId, reason });
+        res.write(`data: ${JSON.stringify({ type: 'error', code, reason })}\n\n`);
+        return res.end();
+      }
+    }
 
     const companion = await verifyCompanionOwnership(pool, req.params.companionId, req.userId);
     if (!companion) {
