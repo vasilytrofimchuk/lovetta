@@ -9,6 +9,7 @@ const { authenticate } = require('./auth-middleware');
 const { chatCompletion, plainChatCompletion } = require('./ai');
 const { logEvent, EVENT_TYPES } = require('./events');
 const { isHardPaywalled } = require('./consumption');
+const { paidFeatureAccess } = require('./access-gate');
 const { detectPlatform, platformForUser } = require('./content-levels');
 
 /** 'playstore' for the Android app or an Android sign-up, otherwise 'web' (as before). */
@@ -446,6 +447,10 @@ router.delete('/:id', authenticate, async (req, res) => {
 // -- POST /api/companions/imagine-personality ----------------
 router.post('/imagine-personality', authenticate, async (req, res) => {
   try {
+    // Free text straight into the AI — not without a subscription (card #538).
+    const gate = await paidFeatureAccess(req.userId, 'imagine_personality');
+    if (gate.blocked) return res.status(403).json({ error: gate.code, code: gate.code });
+
     const { text, filters } = req.body || {};
     const hints = [];
     if (filters?.style === 'anime') hints.push('anime-inspired character');

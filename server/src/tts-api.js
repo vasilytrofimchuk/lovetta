@@ -12,6 +12,7 @@ const { authenticate } = require('./auth-middleware');
 const { generateSpeech, transcribeSpeech } = require('./ai');
 const { uploadBuffer } = require('./r2');
 const consumption = require('./consumption');
+const { paidFeatureAccess } = require('./access-gate');
 
 const router = Router();
 
@@ -78,6 +79,10 @@ router.post('/tts', authenticate, async (req, res) => {
     if (!msg) return res.status(404).json({ error: 'Message not found' });
     if (msg.user_id !== req.userId) return res.status(403).json({ error: 'Forbidden' });
     if (msg.role !== 'assistant') return res.status(400).json({ error: 'Only assistant messages can be played' });
+
+    // No voice without a subscription, same as a message (card #538). 403 also stops the client's retry loop.
+    const gate = await paidFeatureAccess(req.userId, 'tts');
+    if (gate.blocked) return res.status(403).json({ error: gate.code, code: gate.code });
 
     // Block auto-generated TTS when user has auto_audio disabled
     if (source === 'auto') {
@@ -159,6 +164,10 @@ router.post('/tts', authenticate, async (req, res) => {
 // POST /api/chat/stt — transcribe voice audio to text
 router.post('/stt', authenticate, async (req, res) => {
   try {
+    // Voice input is an AI call too: refused before reading the audio when there is no subscription (card #538).
+    const gate = await paidFeatureAccess(req.userId, 'stt');
+    if (gate.blocked) return res.status(403).json({ error: 'Subscribe to talk to her by voice', code: gate.code });
+
     // Expect raw audio body with content-type header
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
