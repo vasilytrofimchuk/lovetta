@@ -259,13 +259,13 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
 
   if (!isOpen) return null
 
-  const safeTop = fullScreen ? 'pt-8' : 'pt-[max(2.5rem,env(safe-area-inset-top,2.5rem))]'
+  const safeTop = fullScreen ? 'pt-8 [@media(max-height:740px)]:pt-4' : 'pt-[max(2.5rem,env(safe-area-inset-top,2.5rem))]'
 
   const content = (
     <div className={`flex-1 flex flex-col justify-center px-5 md:px-6 lg:px-8 pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))] ${safeTop}`}>
       {girl ? (
-        <div data-testid="paywall-girl" className="mb-4">
-          <div className="relative mx-auto w-full max-w-[360px] h-[min(34vh,280px)] min-h-[180px] rounded-2xl overflow-hidden border border-brand-border bg-brand-surface shadow-[0_0_24px_rgba(214,51,108,0.25)]">
+        <div data-testid="paywall-girl" className="mb-4 [@media(max-height:740px)]:mb-2">
+          <div className="relative mx-auto w-full max-w-[360px] h-[min(34vh,280px)] min-h-[180px] [@media(max-height:740px)]:h-[26vh] [@media(max-height:740px)]:min-h-[150px] rounded-2xl overflow-hidden border border-brand-border bg-brand-surface shadow-[0_0_24px_rgba(214,51,108,0.25)]">
             {girl.videoUrl ? (
               <video
                 src={girl.videoUrl}
@@ -304,9 +304,9 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
               </div>
             </div>
           </div>
-          <div className="text-center mt-3">
-            <h2 className="text-xl font-bold text-brand-text">{girl.name} is waiting for you</h2>
-            <p className="text-brand-text-secondary text-sm mt-1">Subscribe to answer her. Cancel anytime.</p>
+          <div className="text-center mt-3 [@media(max-height:740px)]:mt-2">
+            <h2 className="text-xl font-bold text-brand-text [@media(max-height:740px)]:text-lg">{girl.name} is waiting for you</h2>
+            <p className="text-brand-text-secondary text-sm mt-1 [@media(max-height:740px)]:hidden">Subscribe to answer her. Cancel anytime.</p>
           </div>
         </div>
       ) : (
@@ -317,10 +317,10 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
       )}
 
       {/* Plan cards */}
-      <div className="grid grid-cols-2 gap-2.5 mb-5">
+      <div className="grid grid-cols-2 gap-2.5 mb-5 [@media(max-height:740px)]:mb-3">
         <button
           onClick={() => setSelectedPlan('monthly')}
-          className={`relative rounded-lg p-4 text-center cursor-pointer transition-all border-[1.5px] bg-brand-surface ${
+          className={`relative rounded-lg p-4 [@media(max-height:740px)]:p-3 text-center cursor-pointer transition-all border-[1.5px] bg-brand-surface ${
             selectedPlan === 'monthly'
               ? 'border-brand-accent shadow-[0_0_16px_rgba(214,51,108,0.3)]'
               : 'border-brand-border hover:border-brand-muted'
@@ -338,7 +338,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
 
         <button
           onClick={() => setSelectedPlan('yearly')}
-          className={`relative rounded-lg p-4 text-center cursor-pointer transition-all border-[1.5px] bg-brand-surface ${
+          className={`relative rounded-lg p-4 [@media(max-height:740px)]:p-3 text-center cursor-pointer transition-all border-[1.5px] bg-brand-surface ${
             selectedPlan === 'yearly'
               ? 'border-brand-accent shadow-[0_0_16px_rgba(214,51,108,0.3)]'
               : 'border-brand-border hover:border-brand-muted'
@@ -375,7 +375,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         {/* Subscription disclosure + legal links.
             App Store review requires the price, the billing period and links to
             Terms/EULA + Privacy to be visible on the paywall — do not remove. */}
-        <p className="text-[0.72rem] text-brand-muted text-center leading-snug mb-5">
+        <p className="text-[0.72rem] text-brand-muted text-center leading-snug mb-5 [@media(max-height:740px)]:mb-3">
           {selectedPlan === 'yearly'
             ? `${sub('yearly')?.priceString || '$99.99'} per year, billed today.`
             : `${sub('monthly')?.priceString || '$19.99'} per month, billed today.`}

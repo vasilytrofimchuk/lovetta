@@ -1760,3 +1760,6 @@ Owner decision: card payments are off in every project except selectic.ai; Lovet
 - Paywall (жёсткий, без бесплатных сообщений): сверху её видео/фото, «online», первая фраза ему и кнопка «Hear her voice» (demo_audio шаблона); заголовок «<Имя> is waiting for you». Цена, срок, Terms/Privacy, Restore, Support/Account/Sign out — как были.
 - Удержание (retention.js, каждые 30 мин, выключатель retention_touches_enabled): после отключения автопродления (UNSUBSCRIBE) через ~3 ч днём — одна тёплая записка в её голосе без денег/скидок; на 2-й день после покупки, если он ещё не писал, — «как мы?». Учитывают отключённые проактивные и лимит 3 в сутки; push + письмо как у проактивных. Возврат автопродления снимает записку.
 - Тесты: api 58 (новый e2e/money.test.js), ui 48.
+
+## #809 — paywall на низких экранах (05.12.2026, vasily-agent-524)
+- После «её» блока на paywall кнопка Subscribe на iPhone SE (667 px) уходила под сгиб. На экранах ниже 740 px блок девушки ниже, подзаголовок скрыт, отступы меньше.
