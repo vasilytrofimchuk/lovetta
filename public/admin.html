@@ -494,6 +494,11 @@
         <p style="color:var(--muted);font-size:0.85rem;margin-bottom:8px;">Conversations that went silent in this period and stayed silent for a week since, by how many messages the user had written in them, and who wrote last.</p>
         <div id="chat-insights-dropoff"></div>
       </div>
+      <div class="section" style="margin-top:24px;">
+        <h3>Chat quality</h3>
+        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:8px;">Counts for the selected period: replies that repeat themselves, refusals, text claiming a photo that was not sent, replies rewritten for being too explicit, repeated or cut action lines, and how much the memory holds.</p>
+        <div id="chat-insights-quality"></div>
+      </div>
       <div class="breakdown-grid" style="margin-top:24px;">
         <div class="section"><h3>Most active users</h3><div id="chat-insights-top"></div></div>
         <div class="section"><h3>Girls' own messages (reminders)</h3><div id="chat-insights-reminders"></div></div>
@@ -1932,7 +1937,7 @@
       }
 
       document.getElementById('chat-insights-cards').innerHTML = '<p style="color:var(--muted);padding:16px;">Loading...</p>';
-      ['topics','languages','value','media','reactivation','dropoff','top','reminders'].forEach(function(id) {
+      ['topics','languages','value','media','reactivation','dropoff','top','reminders','quality'].forEach(function(id) {
         document.getElementById('chat-insights-' + id).innerHTML = '';
       });
 
@@ -1953,6 +1958,28 @@
         });
         return html + '</table></div>';
       }
+
+      apiFetch('/api/admin/chat-quality?days=' + Math.min(chatInsightsDays, 90)).then(function(q) {
+        var rows = [
+          ['Her replies', q.assistant_replies],
+          ['Stuck: identical to her previous reply', q.stuck_repeats],
+          ['Refusals (minor safety)', q.refusals],
+          ['Claims a photo that was not sent', q.fake_photo_text],
+          ['Rewritten as too explicit for the level', q.explicit_rewrites],
+          ['Action line repeats the previous one', q.action_repeats],
+          ['Action line cut mid-phrase', q.cut_actions],
+          ['Chats with user messages', q.active_chats],
+          ['Memory facts per chat', q.facts_per_chat],
+          ['Chats with 10+ user messages', q.long_chats],
+          ['…of them without the user\'s name', q.chats_without_name]
+        ].map(function(r) { return { label: r[0], value: r[1] }; });
+        document.getElementById('chat-insights-quality').innerHTML = simpleTable(rows, [
+          { key: 'label', label: 'Measure' },
+          { key: 'value', label: 'Count' }
+        ], 'No data');
+      }).catch(function(err) {
+        document.getElementById('chat-insights-quality').innerHTML = '<p style="color:var(--error);padding:16px;">' + esc(err.message || 'Failed') + '</p>';
+      });
 
       apiFetch('/api/admin/chat-insights?days=' + chatInsightsDays).then(function(data) {
         var s = data.summary || {};

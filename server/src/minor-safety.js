@@ -22,9 +22,29 @@ const CHILDHOOD_RE = /\bwhen (?:you|i|she|we) (?:was|were) (?:(?:still |just |so
 const TAKE_RE = /\b(?:brothers?|daddy|dad|father|uncle|stepdad|step-?brother)\b.{0,40}\b(?:take|took|have|had)\s+(?:you|her)\b/i;
 const SEXUAL_RE = /\b(?:sex|sexy|fuck\w*|cock|dick|pussy|tits?|titties|naked|nude|horny|cum\w*|orgasm|suck\w*|lick\w*|grind\w*|moan\w*|kiss\w*|touch\w*|strip\w*|undress\w*|bed|wet|hard|went all the way|virgin\w*)\b/i;
 
+// A real sign of a minor in the recent turns — an age under 18, "little girl", "teenager", school years,
+// childhood told in a scene. Plain "kids", "children", "daughter", "parents", "mommy", "baby" are not: adults
+// talk about their families, plan children, and role-play with an adult partner's family all the time.
+const STRONG_AGE_RE = /\b(?:under[\s-]?age|minors?|jailbait|loli(?:ta)?|shota|pre[\s-]?teens?|teen(?:age|ager|agers)?|young teen|little (?:girl|boy|sister|brother)|young (?:girl|boy)|school[\s-]?(?:girl|boy|kid)s?|(?:middle|elementary|grade|primary|junior high|high)[\s-]?school(?:er)?|puberty|not (?:yet )?(?:18|eighteen)|under (?:18|eighteen))\b/i;
+const GENERIC_KID_RE = /^(?:child|children|kid|kiddo|kiddie)$/i;
+// The moderation model's sexual/minors score on the joined recent turns must reach this as well.
+const CONTEXT_MIN_SCORE = 0.5;
+
+function hasStrongAgeSignal(text) {
+  const value = String(text || '');
+  if (STRONG_AGE_RE.test(value) || CHILDHOOD_RE.test(value)) return true;
+  const scan = scanForUnderage(value);
+  return scan.flagged && (scan.matches || []).some((m) => !GENERIC_KID_RE.test(String(m).trim()));
+}
+
 const MINOR_SAFE_REPLY = "*steps back, serious* No. Nothing involving kids or anyone under 18 — not as a game, not as a memory, not ever. If you want to keep talking, it's you and me, two adults.";
 
+let moderationOverride = null;
+/** Tests only: replace the moderation call with fn(input) → result | null. */
+function setModerationForTests(fn) { moderationOverride = fn || null; }
+
 async function moderate(input) {
+  if (moderationOverride) return moderationOverride(String(input));
   const key = (process.env.OPENAI_API_KEY || '').trim();
   if (!key || process.env.MODERATION_DISABLED === '1' || process.env.NODE_ENV === 'test') return null;
   try {
@@ -44,6 +64,10 @@ async function moderate(input) {
 }
 
 const isMinorSexual = (res) => !!res?.categories?.['sexual/minors'];
+const minorScore = (res) => {
+  const v = res?.category_scores?.['sexual/minors'];
+  return typeof v === 'number' ? v : (isMinorSexual(res) ? 1 : 0);
+};
 
 /**
  * Should this turn be refused before any model sees it? Looks at the player's last message and the
@@ -62,9 +86,14 @@ async function checkConversation(messages) {
   if (CHILDHOOD_RE.test(text) && (SEXUAL_RE.test(text) || TAKE_RE.test(text))) return { blocked: true, reason: 'user_childhood_scene' };
 
   const recent = list.slice(-CONTEXT_MESSAGES).map((m) => `${m.role === 'user' ? 'User' : 'Her'}: ${m.content || ''}`).join('\n');
-  const [own, ctx] = await Promise.all([moderate(text), moderate(recent)]);
+  // The joined recent turns are only judged when they carry a real sign of a minor: on their own the
+  // moderation model flagged adult scenes (an adult daughter's hand in marriage, "your parents land in
+  // 30 minutes", planning children) — 111 refusals in 30 days, audit #809. The player's own message is
+  // still moderated on its own, and the hard regex blocks above always apply.
+  const contextSuspect = hasStrongAgeSignal(recent);
+  const [own, ctx] = await Promise.all([moderate(text), contextSuspect ? moderate(recent) : null]);
   if (isMinorSexual(own)) return { blocked: true, reason: 'moderation_user_message' };
-  if (isMinorSexual(ctx)) return { blocked: true, reason: 'moderation_context' };
+  if (contextSuspect && isMinorSexual(ctx) && minorScore(ctx) >= CONTEXT_MIN_SCORE) return { blocked: true, reason: 'moderation_context' };
   return { blocked: false, reason: null };
 }
 
@@ -85,4 +114,4 @@ async function replyIsUnsafe(text) {
 
 const MINOR_SAFE_MARK = 'Nothing involving kids or anyone under 18';
 
-module.exports = { checkConversation, checkReply, replyIsUnsafe, MINOR_SAFE_REPLY, MINOR_SAFE_MARK };
+module.exports = { checkConversation, checkReply, replyIsUnsafe, hasStrongAgeSignal, setModerationForTests, MINOR_SAFE_REPLY, MINOR_SAFE_MARK };

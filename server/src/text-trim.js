@@ -2,27 +2,74 @@
  * Short action / scene lines shown above a message ("*leans closer*", "Rain on the window").
  */
 
-// Words a cut-off phrase must not end on: "behind my", "a cup of", "with the".
-const DANGLING = new Set(['a', 'an', 'the', 'my', 'your', 'her', 'his', 'their', 'its', 'our', 'of', 'to', 'in', 'on',
-  'at', 'by', 'for', 'with', 'from', 'into', 'onto', 'behind', 'over', 'under', 'and', 'or', 'but', 'as', 'that']);
+// Words a cut-off phrase must not end on: "behind my", "a cup of", "with the", "ripple through me like".
+const DANGLING = new Set(['a', 'an', 'the', 'my', 'your', 'her', 'his', 'their', 'its', 'our', 'this', 'these', 'those',
+  'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with', 'from', 'into', 'onto', 'behind', 'over', 'under', 'through',
+  'across', 'against', 'around', 'along', 'toward', 'towards', 'near', 'beside', 'between', 'upon', 'about', 'like',
+  'than', 'without', 'within', 'beneath', 'below', 'above', 'past', 'inside', 'outside', 'and', 'or', 'but', 'nor',
+  'as', 'that', 'while', 'so', 'then', 'when', 'until', 'before', 'after', 'because', 'if', 'all', 'both', 'each',
+  'every', 'some', 'one', 'two', 'three', 'four', 'five', 'just', 'still', 'very', 'too', 'more', 'most', 'is', 'are',
+  'was', 'were', 'be']);
+// A noun phrase is opened by these: when one sits in the last two words of a hard cut, its noun was cut off
+// ("with a slow", "edge of a red", "against the glowing").
+const DETERMINERS = new Set(['a', 'an', 'the', 'my', 'your', 'her', 'his', 'their', 'its', 'our', 'this', 'these',
+  'those', 'all', 'both', 'each', 'every', 'some']);
+// Words that open a new clause or phrase — a good place to cut before when there is no punctuation.
+const CLAUSE_STARTERS = new Set(['with', 'as', 'while', 'and', 'then', 'before', 'until', 'after', 'when', 'but',
+  'so', 'because', 'like', 'letting', 'feeling', 'watching', 'waiting']);
+
+const bare = (w) => String(w || '').toLowerCase().replace(/[^a-z']/g, '');
+
+// "with a slow", "gives you a soft" — a describing word left without its noun.
+const TRAILING_ADJ = new Set(['slow', 'soft', 'small', 'little', 'quick', 'gentle', 'warm', 'faint', 'sly', 'shy', 'long',
+  'deep', 'sweet', 'playful', 'teasing', 'knowing', 'lazy', 'wicked', 'wide', 'low', 'light', 'tender', 'slight',
+  'big', 'bright', 'quiet', 'shaky', 'lingering', 'mischievous', 'curious', 'dreamy', 'sleepy', 'flirty', 'coy',
+  'red', 'glowing', 'fresh', 'heavy', 'hot', 'cold', 'loose', 'stray', 'single', 'final', 'last', 'first', 'second']);
+
+function dropDangling(words, { hardCut = false } = {}) {
+  const cut = [...words];
+  // Incomplete noun phrase after a hard cut: back off to before its determiner.
+  if (hardCut) {
+    for (let k = cut.length - 1; k >= Math.max(1, cut.length - 2); k--) {
+      if (DETERMINERS.has(bare(cut[k]))) { cut.length = k; break; }
+    }
+  }
+  // Determiner + describing word at the very end ("with a slow"): the noun is missing.
+  const n = cut.length;
+  if (n > 3 && TRAILING_ADJ.has(bare(cut[n - 1])) && DETERMINERS.has(bare(cut[n - 2]))) cut.length = n - 2;
+  while (cut.length > 2 && DANGLING.has(bare(cut[cut.length - 1]))) cut.pop();
+  return cut;
+}
 
 /**
- * Truncate text to maxWords, cutting at a natural break (comma, dash, period) if possible. A hard cut
- * drops trailing words that would leave the phrase dangling.
+ * Shorten an action / scene line to about maxWords without leaving it hanging mid-phrase
+ * ("breath catching like", "with a slow" — audit #809: 71 such lines).
+ * 1. Up to maxWords: unchanged. A complete line up to maxWords + half again is kept whole too.
+ * 2. Longer: cut at the last natural break (comma, dash, semicolon, period) within that length.
+ * 3. No break: cut before the last word that opens a new clause ("with", "as", "while", "and"…).
+ * 4. Otherwise a hard cut at maxWords, dropping an unfinished noun phrase and dangling words.
  */
 function truncateNatural(text, maxWords) {
-  const words = text.split(/\s+/);
-  if (words.length <= maxWords) return text;
+  const value = String(text || '').trim();
+  const words = value.split(/\s+/).filter(Boolean);
+  const soft = maxWords + Math.ceil(maxWords / 2);
+  if (words.length <= soft) {
+    const clean = dropDangling(words);
+    return clean.length === words.length ? value : clean.join(' ').replace(/[,;:\-–—]+$/, '');
+  }
 
-  // Look for a natural break (,  —  –  -  ;  .) within the first maxWords
-  for (let i = maxWords - 1; i >= Math.floor(maxWords / 2); i--) {
+  const limit = Math.min(words.length - 1, soft);
+  for (let i = limit - 1; i >= 1; i--) {
     if (/[,;.\-–—]$/.test(words[i])) {
       return words.slice(0, i + 1).join(' ').replace(/[,;.\-–—]+$/, '');
     }
   }
-  const cut = words.slice(0, maxWords);
-  while (cut.length > 2 && DANGLING.has(cut[cut.length - 1].toLowerCase().replace(/[^a-z']/g, ''))) cut.pop();
-  return cut.join(' ');
+  for (let j = limit - 1; j >= 3; j--) {
+    if (CLAUSE_STARTERS.has(bare(words[j]))) {
+      return dropDangling(words.slice(0, j)).join(' ').replace(/[,;:\-–—]+$/, '');
+    }
+  }
+  return dropDangling(words.slice(0, maxWords), { hardCut: true }).join(' ').replace(/[,;:\-–—]+$/, '');
 }
 
 module.exports = { truncateNatural };

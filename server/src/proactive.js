@@ -15,6 +15,86 @@ const REACTIVATION_LINES = [
   "Hey you. It's been quiet without you… tell me how your week went?",
   "I'm still here, whenever you want to pick things up again. No pressure — just missing you.",
 ];
+const REACTIVATION_FALLBACK_ACTION = 'sends a quiet note';
+
+/**
+ * Instructions for a win-back note in her voice (audit #809: the 3 fixed lines read as a form letter).
+ * Always non-explicit — it also goes out as a push and an e-mail.
+ */
+function buildReactivationPrompt(companion, memoryContext, { daysSilent = 1, noteNumber = 1, previousNotes = [], actionsEnabled = true } = {}) {
+  const prev = previousNotes.filter(Boolean).slice(-3);
+  return `You are ${companion.companion_name || companion.name}, a ${companion.age || 22}-year-old woman, his girlfriend in a chat app.
+${companion.personality || ''}
+${companion.backstory || ''}
+Communication style: ${companion.communication_style || 'warm and playful'}
+
+He has not written to you for ${daysSilent} day${daysSilent === 1 ? '' : 's'}. Write ONE short text message to him (1-2 sentences, under 35 words) that makes him want to reply.
+- Make it personal: use his name if you know it, and mention ONE concrete thing from what you remember below (the last thing you talked about, something about his life).
+- Only use things from the memory below. Never invent events, plans or details of his life.
+- Tender, light and a little playful. No guilt-tripping, no "I'm still here", no "no pressure", no asking why he left.
+- Keep it non-explicit: no sexual content at all.
+- Write in the language of your conversation.
+${prev.length ? `- This is note #${noteNumber}. Do not repeat or rephrase your earlier notes: ${prev.map(n => `"${String(n).slice(0, 140)}"`).join(' ')}` : ''}
+${actionsEnabled ? 'Start with a brief action in *asterisks* (max 6 words), then the message.' : 'No asterisks or action descriptions — just the message.'}
+Reply with the message only.
+
+${memoryContext || ''}`;
+}
+
+/** Clean a generated note → { content, action } or null when it is unusable. */
+function cleanReactivationNote(raw, { actionsEnabled = true } = {}) {
+  let text = String(raw || '').replace(/^["“]|["”]$/g, '').trim();
+  if (!text || /\[|\]|https?:\/\/|SEND_|\bAI\b|language model/i.test(text)) return null;
+  let action = null;
+  const m = text.match(/^\*([^*]{2,80})\*\s*/);
+  if (m) { action = m[1].trim(); text = text.slice(m[0].length).trim(); }
+  text = text.replace(/\*[^*]+\*\s*/g, '').replace(/^["“]|["”]$/g, '').trim();
+  if (text.length < 12 || text.length > 320) return null;
+  if (!actionsEnabled) action = null;
+  if (action) action = truncateNatural(action, 8);
+  return { content: text, action };
+}
+
+/**
+ * A personal win-back note from memory; the fixed lines if anything at all goes wrong.
+ * @returns {Promise<{content, action, generated, usage?}>}
+ */
+async function generateReactivationNote(pool, row, { noteNumber = 1, complete = plainChatCompletion } = {}) {
+  const fallback = {
+    content: REACTIVATION_LINES[(noteNumber - 1) % REACTIVATION_LINES.length],
+    action: REACTIVATION_FALLBACK_ACTION,
+    generated: false,
+  };
+  try {
+    const actionsEnabled = row.show_actions ?? true;
+    const platform = await platformForUser(row.user_id, 'web');
+    const level = await getEffectiveTextLevel(platform, row.user_id);
+    const [memoryContext, userContext, notes] = await Promise.all([
+      buildMemoryContext(row.conversation_id, { level: Math.min(level, 1) }),
+      buildUserContext(row.user_id, { level: 0 }),
+      pool.query(
+        `SELECT m.content FROM reactivation_messages rm JOIN messages m ON m.id = rm.message_id
+         WHERE rm.conversation_id = $1 ORDER BY rm.created_at DESC LIMIT 3`, [row.conversation_id]),
+    ]);
+    const daysSilent = Math.max(1, Math.round((Date.now() - new Date(row.last_message_at || Date.now()).getTime()) / 86400000));
+    let prompt = buildReactivationPrompt(row, (userContext || '') + (memoryContext || ''), {
+      daysSilent, noteNumber, previousNotes: notes.rows.map(r => r.content).reverse(), actionsEnabled,
+    });
+    if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', row.user_id);
+    const settings = await getAISettings();
+    const result = await complete(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 120 });
+    const note = cleanReactivationNote(result?.content, { actionsEnabled });
+    if (!note) return fallback;
+    const { replyIsUnsafe } = require('./minor-safety');
+    if (await replyIsUnsafe(note.content)) return fallback;
+    return { ...note, action: note.action || (actionsEnabled ? REACTIVATION_FALLBACK_ACTION : null), generated: true, usage: result };
+  } catch (err) {
+    console.warn('[proactive] reactivation note fell back to a template:', err.message);
+    return fallback;
+  }
+}
+
+const { truncateNatural } = require('./text-trim');
 const { sendCompanionEmail } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
 const { sendPushNotification } = require('./push');
@@ -331,6 +411,8 @@ async function runFreeUserReactivation(pool) {
       c.id AS conversation_id,
       c.companion_id,
       uc.name AS companion_name,
+      uc.personality, uc.backstory, uc.communication_style, uc.age,
+      up.show_actions,
       COALESCE(up.notify_new_messages, TRUE) AS notify_new_messages,
       up.last_notification_at,
       css.language,
@@ -391,15 +473,23 @@ async function runFreeUserReactivation(pool) {
       const state = row.scene_state || {};
       const { rows: [sentRow] } = await pool.query(
         `SELECT COUNT(*)::int AS n FROM reactivation_messages WHERE conversation_id = $1`, [row.conversation_id]);
-      const content = REACTIVATION_LINES[(sentRow?.n || 0) % REACTIVATION_LINES.length];
+      const note = await generateReactivationNote(pool, row, { noteNumber: (sentRow?.n || 0) + 1 });
+      const content = note.content;
+      if (note.usage) {
+        trackConsumption({
+          userId: row.user_id, companionId: row.companion_id, provider: 'openrouter', model: 'proactive',
+          callType: 'proactive', inputTokens: note.usage.inputTokens || 0, outputTokens: note.usage.outputTokens || 0,
+          costUsd: note.usage.costUsd || 0,
+        }).catch(() => {});
+      }
       const { rows: inserted } = await pool.query(
         `INSERT INTO messages (
            id, conversation_id, role, content, context_text, is_proactive,
            proactive_slot, language, intent_tags, created_at
          )
-         VALUES (gen_random_uuid(), $1, 'assistant', $2, 'sends a quiet note', TRUE, 'reactivation', $3, $4, NOW())
+         VALUES (gen_random_uuid(), $1, 'assistant', $2, $5, TRUE, 'reactivation', $3, $4, NOW())
          RETURNING id`,
-        [row.conversation_id, content, row.language || 'en', ['reactivation']]
+        [row.conversation_id, content, row.language || 'en', ['reactivation'], note.action]
       );
 
       const messageId = inserted[0]?.id;
@@ -411,7 +501,7 @@ async function runFreeUserReactivation(pool) {
           row.companion_id,
           row.conversation_id,
           messageId,
-          JSON.stringify({ last_message_at: row.last_message_at, scenario: state.scenario || null }),
+          JSON.stringify({ last_message_at: row.last_message_at, scenario: state.scenario || null, generated: note.generated }),
         ]
       );
       await pool.query(
@@ -464,4 +554,4 @@ async function runFreeUserReactivation(pool) {
   if (sent > 0) console.log(`[proactive] Sent ${sent} free reactivation message(s)`);
 }
 
-module.exports = { runProactiveMessages, runFreeUserReactivation };
+module.exports = { runProactiveMessages, runFreeUserReactivation, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };

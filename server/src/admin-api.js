@@ -384,6 +384,21 @@ router.get('/chat-insights', async (req, res) => {
   }
 });
 
+// -- GET /api/admin/chat-quality ----------------------------
+// Weekly chat-quality counts (audit #809): stuck repeats, refusals, fake-photo text, explicit rewrites,
+// repeated / cut action lines, memory facts per chat, chats without the user's name. No message text.
+router.get('/chat-quality', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.json({});
+  try {
+    const { computeChatQualityReport } = require('./chat-quality');
+    res.json(await computeChatQualityReport(pool, { days: req.query.days || 7 }));
+  } catch (err) {
+    console.error('[admin] chat-quality error:', err.message);
+    res.status(500).json({ error: 'Failed to load chat quality' });
+  }
+});
+
 // -- GET /api/admin/companion-usage -----------------------
 //
 // Top companions and voices users PICK when creating a girlfriend.
