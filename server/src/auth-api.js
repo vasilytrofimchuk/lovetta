@@ -141,6 +141,21 @@ router.post('/signup', authLimiter, async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
 
+    // Per-IP signup cap (tracker #817): scanners register invented addresses in series,
+    // each one sends a verification mail that bounces and hurts the shared sender reputation.
+    if (!isTest && !/^conativer\+/i.test(email.trim()) && req.ip) {
+      const { rows: [c] } = await pool.query(
+        `SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::int AS h,
+                COUNT(*)::int AS d
+           FROM users WHERE ip_address = $1
+            AND created_at > NOW() - INTERVAL '1 day'`, [req.ip]
+      );
+      if (c && (c.h >= 3 || c.d >= 10)) {
+        console.warn('[auth] signup cap hit for ip', req.ip);
+        return res.status(429).json({ error: 'Too many attempts, try again later' });
+      }
+    }
+
     // Create user
     const passwordHash = await bcrypt.hash(password, 12);
     const verifyToken = generateVerifyToken(email.trim().toLowerCase());
