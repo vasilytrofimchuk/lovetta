@@ -731,7 +731,7 @@ async function imageByteSize(url) {
 // The softened prompt keeps the scene (where she is, the mood) and drops only these.
 const EXPLICIT_IMAGE_WORDS = /\b(?:nude|naked|nudity|topless|bottomless|undress(?:ed|ing)?|strip(?:s|ped|ping)?|lingerie|lacy|lace|bra|bras|panties|pantie|thong|g-string|underwear|stockings?|garters?|nipples?|breasts?|boobs?|tits?|cleavage|ass|butt|booty|bum|crotch|groin|genitals?|pussy|vagina|sexy|sexily|seductive(?:ly)?|sensual(?:ly)?|erotic|explicit|provocative(?:ly)?|horny|aroused|lustful|naughty|kinky|bondage|tied up|handcuffs?|sex|cum|orgasm\w*|moan(?:s|ing)?|wet|dripping|biting (?:her |my )?lips?|bites? (?:her |my )?lips?|spread(?:ing)?|legs apart|on all fours|bent over|bending over|from behind|revealing|see-through|sheer|bikini|swimsuit|swimwear|towel|shower(?:ing)?|bath(?:ing|tub)?|bare|skin|body|curves|hips|thighs?|bed(?:room)? sheets?|between the sheets|in bed|on (?:the |my )?bed|bed|pov)\b/gi;
 
-const MODEST_IMAGE_PROMPT = 'cute flirty selfie, fully clothed in a pretty outfit, warm smile, looking at camera';
+const MODEST_IMAGE_PROMPT = 'smiling selfie, casual outfit, looking at camera';
 
 /** The requested scene without the words that get a photo refused; null when nothing would change. */
 function softenImagePrompt(prompt) {

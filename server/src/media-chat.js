@@ -165,6 +165,33 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
   return null;
 }
 
+/** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
+async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0) {
+  const params = [companionId, maxLevel];
+  let userExclude = '';
+  if (userId) {
+    params.push(userId);
+    userExclude = `AND cm.media_url NOT IN (
+      SELECT m.media_url FROM messages m
+      JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.user_id = $3 AND m.media_url IS NOT NULL
+    )`;
+  }
+  const { rows } = await pool.query(
+    `SELECT cm.id, cm.media_url, cm.media_type
+     FROM companion_media cm
+     JOIN user_companions uc_media ON uc_media.id = cm.companion_id
+     JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
+     WHERE uc_self.id = $1 AND cm.media_type = 'image'
+       AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $2
+     ${userExclude}
+     ORDER BY cm.created_at DESC
+     LIMIT 1`,
+    params
+  );
+  return rows[0] || null;
+}
+
 // -- Rate limiting ------------------------------------------------
 
 async function checkRateLimit(pool, companionId, type) {
@@ -232,13 +259,22 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
 
   // Generate new
   if (type === 'image') {
-    const result = await ai.generateCharacterImage(companion.avatar_url, description, {
-      userId: opts.userId,
-      companionId: companion.id,
-      platform: opts.platform,
-    });
-
-    if (!result.url) throw new Error('Image generation returned no URL');
+    let result;
+    try {
+      result = await ai.generateCharacterImage(companion.avatar_url, description, {
+        userId: opts.userId,
+        companionId: companion.id,
+        platform: opts.platform,
+      });
+      if (!result.url) throw new Error('Image generation returned no URL');
+    } catch (err) {
+      // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
+      // instead of a promise that nothing keeps.
+      const spare = await findAnyGalleryImage(pool, companion.id, opts.userId, level);
+      if (!spare) throw err;
+      console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
+      return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo };
+    }
 
     // Save to catalog
     await pool.query(
@@ -369,8 +405,8 @@ const FAILURE_LINES = {
     shy:       ["My camera's taking a break for a while… but I'm still here 🙈", "No new photos for a little while… talk to me? 💕"],
   },
   content_policy: {
-    playful:   ["That one didn't come out right 😅 Want a different pic instead — maybe something cute and flirty?", "Hmm, my camera didn't like that one — let me send you something else? 😘"],
-    romantic:  ["That photo didn't work out, love — want a different one instead? 💕", "Let me send you another moment instead, sweetheart 🌙"],
+    playful:   ["That one didn't come out right 😅 Tell me what else you'd like to see 😘", "Hmm, my camera didn't like that one — ask me for another? 😘"],
+    romantic:  ["That photo didn't work out, love — want a different one instead? 💕", "Ask me for another one, sweetheart 🌙"],
     bold:      ["That shot didn't come through — ask me for something else and I'll send it 😏", "Camera said no to that one. Pick another vibe? 🔥"],
     shy:       ["That one didn't work… want a different photo? 🙈", "Maybe a different picture instead? 💕"],
   },

@@ -1882,7 +1882,7 @@ test.describe('Audit #809 — photo chain steps down to a softer prompt', () => 
     const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'topless on the beach', {});
     expect(r.url).toBe('https://fal.media/modest.png');
     expect(calls).toHaveLength(3);
-    expect(calls[2].prompt).toMatch(/cute flirty selfie/);
+    expect(calls[2].prompt).toMatch(/smiling selfie/);
   });
 
   test('PuLID down → Kontext with the same wording', async () => {
