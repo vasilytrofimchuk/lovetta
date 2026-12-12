@@ -13,7 +13,7 @@ const {
   generateResetToken, verifyResetToken,
   hashToken,
 } = require('./jwt');
-const { authenticate } = require('./auth-middleware');
+const { authenticate, forgetUser } = require('./auth-middleware');
 const { sendVerificationEmail, sendResetEmail, sendNewRegistrationNotification, sendAppleReviewerLoginAlert } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } = require('./disposable-email');
@@ -313,6 +313,7 @@ router.delete('/account', authenticate, async (req, res) => {
     if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
     // Delete all refresh tokens
     await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.userId]).catch(() => {});
+    forgetUser(req.userId); // the old access token stops working now
     res.json({ ok: true });
   } catch (err) {
     console.error('[auth] delete account error:', err.message);
