@@ -1,6 +1,6 @@
 /**
  * Billing — App Store and Google Play subscriptions and purchases (RevenueCat). Card payments are off since 2026-11-04.
- * Plans: monthly ($19.99), yearly ($99.99), 3-day free trial.
+ * Plans: monthly ($19.99), yearly ($99.99). No free trial since 30.08.2026.
  * Tips: $9.99, $19.99, $49.99, $99.99 (one-time payments).
  */
 
