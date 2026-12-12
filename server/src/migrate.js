@@ -61,10 +61,8 @@ const MIGRATIONS = [
       INSERT INTO app_settings (key, value) VALUES
         ('text_level_web', '2'),
         ('text_level_appstore', '0'),
-        ('text_level_telegram', '1'),
         ('image_level_web', '2'),
         ('image_level_appstore', '0'),
-        ('image_level_telegram', '1'),
         ('max_companions', '3'),
         ('tip_request_threshold_usd', '"10.00"'),
         ('openrouter_model', '"thedrummer/unslopnemo-12b"'),
@@ -85,7 +83,6 @@ const MIGRATIONS = [
         avatar_url      TEXT,
         google_id       TEXT UNIQUE,
         apple_id        TEXT UNIQUE,
-        telegram_id     TEXT UNIQUE,
         email_verified  BOOLEAN DEFAULT FALSE,
         verify_token    TEXT,
         reset_token     TEXT,
@@ -107,7 +104,6 @@ const MIGRATIONS = [
       );
       CREATE INDEX IF NOT EXISTS idx_users_email ON users(LOWER(email));
       CREATE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_users_telegram_id ON users(telegram_id) WHERE telegram_id IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS refresh_tokens (
         id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -151,15 +147,6 @@ const MIGRATIONS = [
       );
       CREATE INDEX IF NOT EXISTS idx_tips_user ON tips(user_id);
 
-      CREATE TABLE IF NOT EXISTS telegram_users (
-        telegram_id BIGINT PRIMARY KEY,
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        telegram_username TEXT,
-        telegram_first_name TEXT,
-        telegram_photo_url TEXT,
-        created_at TIMESTAMPTZ DEFAULT NOW()
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_telegram_users_user ON telegram_users(user_id);
 
       CREATE TABLE IF NOT EXISTS api_consumption (
         id            BIGSERIAL PRIMARY KEY,
@@ -1554,6 +1541,25 @@ const MIGRATIONS = [
 
       INSERT INTO app_settings (key, value) VALUES ('retention_touches_enabled', 'true')
       ON CONFLICT (key) DO NOTHING;
+    `,
+  },
+  {
+    // Telegram removed for good (owner, 12.12.2026): backup first, then drop the column, the table and the settings.
+    name: 'v_remove_telegram',
+    sql: `
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'telegram_id') THEN
+          EXECUTE 'CREATE TABLE IF NOT EXISTS bak_users_telegram_id_20261212 AS SELECT id, telegram_id FROM users WHERE telegram_id IS NOT NULL';
+        END IF;
+        IF to_regclass('telegram_users') IS NOT NULL THEN
+          EXECUTE 'CREATE TABLE IF NOT EXISTS bak_telegram_users_20261212 AS SELECT * FROM telegram_users';
+        END IF;
+      END $$;
+      CREATE TABLE IF NOT EXISTS bak_app_settings_telegram_20261212 AS SELECT * FROM app_settings WHERE key LIKE '%\\_telegram';
+      DROP INDEX IF EXISTS idx_users_telegram_id;
+      ALTER TABLE users DROP COLUMN IF EXISTS telegram_id;
+      DROP TABLE IF EXISTS telegram_users;
+      DELETE FROM app_settings WHERE key LIKE '%\\_telegram';
     `,
   },
 ];
