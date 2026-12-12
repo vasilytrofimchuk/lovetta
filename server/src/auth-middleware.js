@@ -60,18 +60,47 @@ function extractToken(req) {
   return null;
 }
 
-function authenticate(req, res, next) {
+// A deleted account's token must stop working at once, not when it expires (tracker #811, as in Amiku).
+// Checked against the database, remembered for a few seconds per user.
+const activeCache = new Map();
+const ACTIVE_TTL = 10_000;
+
+async function isActiveUser(userId) {
+  const hit = activeCache.get(userId);
+  if (hit && Date.now() - hit.at < ACTIVE_TTL) return hit.active;
+  const pool = getPool();
+  if (!pool) return true;
+  const { rows } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]);
+  const active = rows.length > 0;
+  activeCache.set(userId, { active, at: Date.now() });
+  if (activeCache.size > 50_000) activeCache.clear();
+  return active;
+}
+
+/** Forget the cached state (account deleted). */
+function forgetUser(userId) {
+  activeCache.delete(userId);
+}
+
+async function authenticate(req, res, next) {
   const token = extractToken(req);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
 
+  let userId;
   try {
-    const { userId } = verifyAccessToken(token);
-    req.userId = userId;
-    updateActivity(userId, req);
-    next();
+    ({ userId } = verifyAccessToken(token));
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
+  try {
+    if (!(await isActiveUser(userId))) return res.status(401).json({ error: 'Account not found or deleted' });
+  } catch (err) {
+    console.error('[auth] active check failed:', err.message);
+    return res.status(503).json({ error: 'Service unavailable' });
+  }
+  req.userId = userId;
+  updateActivity(userId, req);
+  next();
 }
 
 function optionalAuth(req, res, next) {
@@ -88,4 +117,4 @@ function optionalAuth(req, res, next) {
   next();
 }
 
-module.exports = { authenticate, optionalAuth };
+module.exports = { authenticate, optionalAuth, forgetUser };

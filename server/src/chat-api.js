@@ -481,6 +481,7 @@ Examples:
 }
 
 async function verifyCompanionOwnership(pool, companionId, userId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(companionId || ''))) return null; // not an id → 404, not a 500
   const { rows } = await pool.query(
     'SELECT * FROM user_companions WHERE id = $1 AND user_id = $2 AND is_active = TRUE',
     [companionId, userId]
