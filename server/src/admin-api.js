@@ -5,6 +5,7 @@
 
 const { Router } = require('express');
 const { getPool } = require('./db');
+const { forgetUser } = require('./auth-middleware');
 const { getConsumptionSummary, getFishAudioUsage } = require('./consumption');
 const { getFishAudioBalance } = require('./ai');
 const { invalidateSettingsCache } = require('./content-levels');
@@ -1018,6 +1019,7 @@ router.delete('/users/:id', async (req, res) => {
       [req.params.id]
     );
     if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
+    forgetUser(req.params.id);
     res.json({ ok: true });
   } catch (err) {
     console.error('[admin] delete user error:', err.message);

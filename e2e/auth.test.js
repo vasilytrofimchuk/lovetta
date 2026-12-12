@@ -214,3 +214,19 @@ test.describe('Verify email — expired link', () => {
     expect((await again.json()).alreadyVerified).toBe(true);
   });
 });
+
+test.describe('Deleted account', () => {
+  test('the old access token stops working at once (tracker #811)', async ({ request }) => {
+    const u = await createTestUser(request);
+    const headers = { Authorization: `Bearer ${u.accessToken || u.token}` };
+    expect((await request.get(`${BASE}/api/auth/me`, { headers })).status()).toBe(200);
+    expect((await request.delete(`${BASE}/api/auth/account`, { headers })).ok()).toBeTruthy();
+    expect((await request.get(`${BASE}/api/auth/me`, { headers })).status()).toBe(401);
+  });
+
+  test('a history request with a non-id companion is 404, not 500', async ({ request }) => {
+    const u = await createTestUser(request);
+    const res = await request.get(`${BASE}/api/chat/not-an-id/history`, { headers: { Authorization: `Bearer ${u.accessToken || u.token}` } });
+    expect(res.status()).toBe(404);
+  });
+});
