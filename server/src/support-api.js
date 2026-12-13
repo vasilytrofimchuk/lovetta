@@ -8,6 +8,17 @@ const { authenticate } = require('./auth-middleware');
 
 const router = Router();
 
+// Abuse guards (tracker card #976): per-IP cap on new messages (40/h) so one address cannot flood the desk.
+const _ipHits = new Map();
+function ipAllowed(ip) {
+  const now = Date.now(), hits = (_ipHits.get(ip) || []).filter((t) => now - t < 3600e3);
+  if (hits.length >= 40) { _ipHits.set(ip, hits); return false; }
+  hits.push(now); _ipHits.set(ip, hits);
+  if (_ipHits.size > 5000) for (const [k, v] of _ipHits) if (!v.length || now - v[v.length - 1] > 3600e3) _ipHits.delete(k);
+  return true;
+}
+
+
 // GET /api/support/chat — get or auto-create the user's active support chat
 router.get('/chat', authenticate, async (req, res) => {
   const pool = getPool();
@@ -45,8 +56,10 @@ router.post('/chat/:id/messages', authenticate, async (req, res) => {
   try {
     const chatId = parseInt(req.params.id, 10);
     if (!chatId) return res.status(400).json({ error: 'Invalid chat id' });
-    const { content } = req.body;
-    if (!content || !content.trim()) return res.status(400).json({ error: 'Content required' });
+    const { content } = req.body || {};
+    if (typeof content !== 'string' || !content.trim()) return res.status(400).json({ error: 'Content required' });
+    if (content.length > 5000) return res.status(400).json({ error: 'Message too long' });
+    if (!ipAllowed(req.ip)) return res.status(429).json({ error: 'Too many messages — please slow down' });
 
     // Verify ownership
     const { rows: chats } = await pool.query(
