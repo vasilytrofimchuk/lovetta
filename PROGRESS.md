@@ -1763,3 +1763,4 @@ Owner decision: card payments are off in every project except selectic.ai; Lovet
 
 ## #809 — paywall на низких экранах (05.12.2026, vasily-agent-524)
 - После «её» блока на paywall кнопка Subscribe на iPhone SE (667 px) уходила под сгиб. На экранах ниже 740 px блок девушки ниже, подзаголовок скрыт, отступы меньше.
+- #68/#973 — lovetta: JWT-секреты заменены на уникальные 13.12.2026, бэкап env на боксе
