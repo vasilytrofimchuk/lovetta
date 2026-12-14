@@ -14,8 +14,10 @@
 #
 # Usage:
 #   scripts/ios-archive.sh                        archive + upload
+#   scripts/ios-archive.sh --no-upload            archive + signed export, nothing is sent to Apple
 #   scripts/ios-archive.sh <ISSUER_ID> [KEY_ID]   override ASC credentials
 set -euo pipefail
+NO_UPLOAD=0; if [ "${1:-}" = "--no-upload" ]; then NO_UPLOAD=1; shift; fi   # check only: sign and export, never upload (tracker card #415)
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -67,6 +69,16 @@ SHIPPED_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
   "$ARCHIVE_PATH/Products/Applications/App.app/Info.plist" 2>/dev/null || echo "?")
 echo "==> Archived $SHIPPED_VER (build $SHIPPED)"
 
+# --no-upload (tracker card #415): everything up to and including the signed export for the store, but nothing is sent to
+# Apple — «release.sh ios --check». The export uses the upload plist with destination=export.
+if [ "$NO_UPLOAD" = 1 ]; then
+  CHECK_PLIST="$(mktemp -t exportcheck).plist"; sed 's#<string>upload</string>#<string>export</string>#' web/ios/ExportOptions-upload.plist > "$CHECK_PLIST"
+  OUT=$(mktemp -d)
+  xcodebuild -exportArchive -archivePath "$ARCHIVE_PATH" -exportOptionsPlist "$CHECK_PLIST" -exportPath "$OUT" \
+    -allowProvisioningUpdates -authenticationKeyPath "$KEYPATH" -authenticationKeyID "$KEYID" -authenticationKeyIssuerID "$ISSUER"
+  ls "$OUT"/*.ipa >/dev/null && echo "==> check passed: signed store export is in $OUT — NOTHING was uploaded"
+  exit 0
+fi
 echo "==> [3/3] Uploading to App Store Connect (key $KEYID)"
 OUT=$(mktemp -d)
 xcodebuild -exportArchive \
