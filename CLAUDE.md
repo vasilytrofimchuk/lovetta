@@ -314,3 +314,9 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 база Postgres без root (общий tracker/scripts/test-project.sh). Что запускается — `SHIP_TEST` в `scripts/ship.conf`;
 другая команда в том же окружении — `scripts/test.sh npx playwright test --project=ui`. `scripts/ship.sh` гоняет их сам, если у
 репозитория нет CI.
+
+## Проверка писем регистрации — ящики KeyID (14.12.2026)
+Живая регистрация и письмо подтверждения проверяются на ящиках KeyID (`…@relaysoftnorth.com`, список и чтение писем —
+раздел «КАК ПРОВЕРЯТЬ ПИСЬМА ПРИ РЕГИСТРАЦИИ» в `~/.claude/CLAUDE.md`), не на почтах владельца. Ограничения боевого шлюза:
+регистрация не больше 3 в час и 10 в сутки с одного IP (`conativer+…` исключены, но их письма не отправляются); проверка формы
+адреса — `server/src/email-check.js` (`checkEmailShape`), домена — `email-domain.js`; их можно гонять без отправки.
