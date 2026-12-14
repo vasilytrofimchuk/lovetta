@@ -14,9 +14,10 @@ const {
   hashToken,
 } = require('./jwt');
 const { authenticate, forgetUser } = require('./auth-middleware');
-const { sendVerificationEmail, sendResetEmail, sendNewRegistrationNotification, sendAppleReviewerLoginAlert } = require('./email');
+const { undeliverableReason, sendVerificationEmail, sendResetEmail, sendNewRegistrationNotification, sendAppleReviewerLoginAlert } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } = require('./disposable-email');
+const { checkEmailShape, allowVerificationMail } = require('./email-check');
 const { fireSignupPostback } = require('./trafficstars');
 const { classifyDevice } = require('./device');
 const { logEvent, EVENT_TYPES } = require('./events');
@@ -79,6 +80,7 @@ function sanitizeUser(row) {
     display_name: row.display_name,
     avatar_url: row.avatar_url,
     email_verified: row.email_verified,
+    email_undeliverable: !!(row.email_disabled && ['bounced', 'suppressed', 'invalid_domain'].includes(row.email_disabled_reason)),
     auth_provider: row.auth_provider,
     created_at: row.created_at,
     email_type: row.email_type,
@@ -126,6 +128,10 @@ router.post('/signup', authLimiter, async (req, res) => {
       return res.status(400).json({ error: 'You must consent to AI data processing' });
     }
 
+    const shape = checkEmailShape(email);
+    if (!shape.ok && !/^conativer\+/i.test(String(email).trim())) {
+      return res.status(400).json({ error: shape.error, suggestion: shape.suggestion || null });
+    }
     if (!(await emailDomainExists(email))) {
       return res.status(400).json({ error: EMAIL_DOMAIN_ERROR });
     }
@@ -184,7 +190,7 @@ router.post('/signup', authLimiter, async (req, res) => {
     await storeRefreshToken(pool, user.id, refreshToken);
 
     // Send verification email (non-blocking)
-    sendVerificationEmail(user.email, verifyToken).catch(() => {});
+    if (allowVerificationMail(user.email)) sendVerificationEmail(user.email, verifyToken).catch(() => {});
     sendNewRegistrationNotification(user).catch(() => {});
 
     // TrafficStars S2S signup postback (non-blocking)
@@ -414,6 +420,9 @@ router.post('/verify-email/resend', resendLimiter, async (req, res) => {
     if (!rows[0]) return res.status(400).json({ error: 'Invalid link', code: 'invalid' });
     if (rows[0].email_verified) return res.json({ ok: true, alreadyVerified: true });
 
+    if ((await undeliverableReason(rows[0].email)) || !allowVerificationMail(rows[0].email)) {
+      return res.json({ ok: true, sent: false });
+    }
     const verifyToken = generateVerifyToken(rows[0].email);
     await pool.query('UPDATE users SET verify_token = $1 WHERE id = $2', [verifyToken, rows[0].id]);
     await sendVerificationEmail(rows[0].email, verifyToken);
@@ -434,6 +443,10 @@ router.post('/resend-verification', authenticate, resendLimiter, async (req, res
     if (rows.length === 0) return res.status(404).json({ error: 'User not found' });
     if (rows[0].email_verified) return res.json({ ok: true, message: 'Already verified' });
 
+    const blocked = await undeliverableReason(rows[0].email);
+    if (blocked) return res.status(422).json({ error: "We couldn't deliver mail to this address — please correct it", code: 'undeliverable' });
+    if (!allowVerificationMail(rows[0].email)) return res.status(429).json({ error: 'Too many emails sent to this address, try again later' });
+
     const verifyToken = generateVerifyToken(rows[0].email);
     await pool.query('UPDATE users SET verify_token = $1 WHERE id = $2', [verifyToken, req.userId]);
     await sendVerificationEmail(rows[0].email, verifyToken);
@@ -442,6 +455,36 @@ router.post('/resend-verification', authenticate, resendLimiter, async (req, res
   } catch (err) {
     console.error('[auth] resend-verification error:', err.message);
     res.status(500).json({ error: 'Failed to resend' });
+  }
+});
+
+// -- POST /api/auth/change-email --------------------------
+// Fix a mistyped address (or one that bounced): same checks as signup, then a fresh verification mail.
+router.post('/change-email', authenticate, resendLimiter, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'Service unavailable' });
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email address' });
+    const { rows } = await pool.query('SELECT id, email, auth_provider FROM users WHERE id = $1 AND deleted_at IS NULL', [req.userId]);
+    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
+    if (rows[0].auth_provider !== 'email') return res.status(400).json({ error: 'This account signs in with Google or Apple' });
+    const shape = checkEmailShape(email);
+    if (!shape.ok) return res.status(400).json({ error: shape.error, suggestion: shape.suggestion || null });
+    if (!(await emailDomainExists(email))) return res.status(400).json({ error: EMAIL_DOMAIN_ERROR });
+    if (isDisposableEmail(email)) return res.status(400).json({ error: DISPOSABLE_EMAIL_ERROR });
+    if (await undeliverableReason(email)) return res.status(400).json({ error: "We couldn't deliver mail to this address — use another one" });
+    const { rows: dup } = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [email, req.userId]);
+    if (dup.length) return res.status(409).json({ error: 'An account with this email already exists' });
+    const verifyToken = generateVerifyToken(email);
+    await pool.query(
+      `UPDATE users SET email = $1, email_verified = FALSE, verify_token = $2, email_disabled = FALSE, email_disabled_reason = NULL
+        WHERE id = $3`, [email, verifyToken, req.userId]);
+    if (allowVerificationMail(email)) await sendVerificationEmail(email, verifyToken);
+    res.json({ ok: true, email });
+  } catch (err) {
+    console.error('[auth] change-email error:', err.message);
+    res.status(500).json({ error: 'Failed to change email' });
   }
 });
 
