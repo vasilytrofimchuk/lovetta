@@ -8,6 +8,7 @@ import { isAppStore, isCapacitor, isIOS, hasNativePush } from '../lib/platform';
 import { storeSubscriptionsUrl } from '../lib/appStore';
 import { getAppPageHeight } from '../lib/layout';
 import RealEmailPrompt from '../components/RealEmailPrompt';
+import EmailProblemBanner from '../components/EmailProblemBanner';
 
 export default function Profile() {
   const { user, logout, deleteAccount } = useAuth();
@@ -405,6 +406,7 @@ export default function Profile() {
 
         {/* Real email prompt for Apple relay/synthetic users */}
         <RealEmailPrompt />
+        <EmailProblemBanner />
 
         {/* Subscription */}
         <div className="bg-brand-card border border-brand-border rounded-xl p-5 mb-4">
