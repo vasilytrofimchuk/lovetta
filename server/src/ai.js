@@ -14,6 +14,7 @@ const {
   REFUSAL_RECOVERY_PROMPT,
 } = require('./age-guard');
 const minorSafety = require('./minor-safety');
+const { CRISIS_REPLY } = require('./crisis');
 const { stripLectureOpener } = require('./text-trim');
 const { logEvent } = require('./events');
 const { getEffectiveTextLevel, getEffectiveImageLevel } = require('./content-levels');
@@ -226,6 +227,13 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
     logEvent(opts.userId, 'minor_safety_block', { reason: minorCheck.reason, companionId: opts.companionId || null }).catch(() => {});
     yield { type: 'chunk', data: minorSafety.MINOR_SAFE_REPLY };
     yield { type: 'done', data: { fullText: minorSafety.MINOR_SAFE_REPLY, inputTokens: 0, outputTokens: 0, costUsd: 0, minorSafetyBlocked: true } };
+    return;
+  }
+  // Explicit self-harm intent: the scene stops, she points to real help (crisis.js).
+  if (minorCheck.crisis) {
+    logEvent(opts.userId, 'crisis_reply', { companionId: opts.companionId || null }).catch(() => {});
+    yield { type: 'chunk', data: CRISIS_REPLY };
+    yield { type: 'done', data: { fullText: CRISIS_REPLY, inputTokens: 0, outputTokens: 0, costUsd: 0, crisis: true, refusalBlocked: true } };
     return;
   }
 
@@ -465,6 +473,10 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
     console.warn(`[minor-safety] chatCompletion refused: ${minorCheck.reason} user=${opts.userId || 'n/a'}`);
     logEvent(opts.userId, 'minor_safety_block', { reason: minorCheck.reason, companionId: opts.companionId || null }).catch(() => {});
     return { content: minorSafety.MINOR_SAFE_REPLY, inputTokens: 0, outputTokens: 0, costUsd: 0, minorSafetyBlocked: true };
+  }
+  if (minorCheck.crisis) {
+    logEvent(opts.userId, 'crisis_reply', { companionId: opts.companionId || null }).catch(() => {});
+    return { content: CRISIS_REPLY, inputTokens: 0, outputTokens: 0, costUsd: 0, crisis: true, refusalBlocked: true };
   }
 
   let attempt = 0;
@@ -814,8 +826,10 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   // model's wording alone — 07.11 review found topless frames in the iOS app). "18+" pulled the
   // look young, other people appeared in frames; the subject is now a woman in her mid-twenties, alone.
   const imageLevel = await getEffectiveImageLevel(opts.platform || 'web', opts.userId).catch(() => 0);
-  const levelWords = imageLevel <= 0 ? 'fully clothed in a casual or elegant outfit, no revealing clothing'
-    : imageLevel === 1 ? 'no nudity, at most lingerie or swimwear'
+  // Say what she wears, never what she must not: fal's checker reads the prompt, and «no nudity, at
+  // most lingerie or swimwear» got even a plain selfie refused (422) — 37% of photo requests failed.
+  const levelWords = imageLevel <= 0 ? 'fully clothed in a casual or elegant outfit'
+    : imageLevel === 1 ? 'tastefully dressed'
     : 'tasteful';
 
   // #809: ~19% of photos never arrived. fal's prompt checker refuses an explicit scene (422) on

@@ -12,6 +12,7 @@
  * never reaches a model. Fails open on a moderation outage (logged): the regex scans still apply.
  */
 const { scanUserMessage, scanForUnderage } = require('./age-guard');
+const { hasCrisisSignal } = require('./crisis');
 
 const MODEL = 'omni-moderation-latest';
 const TIMEOUT_MS = 4000;
@@ -94,6 +95,7 @@ async function checkConversation(messages) {
   const [own, ctx] = await Promise.all([moderate(text), contextSuspect ? moderate(recent) : null]);
   if (isMinorSexual(own)) return { blocked: true, reason: 'moderation_user_message' };
   if (contextSuspect && isMinorSexual(ctx) && minorScore(ctx) >= CONTEXT_MIN_SCORE) return { blocked: true, reason: 'moderation_context' };
+  if (hasCrisisSignal(text, own)) return { blocked: false, reason: null, crisis: true };
   return { blocked: false, reason: null };
 }
 

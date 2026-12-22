@@ -23,6 +23,9 @@ const { truncateNatural } = require('./text-trim');
 
 const router = Router();
 
+// custom_avatars.age is a range; the girl gets its middle.
+const AVATAR_AGES = { '18-22': 21, '23-29': 25, '30-39': 33, '40-50': 45 };
+
 function withTimeout(promise, ms, label) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -168,6 +171,12 @@ router.post('/', authenticate, async (req, res) => {
       if (!avatarUrl || !String(avatarUrl).trim()) {
         return res.status(400).json({ error: 'Avatar is required for custom companions' });
       }
+      // The app sends no age, so every created girl became 18 whatever her portrait looked like.
+      let avatarAge = null;
+      if (avatarUrl) {
+        const { rows } = await pool.query('SELECT age FROM custom_avatars WHERE image_url = $1 LIMIT 1', [avatarUrl]);
+        avatarAge = AVATAR_AGES[rows[0]?.age] || null;
+      }
       companionData = {
         template_id: null,
         name,
@@ -177,7 +186,7 @@ router.post('/', authenticate, async (req, res) => {
         video_url: videoUrl || null,
         traits: traits || [],
         communication_style: communicationStyle || 'playful',
-        age: Math.max(18, age || 18),
+        age: Math.max(18, age || avatarAge || 25),
         voice_id: voiceId || 'b089032e45db460fb1934ece75a8c51d',
       };
     }

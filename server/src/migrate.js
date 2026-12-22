@@ -1562,6 +1562,18 @@ const MIGRATIONS = [
       DELETE FROM app_settings WHERE key LIKE '%\\_telegram';
     `,
   },
+  {
+    // Created girls were all 18 (the app sends no age) whatever the portrait showed (review 22.12.2026).
+    name: 'v75_custom_companion_age',
+    sql: `
+      CREATE TABLE IF NOT EXISTS backup_companion_age_v75 AS
+        SELECT id, age FROM user_companions WHERE template_id IS NULL AND age = 18;
+      UPDATE user_companions uc
+         SET age = CASE ca.age WHEN '18-22' THEN 21 WHEN '23-29' THEN 25 WHEN '30-39' THEN 33 WHEN '40-50' THEN 45 ELSE uc.age END
+        FROM custom_avatars ca
+       WHERE uc.template_id IS NULL AND uc.age = 18 AND ca.image_url = uc.avatar_url;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

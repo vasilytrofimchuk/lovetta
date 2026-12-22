@@ -270,7 +270,9 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     } catch (err) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
       // instead of a promise that nothing keeps.
-      const spare = await findAnyGalleryImage(pool, companion.id, opts.userId, level);
+      // Most girls have no unseen photo at the store level, so her own portrait is the last resort.
+      const spare = await findAnyGalleryImage(pool, companion.id, opts.userId, level)
+        || (/^https?:\/\//.test(companion.avatar_url || '') ? { media_url: companion.avatar_url } : null);
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
       return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo };

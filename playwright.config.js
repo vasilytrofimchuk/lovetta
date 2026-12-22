@@ -26,7 +26,7 @@ module.exports = defineConfig({
     },
     {
       name: 'ai',
-      testMatch: ['ai.test.js', 'chat-quality.test.js'],
+      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js'],
     },
     {
       name: 'ui',

@@ -733,6 +733,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
         effectiveMediaRequest = { type, description: fallbackMediaDescription(type, cleanText) };
         console.log(`[chat] reply promised a ${type} without a tag — sending one`);
       }
+      if (aiResult.crisis) effectiveMediaRequest = null; // no photo or scene on a crisis reply
       if (effectiveMediaRequest) {
         if (aiResult.mediaBlocked) {
           mediaBlocked = true;
@@ -756,7 +757,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
       }
 
       // ~30% chance to generate a scene description
-      if (actionsEnabled && !parsed.sceneText && Math.random() < 0.3) {
+      if (actionsEnabled && !parsed.sceneText && !aiResult?.crisis && Math.random() < 0.3) {
         parsed.sceneText = await generateScene(companion, parsed.content, recentMessages);
       }
 
@@ -1005,6 +1006,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
         fullText: aiResult.content,
         shouldRequestTip: aiResult.shouldRequestTip || false,
         mediaBlocked: aiResult.mediaBlocked || false,
+        crisis: aiResult.crisis || false,
       };
       const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
       const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
@@ -1021,6 +1023,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
           fullText: retry.content,
           shouldRequestTip: retry.shouldRequestTip || false,
           mediaBlocked: retry.mediaBlocked || false,
+          crisis: retry.crisis || false,
         };
       }
       if (actionsEnabled && doneData.fullText && !aiResult?.minorSafetyBlocked && findRepeatedAction(doneData.fullText, recentMessages)) {
@@ -1052,6 +1055,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabledNext) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
+      if (doneData.crisis) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
           mediaBlocked = true;
@@ -1291,8 +1295,9 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
       if (effectiveMediaRequest.type === 'video' && !videoEnabledForMedia) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
+      if (aiResult.crisis) effectiveMediaRequest = null;
       const mediaBlocked = !!aiResult.mediaBlocked;
-      const mediaPending = !mediaBlocked;
+      const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
       if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
       if (!mediaPending) {
@@ -1311,7 +1316,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
         conversationId: conversation.id,
         subscription: sub,
         reason: 'media_request',
-        metadata: { tags: mediaAnalysis.tags, media_intent: effectiveMediaRequest.type },
+        metadata: { tags: mediaAnalysis.tags, media_intent: effectiveMediaRequest?.type ?? null },
       });
       if (valuePrompt) {
         logEvent(req.userId, EVENT_TYPES.VALUE_PROMPT_SHOWN, {
@@ -1343,11 +1348,11 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
           parsed.content,
           parsed.contextText,
           parsed.sceneText || null,
-          mediaPending ? effectiveMediaRequest.type : null,
+          mediaPending ? effectiveMediaRequest?.type ?? null : null,
           mediaPending,
           mediaAnalysis.language,
           mediaAnalysis.tags,
-          effectiveMediaRequest.type,
+          effectiveMediaRequest?.type ?? null,
           valuePrompt ? 'media_request' : null,
           mediaBlocked ? 'media_blocked' : null,
         ]
@@ -1368,7 +1373,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
         contextText: parsed.contextText,
         sceneText: parsed.sceneText || null,
         mediaUrl: null,
-        mediaType: mediaPending ? effectiveMediaRequest.type : null,
+        mediaType: mediaPending ? effectiveMediaRequest?.type ?? null : null,
         mediaPending,
         shouldRequestTip: aiResult.shouldRequestTip || false,
         mediaBlocked,
