@@ -1850,7 +1850,7 @@ test.describe('Audit #809 — photo chain steps down to a softer prompt', () => 
     const ladder = ai.imagePromptLadder('naked in the shower');
     expect(ladder).toHaveLength(3);
     expect(ladder[0]).toBe('naked in the shower');
-    expect(ladder[2]).toMatch(/fully clothed/);
+    expect(ladder[2]).toMatch(/casual outfit/);
   });
 
   function mockFal(handler) {
@@ -2006,10 +2006,18 @@ test.describe('Audit #809 — every media request ends', () => {
     expect(m.content).toMatch(/^Here you go\n\n.*tomorrow/i);
   });
 
+  test('when every attempt fails and there is no gallery photo, her portrait is sent', async () => {
+    ai.generateCharacterImage = async () => { throw new Error('content_policy: image generation failed'); };
+    const id = await pendingMessage('image');
+    await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: 'https://example.com/portrait985.jpg', communication_style: 'shy' }, { type: 'image', description: 'yet another brand new scene' }, { userId });
+    const { rows: [m] } = await pool.query('SELECT media_pending, media_url, media_error FROM messages WHERE id = $1', [id]);
+    expect(m).toEqual({ media_pending: false, media_url: 'https://example.com/portrait985.jpg', media_error: null });
+  });
+
   test('a failed photo records the error and appends her line', async () => {
     ai.generateCharacterImage = async () => { throw new Error('content_policy: image generation failed'); };
     const id = await pendingMessage('image');
-    await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: 'https://example.com/a809.jpg', communication_style: 'shy' }, { type: 'image', description: 'a brand new scene nobody asked before' }, { userId });
+    await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: '/no-portrait.jpg', communication_style: 'shy' }, { type: 'image', description: 'a brand new scene nobody asked before' }, { userId });
     const { rows: [m] } = await pool.query('SELECT media_pending, media_error, content FROM messages WHERE id = $1', [id]);
     expect(m.media_pending).toBe(false);
     expect(m.media_error).toMatch(/content_policy/);
