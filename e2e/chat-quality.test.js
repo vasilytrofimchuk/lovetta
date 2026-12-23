@@ -258,3 +258,13 @@ test.describe('Win-back notes — personal, with a template fallback', () => {
     expect(failed.content.length).toBeGreaterThan(20);
   });
 });
+
+test('actions off: emphasis keeps its words, actions go (card #1376)', () => {
+  const { stripActions } = require('../server/src/text-trim');
+  expect(stripActions('My wand says *no* to naked magic!')).toBe('My wand says no to naked magic!');
+  expect(stripActions('protect my modesty — *no*! ✨')).toBe('protect my modesty — no! ✨');
+  expect(stripActions('but the art stays *within the* rules.')).toBe('but the art stays within the rules.');
+  expect(stripActions('zero clothes—oops! *giggles* My wand zapped me')).toBe('zero clothes—oops! My wand zapped me');
+  expect(stripActions('*twirls a strand of hair* Hi there *winks*')).toBe('Hi there');
+  expect(stripActions('I blush *giggles* and look away')).toBe('I blush and look away');
+});

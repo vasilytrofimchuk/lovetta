@@ -4,6 +4,7 @@
  */
 
 const { getPool } = require('./db');
+const { stripActions } = require('./text-trim');
 const { plainChatCompletion, getAISettings } = require('./ai');
 const { buildMemoryContext, buildUserContext } = require('./memory');
 const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
@@ -47,7 +48,7 @@ function cleanReactivationNote(raw, { actionsEnabled = true } = {}) {
   let action = null;
   const m = text.match(/^\*([^*]{2,80})\*\s*/);
   if (m) { action = m[1].trim(); text = text.slice(m[0].length).trim(); }
-  text = text.replace(/\*[^*]+\*\s*/g, '').replace(/^["“]|["”]$/g, '').trim();
+  text = stripActions(text).replace(/^["“]|["”]$/g, '').trim();
   if (text.length < 12 || text.length > 320) return null;
   if (!actionsEnabled) action = null;
   if (action) action = truncateNatural(action, 8);
@@ -303,7 +304,7 @@ async function runProactiveMessages() {
 
         // Strip actions if user disabled them (safety net)
         if (!actionsEnabled) {
-          result.content = result.content.replace(/\*[^*]+\*\s*/g, '').trim();
+          result.content = stripActions(result.content);
           if (result.content.length < 5) continue;
         }
 

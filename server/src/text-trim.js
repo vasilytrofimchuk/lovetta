@@ -89,3 +89,20 @@ function stripLectureOpener(text) {
 }
 
 module.exports.stripLectureOpener = stripLectureOpener;
+
+// «Actions off» must cut *giggles*, not emphasis: «says *no* to», «stays *within the* rules» lost
+// their words (card #1376). Emphasis is at most 3 words and either starts with a non-verb word or
+// sits inside a sentence.
+const EMPHASIS_WORDS = new Set(('no not never nothing you your yours me my mine we us our i so very too really only just '
+  + 'all this that is am are do does did want need yes always ever one more much now here there within every').split(' '));
+function stripActions(text) {
+  return String(text || '').replace(/\*([^*]+)\*/g, (m, inner, at, all) => {
+    const words = inner.trim().split(/\s+/);
+    if (words.length > 3) return '';
+    if (EMPHASIS_WORDS.has(bare(words[0]))) return inner;
+    const inline = /\p{L}[ \t]+$/u.test(all.slice(0, at)) && /^[ \t]+\p{Ll}/u.test(all.slice(at + m.length));
+    return inline && !/(s|ing|ly)$/i.test(words[0]) ? inner : '';
+  }).replace(/[ \t]{2,}/g, ' ').trim();
+}
+
+module.exports.stripActions = stripActions;

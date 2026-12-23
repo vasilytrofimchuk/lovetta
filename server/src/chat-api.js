@@ -16,7 +16,7 @@ let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory } = require('./memory');
 const { getEffectiveTextLevel } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
-const { truncateNatural, stripLectureOpener } = require('./text-trim');
+const { truncateNatural, stripLectureOpener, stripActions } = require('./text-trim');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
@@ -710,7 +710,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
 
       // Strip actions before sending to client if user disabled them
       if (!actionsEnabled) {
-        cleanText = cleanText.replace(/\*[^*]+\*\s*/g, '').trim();
+        cleanText = stripActions(cleanText);
       }
 
       // Handle media — LLM tag OR user explicitly asked for image/photo
@@ -1041,7 +1041,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
 
       // Strip actions before parsing if user disabled them
       if (!actionsEnabled) {
-        cleanText = cleanText.replace(/\*[^*]+\*\s*/g, '').trim();
+        cleanText = stripActions(cleanText);
       }
 
       // Handle media generation if LLM requested it.
@@ -1273,7 +1273,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
 
       // Strip actions before sending to client if user disabled them
       if (!actionsEnabled) {
-        cleanText = cleanText.replace(/\*[^*]+\*\s*/g, '').trim();
+        cleanText = stripActions(cleanText);
       }
 
       let parsed = parseContextText(cleanText);
