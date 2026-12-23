@@ -453,7 +453,7 @@ async function localizeLine(line, userText) {
     const result = await plainChatCompletion(
       'Translate the LINE into the language of the MESSAGE. Keep the tone and emojis. If the MESSAGE is in English, return the LINE unchanged. Reply with the line only.',
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
-      { max_tokens: 90 }
+      { max_tokens: 90, model: 'qwen/qwen3-235b-a22b-2507' }
     );
     return result.content.trim() || line;
   } catch (err) {
