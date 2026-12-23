@@ -622,7 +622,7 @@ async function plainChatCompletion(systemPrompt, messages, opts = {}) {
 
   const settings = await getAISettings();
   // Use fallback model by default — larger models follow structured instructions better
-  const model = opts.model || settings.openrouter_fallback_model || 'sao10k/l3.1-euryale-70b';
+  const model = opts.model || settings.openrouter_fallback_model || 'thedrummer/unslopnemo-12b';
 
   const extraParams = {};
   if (opts.max_tokens) extraParams.max_tokens = opts.max_tokens;

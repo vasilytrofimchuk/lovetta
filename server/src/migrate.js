@@ -1577,7 +1577,10 @@ const MIGRATIONS = [
   {
     // Owner 23.12.2026: keep paying users — photos pause at $4 of monthly cost, not $1.
     name: 'v76_paid_media_limit_4',
-    sql: `UPDATE app_settings SET value = '"4"' WHERE key = 'tip_request_threshold_usd';`,
+    sql: `UPDATE app_settings SET value = '"4"' WHERE key = 'tip_request_threshold_usd';
+      -- euryale is gone from the provider: fresh databases still got it from the old seed
+      UPDATE app_settings SET value = '"qwen/qwen3-235b-a22b-2507"' WHERE key = 'openrouter_model' AND value::text LIKE '%euryale%';
+      UPDATE app_settings SET value = '"thedrummer/unslopnemo-12b"' WHERE key = 'openrouter_fallback_model' AND value::text LIKE '%euryale%';`,
   },
 ];
 
