@@ -3,6 +3,7 @@
  */
 
 const crypto = require('crypto');
+const { stripActions } = require('./text-trim');
 const { getPool } = require('./db');
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
@@ -268,7 +269,7 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
     return null;
   }
   // Strip all *scene/action text* from message
-  const plainText = (messageContent || '').replace(/\*[^*]+\*\s*/g, '').trim();
+  const plainText = stripActions(messageContent);
   const fromAddr = companionEmailAddress(companionName, companionId);
   const msgId = `<conv-${conversationId}-${Date.now()}@${COMPANION_EMAIL_DOMAIN}>`;
   const footerText = userId ? `\n\nUnsubscribe: ${unsubscribeLink(userId)}` : '';

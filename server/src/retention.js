@@ -14,6 +14,7 @@
  */
 
 const { getPool } = require('./db');
+const { stripActions } = require('./text-trim');
 const { logEvent } = require('./events');
 
 const CANCEL_TOUCH_DELAY_HOURS = 3;
@@ -168,7 +169,7 @@ ${userCtx || ''}${memory || ''}`;
       console.warn(`[retention] note generation failed (${kind}), using fallback:`, err.message);
     }
   }
-  if (!actionsEnabled) text = text.replace(/\*[^*]+\*\s*/g, '').trim();
+  if (!actionsEnabled) text = stripActions(text);
   return { text, usage };
 }
 
