@@ -1588,6 +1588,11 @@ const MIGRATIONS = [
     sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;
       UPDATE users SET verify_sent_at = created_at WHERE auth_provider = 'email' AND verify_sent_at IS NULL;`,
   },
+  {
+    // #1358, owner 23.12.2026: compared on real chats, every reply now comes from Qwen4-Max
+    name: 'v78_chat_model_qwen4_max',
+    sql: `UPDATE app_settings SET value = '"qwen/qwen4-max"' WHERE key = 'openrouter_model';`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
