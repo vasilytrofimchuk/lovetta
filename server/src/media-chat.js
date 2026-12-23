@@ -443,7 +443,7 @@ function getMediaFailureLine(reason, companion) {
 // waits for a photo that was never going to come. Such a reply becomes a real media request (the
 // normal limits still apply); only when media is blocked is the promise taken out of the text.
 
-const MEDIA_NOUN = '(?:photos?|pics?|pictures?|images?|selfies?|snaps?|shots?|videos?|clips?|recordings?)';
+const MEDIA_NOUN = '(?:photos?|pics?|pictures?|images?|selfies?|snaps?|shots?|videos?|clips?|recordings?|glimpses?|peeks?)';
 const MEDIA_PROMISE_RES = [
   // "here's a pic", "sending you a selfie", "uploading the video", "attached a photo"
   new RegExp(`\\b(?:here['’]?s|here is|here are|sending|sent|uploading|uploaded|attaching|attached|snapping|taking)\\b[^.!?\\n]{0,40}?\\b${MEDIA_NOUN}\\b`, 'i'),
