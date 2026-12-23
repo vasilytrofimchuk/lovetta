@@ -45,9 +45,9 @@ export default function TipPromoMessage({ message, companionId, onDismiss, onTip
         )}
 
         {/* Message bubble */}
-        <div className="px-4 py-2.5 rounded-2xl rounded-bl-md whitespace-pre-wrap break-words text-[15px] leading-relaxed bg-brand-card border border-brand-border text-brand-text">
+        {message.content && <div className="px-4 py-2.5 rounded-2xl rounded-bl-md whitespace-pre-wrap break-words text-[15px] leading-relaxed bg-brand-card border border-brand-border text-brand-text">
           {formatActions(message.content)}
-        </div>
+        </div>}
 
         {/* Action buttons */}
         {isValuePrompt ? (

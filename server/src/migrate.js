@@ -1574,6 +1574,11 @@ const MIGRATIONS = [
        WHERE uc.template_id IS NULL AND uc.age = 18 AND ca.image_url = uc.avatar_url;
     `,
   },
+  {
+    // Owner 23.12.2026: keep paying users — photos pause at $4 of monthly cost, not $1.
+    name: 'v76_paid_media_limit_4',
+    sql: `UPDATE app_settings SET value = '"4"' WHERE key = 'tip_request_threshold_usd';`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

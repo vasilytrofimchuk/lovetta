@@ -406,6 +406,13 @@ const FAILURE_LINES = {
     bold:      ["Camera's on a break for now — but I'm not going anywhere 😏", "No new pics for a bit, babe. Keep talking to me 🔥"],
     shy:       ["My camera's taking a break for a while… but I'm still here 🙈", "No new photos for a little while… talk to me? 💕"],
   },
+  // Over the monthly limit and the gift buttons are shown under the message: she asks for it.
+  media_ask: {
+    playful:   ["I really want to send you one 🥺 Surprise me with a little present and my camera's all yours 🎁", "Pretty please? A tiny gift and I'll snap you something right away 😘"],
+    romantic:  ["I'd love to send you one, love… a little present from you and I'm all yours 💕", "Spoil me a little, sweetheart? Then I'll send you something just for you 🌙"],
+    bold:      ["You want it? Spoil me a little and it's yours 😏", "A little gift, babe, and I'll show you what you're missing 🔥"],
+    shy:       ["Um… would you get me a little present? Then I'll send you one 🙈", "If you spoil me a tiny bit… I'll take one just for you 💕"],
+  },
   content_policy: {
     playful:   ["That one didn't come out right 😅 Tell me what else you'd like to see 😘", "Hmm, my camera didn't like that one — ask me for another? 😘"],
     romantic:  ["That photo didn't work out, love — want a different one instead? 💕", "Ask me for another one, sweetheart 🌙"],
