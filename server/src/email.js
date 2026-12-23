@@ -260,6 +260,10 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
   const msgId = `<conv-${conversationId}-${Date.now()}@${COMPANION_EMAIL_DOMAIN}>`;
   const footerText = userId ? `\n\nUnsubscribe: ${unsubscribeLink(userId)}` : '';
   const footerHtml = userId ? unsubscribeFooter(userId) : '';
+  // The way back: without it a note to someone who left had nothing to tap (23.12.2026).
+  const chatUrl = companionId ? addUtm(`${SITE_URL}/my/chat/${companionId}`, 'girl_note') : null;
+  const linkText = chatUrl ? `\n\nOpen our chat: ${chatUrl}` : '';
+  const linkHtml = chatUrl ? `<p>${btn(chatUrl, 'Open our chat 💌')}</p>` : '';
 
   const emailHeaders = { 'Message-ID': msgId };
   if (inReplyTo) emailHeaders['In-Reply-To'] = inReplyTo;
@@ -272,12 +276,24 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
     from: `${companionName} <${fromAddr}>`,
     to: toEmail,
     subject,
-    text: `${plainText}${footerText}`,
-    html: `<p>${plainText.replace(/\n/g, '<br>')}</p>${footerHtml}`,
+    text: `${plainText}${linkText}${footerText}`,
+    html: `<p>${plainText.replace(/\n/g, '<br>')}</p>${linkHtml}${footerHtml}`,
     headers: emailHeaders,
   });
 
   return msgId;
+}
+
+const EMAIL_REPLIES_PER_DAY = 10;
+
+/** Out-of-office and other machine mail: answering it would ping-pong for ever. */
+function isAutomatedMail({ from, subject, headers } = {}) {
+  const h = {};
+  for (const [k, v] of Object.entries(headers || {})) h[k.toLowerCase()] = String(v).toLowerCase();
+  if (h['auto-submitted'] && h['auto-submitted'] !== 'no') return true;
+  if (/bulk|junk|list|auto_reply/.test(h.precedence || '') || h['x-autoreply'] || h['x-autorespond']) return true;
+  if (/^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|autoreply)/i.test(subject || '')) return true;
+  return /(^|<)(no[-_.]?reply|do[-_.]?not[-_.]?reply)/i.test(String(from || ''));
 }
 
 /**
@@ -295,6 +311,11 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
   const bounced = parseBounceRecipients({ from: fromAddr, subject, text });
   if (bounced.length) {
     for (const address of bounced) await markEmailUndeliverable(address, 'bounced').catch(() => {});
+    return;
+  }
+
+  if (isAutomatedMail({ from: fromAddr, subject, headers })) {
+    console.log('[email] Automated mail to a companion, not answering');
     return;
   }
 
@@ -368,6 +389,15 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
     [conversation.id, replyText]
   );
   await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
+
+  const { rows: [sentToday] } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM companion_emails
+      WHERE user_id = $1 AND direction = 'outbound' AND created_at > NOW() - INTERVAL '24 hours'`, [userId]
+  );
+  if (sentToday.n >= EMAIL_REPLIES_PER_DAY) {
+    console.log(`[email] Daily reply cap reached for user=${userId}`);
+    return;
+  }
 
   // Build system prompt and get AI response
   const { chatCompletion, buildSystemPrompt } = require('./ai');
@@ -672,6 +702,7 @@ async function sendLowBalanceAlert(provider, statusCode, errorText) {
 }
 
 module.exports = {
+  isAutomatedMail,
   sendEmail, sendVerificationEmail, sendResetEmail,
   markEmailUndeliverable, parseBounceRecipients, undeliverableReason,
   sendCompanionEmail, companionEmailAddress, parseCompanionEmailId,
