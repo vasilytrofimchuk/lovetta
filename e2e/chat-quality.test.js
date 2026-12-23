@@ -294,3 +294,12 @@ test('app lines are translated only for non-English players (#1297)', () => {
   expect(looksNonEnglish('Пришли фото')).toBe(true);
   expect(looksNonEnglish('Send me a photo of you, please 😘 it’s late')).toBe(false);
 });
+
+test('a repeated action alone is cut, not rewritten', () => {
+  const { needsRewrite } = require('../server/src/chat-intelligence');
+  const action = 'leans closer';
+  expect(needsRewrite({ tooSimilar: false, repeatedAction: action, content: '*leans closer* Tell me more.' })).toBe(false);
+  expect(needsRewrite({ tooSimilar: false, repeatedAction: action, content: '*leans closer*' })).toBe(true);
+  expect(needsRewrite({ tooSimilar: true, repeatedAction: null, content: 'Hi' })).toBe(true);
+  expect(needsRewrite({ tooSimilar: false, repeatedAction: null, content: 'Hi' })).toBe(false);
+});
