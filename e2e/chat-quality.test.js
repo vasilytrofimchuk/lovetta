@@ -280,3 +280,17 @@ test('«a little …» between adults is not talk about kids (#1297)', () => {
   for (const t of adult) expect(scanUserMessage(t).flagged, t).toBe(false);
   for (const t of minor) expect(scanUserMessage(t).flagged, t).toBe(true);
 });
+
+test('lips and collarbone do not come back every turn (#1297)', () => {
+  const { findRepeatedAction } = require('../server/src/chat-intelligence');
+  const history = [{ role: 'assistant', content: 'x', context_text: 'traces a finger along my lower lip' }];
+  expect(findRepeatedAction('*brushes my hair off my collarbone* Hi', history)).toBeTruthy();
+  expect(findRepeatedAction('*stretches and yawns* Morning', history)).toBeNull();
+});
+
+test('app lines are translated only for non-English players (#1297)', () => {
+  const { looksNonEnglish } = require('../server/src/media-chat');
+  expect(looksNonEnglish('Schick mir bitte ein Foto von dir')).toBe(true);
+  expect(looksNonEnglish('Пришли фото')).toBe(true);
+  expect(looksNonEnglish('Send me a photo of you, please 😘 it’s late')).toBe(false);
+});

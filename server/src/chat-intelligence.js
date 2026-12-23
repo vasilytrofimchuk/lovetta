@@ -189,6 +189,10 @@ function findRepeatedAction(candidate, recentMessages = []) {
     .slice(-3)
     .map(m => m.context_text || leadingAction(m.content))
     .filter(a => a && !FIXED_ACTIONS.has(String(a).trim().toLowerCase()));
+  // Lips and collarbone were in 9% of actions, each time reworded («traces my lip», «brushes her
+  // collarbone»): once in the last three replies is enough (#1297).
+  const MOTIF = /\b(lips?|collarbones?)\b/i;
+  if (MOTIF.test(action) && previous.some(prev => MOTIF.test(prev))) return action;
   for (const prev of previous) {
     const p = actionTokens(prev);
     if (p.length < 2) continue;
