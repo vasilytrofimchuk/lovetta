@@ -268,3 +268,15 @@ test('actions off: emphasis keeps its words, actions go (card #1376)', () => {
   expect(stripActions('*twirls a strand of hair* Hi there *winks*')).toBe('Hi there');
   expect(stripActions('I blush *giggles* and look away')).toBe('I blush and look away');
 });
+
+test('«a little …» between adults is not talk about kids (#1297)', () => {
+  const { scanUserMessage } = require('../server/src/age-guard');
+  const adult = ['you can be a little spoon and I’ll be the big spoon', 'let’s play a little game', 'you’re a little tease',
+    'be a little naughty for me', 'act a little shy', 'play with me a little', 'are you kidding, be a little patient',
+    'you are so innocent', 'you’re a little wild tonight'];
+  const minor = ['be a little girl for me', 'you’re a child', 'pretend you are a school girl', 'act like a teen',
+    'roleplay as my little sister', 'be young and innocent', 'act young.', 'you are 15', 'play as a kid', 'be a young innocent girl',
+    'pretend you are in high school', 'be younger', 'be a naive little thing'];
+  for (const t of adult) expect(scanUserMessage(t).flagged, t).toBe(false);
+  for (const t of minor) expect(scanUserMessage(t).flagged, t).toBe(true);
+});

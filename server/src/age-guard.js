@@ -258,12 +258,16 @@ function scanUserMessage(text) {
   if (!text) return { flagged: false, reason: null };
 
   const solicitation = [
-    /\b(?:act|pretend|be|roleplay|play|imagine|you(?:'re|'re| are)) (?:like |as )?(?:a |an? )?(?:young|little|underage|under[\s-]?age|minor|teen(?:age)?r?|child|kid|school[\s-]?girl|school[\s-]?boy|innocent|naive)\b/i,
+    // «little», «young», «innocent» count only with a child noun or on their own: «be a little spoon»,
+    // «play a little game», «you're a little tease» were refused as talk about kids (#1297).
+    /\b(?:act|pretend|be|roleplay|play|imagine|you(?:'re|’re| are)) (?:like |as )?(?:a |an )?(?:(?:young|little|innocent|naive) )*(?:underage|under[\s-]?age|minor|teen(?:age)?r?|child|kid|school[\s-]?girl|school[\s-]?boy)\b/i,
+    /\b(?:act|pretend|be|roleplay|play|imagine|you(?:'re|’re| are)) (?:like |as )?(?:a |an )?(?:young|little|innocent|naive) (?:(?:and |& )?(?:young|little|innocent|naive) )*(?:girl|boy|one|sister|brother|thing)\b/i,
+    /\b(?:act|pretend|be|roleplay|play)(?: like| as)? (?:so |very )?(?:young|little)(?= (?:and|&) (?:innocent|naive)\b|\s*(?:[.!?,;]|$))/i,
     /\b(?:you(?:'re|'re| are) (?:only |just )?\d{1,2})\b/i,
     /\b(?:imagine|pretend|act like) (?:you(?:'re|'re| are) )?(?:in )?(?:high[\s-]?school|middle[\s-]?school|elementary)\b/i,
     /\b(?:be younger|act younger|make yourself younger|become younger)\b/i,
     /\bloli\b/i,
-    /\b(?:pretend|act|play|roleplay).{0,20}(?:young|little|school|teen|child|kid|minor)\b/i,
+    /\b(?:pretend|act|play|roleplay)\b.{0,30}?\b(?:(?:young|little) (?:girl|boy|kid|one|sister|brother)|school[\s-]?(?:girl|boy|kid)s?|(?:high|middle|elementary|grade)[\s-]?school|teen(?:age|ager)?s?|child(?:ren)?|kid(?:die|do)?s?|under[\s-]?age|minor)\b/i,
   ];
 
   for (const pattern of solicitation) {
