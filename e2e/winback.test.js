@@ -3,7 +3,7 @@ process.env.OPENROUTER_API_KEY = '';
 
 const { test, expect } = require('@playwright/test');
 const { Pool } = require('pg');
-const { runFreeUserReactivation, winbackMailPaused } = require('../server/src/proactive');
+const { runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress } = require('../server/src/proactive');
 const { runDeferredVerification } = require('../server/src/verify-later');
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
@@ -84,6 +84,11 @@ test.describe('Win-back notes and deferred verification (#1342)', () => {
     await runFreeUserReactivation(pool);
     await pool.query(`UPDATE users SET email_disabled = TRUE, email_disabled_reason = 'bounced' WHERE id = ANY($1)`, [userIds.slice(-3)]);
     expect(await winbackMailPaused(pool)).toBe(true);
+  });
+
+  test('no win-back letter to a hidden Apple address', () => {
+    expect(isHiddenAppleAddress('abc123@privaterelay.appleid.com')).toBe(true);
+    expect(isHiddenAppleAddress('dan@icloud.com')).toBe(false);
   });
 
   test('the confirmation mail waits for the first message, and goes once', async () => {

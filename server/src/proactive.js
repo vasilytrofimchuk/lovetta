@@ -402,12 +402,16 @@ const WINBACK_MAX_AGE_DAYS = 21;
 const WINBACK_BOUNCE_LIMIT = 0.02;
 const WINBACK_BOUNCE_MIN = 3;
 
+// Apple's hidden addresses die when the person drops the app: all of the first bounces were these.
+const isHiddenAppleAddress = (email) => /@privaterelay\.appleid\.com$/i.test(String(email || '').trim());
+
 async function winbackMailPaused(pool) {
   const { rows: [r] } = await pool.query(`
     SELECT COUNT(DISTINCT u.id)::int AS total,
            COUNT(DISTINCT u.id) FILTER (WHERE u.email_disabled AND u.email_disabled_reason IN ('bounced','complaint','suppressed'))::int AS bad
       FROM reactivation_messages rm JOIN users u ON u.id = rm.user_id
-     WHERE rm.created_at > NOW() - INTERVAL '14 days' AND u.email_verified = TRUE`);
+     WHERE rm.created_at > NOW() - INTERVAL '14 days' AND u.email_verified = TRUE
+       AND COALESCE(u.real_email, u.email) NOT ILIKE '%@privaterelay.appleid.com'`);
   const paused = r.bad >= WINBACK_BOUNCE_MIN && r.bad / r.total > WINBACK_BOUNCE_LIMIT;
   if (paused) console.warn(`[proactive] win-back letters paused: ${r.bad} of ${r.total} recipients bounced`);
   return paused;
@@ -532,7 +536,7 @@ async function runFreeUserReactivation(pool) {
         url: `/my/chat/${row.companion_id}`,
       }).catch(() => {});
 
-      if (!mailPaused && row.notify_new_messages && isCompanionEmailDeliverable(row)) {
+      if (!mailPaused && row.notify_new_messages && isCompanionEmailDeliverable(row) && !isHiddenAppleAddress(row.email)) {
         const canEmail = !row.last_notification_at ||
           (Date.now() - new Date(row.last_notification_at).getTime() > 30 * 60 * 1000);
         if (canEmail) {
@@ -565,4 +569,4 @@ async function runFreeUserReactivation(pool) {
   if (sent > 0) console.log(`[proactive] Sent ${sent} free reactivation message(s)`);
 }
 
-module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };
+module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };
