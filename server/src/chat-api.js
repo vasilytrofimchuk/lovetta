@@ -15,7 +15,7 @@ const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory } = require('./memory');
 const { getEffectiveTextLevel } = require('./content-levels');
-const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
+const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions } = require('./text-trim');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const { getRedis } = require('./redis');
@@ -234,7 +234,7 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
       if (mediaResult && mediaResult.url) {
         // A video that came as a photo is said out loud, in her voice (#809).
         const followUp = mediaFollowUpReason(mediaResult);
-        const line = followUp ? getMediaFailureLine(followUp, companion) : null;
+        const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserText(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
            SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = $4,
@@ -265,8 +265,18 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
     });
 }
 
+/** What the player last wrote before this reply — the language her own lines should be in. */
+async function lastUserText(pool, messageId) {
+  const { rows } = await pool.query(
+    `SELECT u.content FROM messages m JOIN messages u ON u.conversation_id = m.conversation_id AND u.role = 'user' AND u.created_at <= m.created_at
+      WHERE m.id = $1 ORDER BY u.created_at DESC LIMIT 1`,
+    [messageId]
+  );
+  return rows[0]?.content || '';
+}
+
 async function appendFailureLineAndClear(pool, messageId, companion, reason, errMsg = null) {
-  const line = getMediaFailureLine(reason, companion);
+  const line = await localizeLine(getMediaFailureLine(reason, companion), await lastUserText(pool, messageId));
   await pool.query(
     `UPDATE messages
      SET media_pending = FALSE,
@@ -748,7 +758,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
       const tipAsk = aiResult.mediaBlocked
         ? await askForTip(req.userId, { requestedPhoto: mediaBlocked && !!requestedMediaType, companionId: companion.id })
         : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       let parsed = parseContextText(cleanText);
@@ -1067,7 +1077,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
       const tipAsk = doneData.mediaBlocked ? await askForTip(req.userId, { companionId: companion.id }) : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       const parsed = parseContextText(cleanText);
@@ -1299,7 +1309,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
       // He tapped the photo button: over the limit she always asks.
       const tipAsk = aiResult.mediaBlocked ? await askForTip(req.userId, { requestedPhoto: true, companionId: companion.id }) : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
       if (!mediaPending) {
         parsed = parseContextText(cleanText);
         if (!actionsEnabled) {

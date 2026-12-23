@@ -844,7 +844,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   for (const scene of ladder) {
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
-      prompt: `${scene}, ${levelWords}, solo, she is alone in the photo, no other people, photorealistic, beautiful adult woman in her mid-twenties`,
+      prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties`,
       image_size: 'portrait_4_3',
       // Stricter levels (the store apps) keep the provider's own nudity check on.
       enable_safety_checker: imageLevel < 2,

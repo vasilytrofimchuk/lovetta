@@ -437,6 +437,31 @@ function getMediaFailureLine(reason, companion) {
   return bucket[Math.floor(Math.random() * bucket.length)];
 }
 
+// The lines above are English. In a German (French, Russian…) chat one of them looked like a system
+// message (#1297), so it is put into the player's language first.
+const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|dich|ein|eine|ist|je|tu|pas|est|moi|toi|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao)(?![\p{L}'])/giu;
+function looksNonEnglish(text) {
+  const value = String(text || '');
+  if (/(?![a-z])\p{L}/iu.test(value)) return true;
+  return new Set((value.match(FOREIGN_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+}
+
+async function localizeLine(line, userText) {
+  if (!line || !looksNonEnglish(userText)) return line;
+  try {
+    const { plainChatCompletion } = require('./ai');
+    const result = await plainChatCompletion(
+      'Translate the LINE into the language of the MESSAGE. Keep the tone and emojis. If the MESSAGE is in English, return the LINE unchanged. Reply with the line only.',
+      [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
+      { max_tokens: 90, model: 'qwen/qwen3-235b-a22b-2507' }
+    );
+    return result.content.trim() || line;
+  } catch (err) {
+    console.warn('[media] line translation failed:', err.message);
+    return line;
+  }
+}
+
 // -- Promises without a photo (#809) ----------------------------
 //
 // "Uploading the first one—right now", "here's a little pic for you" with no SEND tag: the player
@@ -482,4 +507,6 @@ module.exports = {
   checkRateLimit,
   generateOrReuseMedia,
   getMediaFailureLine,
+  localizeLine,
+  looksNonEnglish,
 };
