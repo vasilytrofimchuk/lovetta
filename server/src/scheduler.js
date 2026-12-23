@@ -10,6 +10,7 @@ const {
   sendRenewalReminder,
 } = require('./email');
 const { runProactiveMessages } = require('./proactive');
+const { runDeferredVerification } = require('./verify-later');
 const { runRetentionTouches } = require('./retention');
 const { startDigestWorker } = require('./daily-digest');
 
@@ -313,6 +314,8 @@ function startScheduler() {
   setTimeout(runRenewalReminders, 120 * 1000);
 
   // Proactive companion messages — every 30 min
+  setInterval(() => runDeferredVerification().catch((e) => console.error('[verify-later]', e.message)), 5 * ONE_MINUTE);
+
   setInterval(runProactiveMessages, THIRTY_MINUTES);
   setTimeout(runProactiveMessages, 2 * 60 * 1000);
 

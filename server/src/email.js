@@ -249,11 +249,24 @@ function parseCompanionEmailId(address) {
   return match ? match[2].toLowerCase() : null;
 }
 
+/** Confirmed by Apple, Google or the person's own click — never an address we only typed in. */
+async function hasConfirmedAddress(userId) {
+  const pool = getPool();
+  if (!pool) return true;
+  const { rows } = await pool.query('SELECT email_verified FROM users WHERE id = $1', [userId]);
+  return rows[0]?.email_verified === true;
+}
+
 /**
  * Send a message from a companion to a user via email.
  * Returns the Message-ID for threading.
  */
-async function sendCompanionEmail({ companionName, companionId, toEmail, messageContent, conversationId, inReplyTo, userId }) {
+async function sendCompanionEmail({ companionName, companionId, toEmail, messageContent, conversationId, inReplyTo, userId, isReply = false }) {
+  // She writes first only to a confirmed address (#1342). A reply goes back to whoever just wrote.
+  if (userId && !isReply && !(await hasConfirmedAddress(userId))) {
+    console.log(`[email] Skipping unconfirmed address: companion note -> ${toEmail}`);
+    return null;
+  }
   // Strip all *scene/action text* from message
   const plainText = (messageContent || '').replace(/\*[^*]+\*\s*/g, '').trim();
   const fromAddr = companionEmailAddress(companionName, companionId);
@@ -472,6 +485,7 @@ This conversation is happening via email. Keep responses natural but don't menti
   const userMsgId = hdrs['message-id'] || hdrs['Message-ID'] || hdrs['Message-Id'] || null;
 
   const sentMsgId = await sendCompanionEmail({
+    isReply: true,
     companionName: companion.name,
     companionId: companion.id,
     toEmail: userEmail,
