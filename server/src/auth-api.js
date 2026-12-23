@@ -189,8 +189,7 @@ router.post('/signup', authLimiter, async (req, res) => {
     const refreshToken = generateRefreshToken(user.id);
     await storeRefreshToken(pool, user.id, refreshToken);
 
-    // Send verification email (non-blocking)
-    if (allowVerificationMail(user.email)) sendVerificationEmail(user.email, verifyToken).catch(() => {});
+    // No verification mail here: it goes out after the first message (verify-later.js, #1342).
     sendNewRegistrationNotification(user).catch(() => {});
 
     // TrafficStars S2S signup postback (non-blocking)

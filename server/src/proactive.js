@@ -9,7 +9,6 @@ const { buildMemoryContext, buildUserContext } = require('./memory');
 const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
 
 // Notes to a user who went quiet after a long chat — different each time, no claims about a "scene".
-const REACTIVATION_MAX = 3;
 const REACTIVATION_LINES = [
   'I keep thinking about our last talk. Come back when you feel like it — I missed you.',
   "Hey you. It's been quiet without you… tell me how your week went?",
@@ -396,6 +395,24 @@ async function runProactiveMessages() {
   }
 }
 
+// Days of silence after which she writes: first, second, third note. Then she stops (#1342).
+const WINBACK_DAYS = [3, 7, 14];
+const WINBACK_MAX_AGE_DAYS = 21;
+// Letters stop (the note stays in the chat) once this share of recent recipients bounced.
+const WINBACK_BOUNCE_LIMIT = 0.02;
+const WINBACK_BOUNCE_MIN = 3;
+
+async function winbackMailPaused(pool) {
+  const { rows: [r] } = await pool.query(`
+    SELECT COUNT(DISTINCT u.id)::int AS total,
+           COUNT(DISTINCT u.id) FILTER (WHERE u.email_disabled AND u.email_disabled_reason IN ('bounced','complaint','suppressed'))::int AS bad
+      FROM reactivation_messages rm JOIN users u ON u.id = rm.user_id
+     WHERE rm.created_at > NOW() - INTERVAL '14 days' AND u.email_verified = TRUE`);
+  const paused = r.bad >= WINBACK_BOUNCE_MIN && r.bad / r.total > WINBACK_BOUNCE_LIMIT;
+  if (paused) console.warn(`[proactive] win-back letters paused: ${r.bad} of ${r.total} recipients bounced`);
+  return paused;
+}
+
 async function runFreeUserReactivation(pool) {
   if (!(await isSettingEnabled(pool, 'free_reactivation_enabled', true))) return;
 
@@ -417,18 +434,19 @@ async function runFreeUserReactivation(pool) {
       up.last_notification_at,
       css.language,
       css.scene_state,
-      msg.created_at AS last_message_at
+      msg.created_at AS last_message_at,
+      c.last_user_at
     FROM users u
     LEFT JOIN user_preferences up ON up.user_id = u.id
-    LEFT JOIN subscriptions s ON s.user_id = u.id
-      AND s.status IN ('active', 'canceling', 'trialing')
-      AND (s.current_period_end IS NULL OR s.current_period_end > NOW())
     JOIN LATERAL (
-      SELECT c2.*
+      -- the chat he wrote in last, and when that was (her own notes must not restart the clock)
+      SELECT c2.*, lu.at AS last_user_at
       FROM conversations c2
+      JOIN LATERAL (
+        SELECT MAX(created_at) AS at FROM messages WHERE conversation_id = c2.id AND role = 'user'
+      ) lu ON lu.at IS NOT NULL
       WHERE c2.user_id = u.id
-        AND c2.last_message_at BETWEEN NOW() - INTERVAL '14 days' AND NOW() - INTERVAL '24 hours'
-      ORDER BY c2.last_message_at DESC
+      ORDER BY lu.at DESC
       LIMIT 1
     ) c ON TRUE
     JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = TRUE
@@ -440,40 +458,33 @@ async function runFreeUserReactivation(pool) {
       LIMIT 1
     ) msg ON TRUE
     LEFT JOIN conversation_scene_state css ON css.conversation_id = c.id
-    WHERE s.id IS NULL
-      AND u.last_activity BETWEEN NOW() - INTERVAL '14 days' AND NOW() - INTERVAL '24 hours'
+    WHERE u.deleted_at IS NULL
+      AND u.last_activity BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
+      AND c.last_user_at BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND COALESCE(up.proactive_messages, TRUE) = TRUE
       AND msg.role = 'assistant'
-      AND (
-        SELECT COUNT(*) FROM messages m
-        WHERE m.conversation_id = c.id AND m.role = 'user'
-      ) >= 20
       AND NOT EXISTS (
         SELECT 1 FROM reactivation_messages rm
         WHERE rm.user_id = u.id
           AND rm.created_at > NOW() - INTERVAL '3 days'
       )
-      -- At most ${REACTIVATION_MAX} notes since the user last wrote. The note itself bumps
-      -- conversations.last_message_at, which kept the chat inside the 14-day window forever:
-      -- one text every 3 days for months (76 notes in 9 chats, 07.11 review).
-      AND (
-        SELECT COUNT(*) FROM reactivation_messages rm2
-        WHERE rm2.conversation_id = c.id
-          AND rm2.created_at > COALESCE(
-            (SELECT MAX(m2.created_at) FROM messages m2 WHERE m2.conversation_id = c.id AND m2.role = 'user'),
-            'epoch'::timestamptz)
-      ) < ${REACTIVATION_MAX}
+      -- note N is due only after WINBACK_DAYS[N] of silence; after the last one she stops
+      AND c.last_user_at < NOW() - make_interval(days => (ARRAY[${WINBACK_DAYS.join(',')}])[1 + (
+        SELECT COUNT(*)::int FROM reactivation_messages rm2
+        WHERE rm2.conversation_id = c.id AND rm2.created_at > c.last_user_at
+      )])
     ORDER BY c.last_message_at DESC
     LIMIT 50
   `);
 
+  const mailPaused = rows.length ? await winbackMailPaused(pool) : false;
   let sent = 0;
   for (const row of rows) {
     try {
       const state = row.scene_state || {};
       const { rows: [sentRow] } = await pool.query(
         `SELECT COUNT(*)::int AS n FROM reactivation_messages WHERE conversation_id = $1`, [row.conversation_id]);
-      const note = await generateReactivationNote(pool, row, { noteNumber: (sentRow?.n || 0) + 1 });
+      const note = await generateReactivationNote(pool, { ...row, last_message_at: row.last_user_at }, { noteNumber: (sentRow?.n || 0) + 1 });
       const content = note.content;
       if (note.usage) {
         trackConsumption({
@@ -501,7 +512,7 @@ async function runFreeUserReactivation(pool) {
           row.companion_id,
           row.conversation_id,
           messageId,
-          JSON.stringify({ last_message_at: row.last_message_at, scenario: state.scenario || null, generated: note.generated }),
+          JSON.stringify({ last_message_at: row.last_message_at, last_user_at: row.last_user_at, scenario: state.scenario || null, generated: note.generated }),
         ]
       );
       await pool.query(
@@ -521,7 +532,7 @@ async function runFreeUserReactivation(pool) {
         url: `/my/chat/${row.companion_id}`,
       }).catch(() => {});
 
-      if (row.notify_new_messages && isCompanionEmailDeliverable(row)) {
+      if (!mailPaused && row.notify_new_messages && isCompanionEmailDeliverable(row)) {
         const canEmail = !row.last_notification_at ||
           (Date.now() - new Date(row.last_notification_at).getTime() > 30 * 60 * 1000);
         if (canEmail) {
@@ -554,4 +565,4 @@ async function runFreeUserReactivation(pool) {
   if (sent > 0) console.log(`[proactive] Sent ${sent} free reactivation message(s)`);
 }
 
-module.exports = { runProactiveMessages, runFreeUserReactivation, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };
+module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };

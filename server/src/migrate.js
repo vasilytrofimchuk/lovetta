@@ -1582,6 +1582,12 @@ const MIGRATIONS = [
       UPDATE app_settings SET value = '"qwen/qwen3-235b-a22b-2507"' WHERE key = 'openrouter_model' AND value::text LIKE '%euryale%';
       UPDATE app_settings SET value = '"thedrummer/unslopnemo-12b"' WHERE key = 'openrouter_fallback_model' AND value::text LIKE '%euryale%';`,
   },
+  {
+    // #1342: the verification mail waits for the first message; everyone who signed up before already got theirs
+    name: 'v77_verify_sent_at',
+    sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_sent_at TIMESTAMPTZ;
+      UPDATE users SET verify_sent_at = created_at WHERE auth_provider = 'email' AND verify_sent_at IS NULL;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
