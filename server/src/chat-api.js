@@ -17,7 +17,7 @@ const { buildMemoryContext, buildUserContext, processMemory } = require('./memor
 const { getEffectiveTextLevel } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener } = require('./text-trim');
-const { checkMediaBlocked, checkAccess, acquireTipRequestSlot } = require('./consumption');
+const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
 const { logEvent, hasEvent, EVENT_TYPES } = require('./events');
@@ -302,9 +302,9 @@ async function resolveStaleMediaPending(pool, { olderThanMinutes = 20 } = {}) {
   return rows.length;
 }
 
-/** In-chat line + recorded reason when media was wanted but is paused for this account. */
-function mediaPausedLine(companion) {
-  return getMediaFailureLine('media_paused', companion);
+/** In-chat line when media is paused for this account; with askForGift she asks for a present. */
+function mediaPausedLine(companion, askForGift = false) {
+  return getMediaFailureLine(askForGift ? 'media_ask' : 'media_paused', companion);
 }
 
 // -- Email notification (fire-and-forget) ---------------------
@@ -745,7 +745,10 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
       // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
       // these in 14 days ended with neither a photo nor a word).
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
+      const tipAsk = aiResult.mediaBlocked
+        ? await askForTip(req.userId, { requestedPhoto: mediaBlocked && !!requestedMediaType, companionId: companion.id })
+        : false;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       let parsed = parseContextText(cleanText);
@@ -881,7 +884,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
         mediaUrl: null,
         mediaType: mediaPending ? effectiveMediaRequest.type : null,
         mediaPending,
-        shouldRequestTip: aiResult.shouldRequestTip || false,
+        shouldRequestTip: tipAsk,
         mediaBlocked,
         valuePrompt,
         suggestPlanDrawer,
@@ -1004,7 +1007,6 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       });
       doneData = {
         fullText: aiResult.content,
-        shouldRequestTip: aiResult.shouldRequestTip || false,
         mediaBlocked: aiResult.mediaBlocked || false,
         crisis: aiResult.crisis || false,
       };
@@ -1021,7 +1023,6 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
         });
         doneData = {
           fullText: retry.content,
-          shouldRequestTip: retry.shouldRequestTip || false,
           mediaBlocked: retry.mediaBlocked || false,
           crisis: retry.crisis || false,
         };
@@ -1065,7 +1066,8 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       }
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
+      const tipAsk = doneData.mediaBlocked ? await askForTip(req.userId, { companionId: companion.id }) : false;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       const parsed = parseContextText(cleanText);
@@ -1139,7 +1141,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
         mediaUrl: null,
         mediaType: mediaPending ? effectiveMediaRequest.type : null,
         mediaPending,
-        shouldRequestTip: doneData.shouldRequestTip || false,
+        shouldRequestTip: tipAsk,
         mediaBlocked,
       })}\n\n`);
 
@@ -1207,12 +1209,8 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
     // Check media block BEFORE calling LLM — no point generating text if media will be blocked
     const blocked = await checkMediaBlocked(req.userId, sub);
     if (blocked) {
-      // Per-user cooldown: cap tip_requested events + UI prompt to once per 6h per source.
-      const promptAllowed = await acquireTipRequestSlot(req.userId, 'media_blocked');
-      if (promptAllowed) {
-        logEvent(req.userId, EVENT_TYPES.TIP_REQUESTED, { source: 'media_blocked', companion_id: req.params.companionId });
-      }
-      res.write(`data: ${JSON.stringify({ type: 'media_blocked', shouldRequestTip: promptAllowed })}\n\n`);
+      await askForTip(req.userId, { requestedPhoto: true, companionId: req.params.companionId });
+      res.write(`data: ${JSON.stringify({ type: 'media_blocked', shouldRequestTip: true })}\n\n`);
       return res.end();
     }
 
@@ -1299,7 +1297,9 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion)}`;
+      // He tapped the photo button: over the limit she always asks.
+      const tipAsk = aiResult.mediaBlocked ? await askForTip(req.userId, { requestedPhoto: true, companionId: companion.id }) : false;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${mediaPausedLine(companion, tipAsk)}`;
       if (!mediaPending) {
         parsed = parseContextText(cleanText);
         if (!actionsEnabled) {
@@ -1375,7 +1375,7 @@ router.post('/:companionId/request-media', authenticate, async (req, res) => {
         mediaUrl: null,
         mediaType: mediaPending ? effectiveMediaRequest?.type ?? null : null,
         mediaPending,
-        shouldRequestTip: aiResult.shouldRequestTip || false,
+        shouldRequestTip: tipAsk,
         mediaBlocked,
         valuePrompt,
       })}\n\n`);

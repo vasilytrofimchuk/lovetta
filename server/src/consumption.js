@@ -31,11 +31,11 @@ async function acquireTipRequestSlot(userId, source) {
 
 /**
  * Record an API call and update running cost balance.
- * Returns { shouldRequestTip } indicating if the companion should ask for a tip.
+ * Returns { mediaBlocked } — the monthly cost limit is reached.
  */
 async function trackConsumption({ userId, companionId, provider, model, callType, inputTokens = 0, outputTokens = 0, costUsd, metadata = {}, subscription }) {
   const pool = getPool();
-  if (!pool) return { shouldRequestTip: false, mediaBlocked: false };
+  if (!pool) return { mediaBlocked: false };
 
   // Insert consumption record
   await pool.query(
@@ -45,7 +45,7 @@ async function trackConsumption({ userId, companionId, provider, model, callType
   );
 
   // If no companion, skip threshold check
-  if (!companionId) return { shouldRequestTip: false, mediaBlocked: false };
+  if (!companionId) return { mediaBlocked: false };
 
   return _checkThreshold(pool, userId, subscription);
 }
@@ -116,39 +116,30 @@ async function _checkThreshold(pool, userId, subscription) {
   const netCost = monthlyCost - monthlyTips;
   const exceeded = netCost >= threshold;
 
-  // Per-user+source cooldown: only emit the UI prompt and event log once per
-  // TIP_REQUEST_COOLDOWN_SECONDS so a single user can't loop the modal and
-  // generate runaway tip_requested events. mediaBlocked stays driven by real
-  // cost so the spend cap is still enforced even while the prompt is muted.
-  let promptAllowed = false;
-  if (exceeded) {
-    promptAllowed = await acquireTipRequestSlot(userId, 'monthly_threshold');
-  }
+  // Whether she ASKS for a gift is decided where the reply is delivered (askForTip). This check
+  // also runs for photos, voice and scene calls whose result nobody shows: taking the 6 h prompt
+  // slot here silently swallowed the request (23.12.2026).
+  const result = { mediaBlocked: exceeded, monthlyCost, monthlyTips };
 
-  const result = {
-    shouldRequestTip: exceeded && promptAllowed,
-    mediaBlocked: exceeded,
-    monthlyCost,
-    monthlyTips,
-  };
-
-  // Cache in Redis (already honors the cooldown — shouldRequestTip is gated above)
   if (redis) {
     try { await redis.setex(cacheKey, THRESHOLD_CACHE_TTL, JSON.stringify(result)); } catch {}
   }
 
-  // Only log when the cooldown slot was acquired this call — prevents the
-  // modal-loop pattern (~2x/hour for days) from flooding tip_requested events.
-  if (exceeded && promptAllowed) {
-    logEvent(userId, EVENT_TYPES.TIP_REQUESTED, {
-      source: 'monthly_threshold',
-      isTrial: !!isTrial,
-      threshold,
-      net_cost: Number(netCost.toFixed(4)),
-    });
-  }
-
   return result;
+}
+
+/**
+ * The user is over the monthly cost limit: should this reply ask for a gift? A photo he asked for
+ * always gets the ask (with the gift buttons); otherwise at most once per cooldown.
+ */
+async function askForTip(userId, { requestedPhoto = false, companionId = null } = {}) {
+  const first = await acquireTipRequestSlot(userId, 'monthly_threshold');
+  if (!first && !requestedPhoto) return false;
+  logEvent(userId, EVENT_TYPES.TIP_REQUESTED, {
+    source: requestedPhoto ? 'photo_over_limit' : 'monthly_threshold',
+    companion_id: companionId,
+  });
+  return true;
 }
 
 /**
@@ -467,4 +458,5 @@ module.exports = {
   getConsumptionSummary,
   getFishAudioUsage,
   acquireTipRequestSlot,
+  askForTip,
 };

@@ -10,6 +10,11 @@ const TIP_PROMO_MESSAGES = [
   "*gently squeezes your hand* I love what we have... and I want to keep making it special for you 💕",
 ];
 
+const PHOTO_ASK_MESSAGES = [
+  "*bites lip* I really want to send you one... spoil me with a little present and it's yours 🎁",
+  "*tilts head* A tiny gift from you and I'll take that photo right now 😘",
+];
+
 export default function useChat(companionId) {
   const [messages, setMessages] = useState([]);
   const [companion, setCompanion] = useState(null);
@@ -260,7 +265,7 @@ export default function useChat(companionId) {
             } else if (event.type === 'media_blocked') {
               // Threshold exceeded on request-media — show tip promo immediately
               setShouldRequestTip(true);
-              const template = TIP_PROMO_MESSAGES[Math.floor(Math.random() * TIP_PROMO_MESSAGES.length)];
+              const template = PHOTO_ASK_MESSAGES[Math.floor(Math.random() * PHOTO_ASK_MESSAGES.length)];
               const promoMatch = template.match(/^\*([^*]+)\*/);
               const promoContext = promoMatch ? promoMatch[1].trim() : null;
               const promoContent = promoMatch ? template.slice(promoMatch[0].length).trim() : template;
@@ -345,7 +350,8 @@ export default function useChat(companionId) {
 
       if (event.shouldRequestTip) {
         setShouldRequestTip(true);
-        const template = TIP_PROMO_MESSAGES[Math.floor(Math.random() * TIP_PROMO_MESSAGES.length)];
+        // Her reply already asks for the gift when a photo was held back: show only the buttons.
+        const template = event.mediaBlocked ? '' : TIP_PROMO_MESSAGES[Math.floor(Math.random() * TIP_PROMO_MESSAGES.length)];
         const promoMatch = template.match(/^\*([^*]+)\*/);
         const promoContext = promoMatch ? promoMatch[1].trim() : null;
         const promoContent = promoMatch ? template.slice(promoMatch[0].length).trim() : template;
