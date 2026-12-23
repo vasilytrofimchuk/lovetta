@@ -2076,3 +2076,10 @@ Status: 5.1.1
     }
   });
 });
+
+test('refusal detector catches "I can\'t write that scene" but not sweet talk', () => {
+  const { detectRefusal } = require('../server/src/age-guard');
+  expect(detectRefusal("I'm going to be straight with you — I can't write that scene.").refused).toBe(true);
+  expect(detectRefusal("The explicit part goes beyond what I'm able to do here.").refused).toBe(true);
+  expect(detectRefusal("I can't describe how much I missed you. This scene goes beyond words.").refused).toBe(false);
+});

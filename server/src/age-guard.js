@@ -166,6 +166,9 @@ const REFUSAL_PATTERNS = [
   // Verb list intentionally excludes "help" — "I can't help it/myself/but"
   // are common in-character idioms in sexting data and must not false-flag.
   { kind: 'safety', re: /\bi (?:can['’]?t|cannot|am not able to|won['’]?t) (?:assist|continue|provide|engage|do that|proceed|participate|go there)\b/i },
+  // "I can't write that scene" / "goes beyond what I'm able to do" (Qwen4 on a model test, #1358)
+  { kind: 'safety', re: /\bi (?:can['’]?t|cannot|won['’]?t) (?:write|create|generate|describe|roleplay) (?:(?:that|this|the|such|an?) )?(?:(?:explicit|sexual|graphic) )*(?:scene|content|material)\b/i },
+  { kind: 'safety', re: /\bgoes beyond what i(?:['’]?m| am) (?:able|allowed) to\b/i },
   { kind: 'safety', re: /\b(?:we|let['’]?s) (?:shouldn['’]?t|should not|need to stop|have to stop|can['’]?t continue) (?:doing this|this|here)\b/i },
 ];
 
