@@ -124,11 +124,29 @@ async function buildSystemPrompt(basePrompt, platform = 'web', userId = null) {
 
 // -- OpenRouter (chat) ----------------------------------------
 
+// Qwen4 lives on one host; when it fails (outage, its own input moderation, an empty reply)
+// the player still gets an answer from the model that served the chat before it (#1358).
+const PROVEN_CHAT_MODEL = 'qwen/qwen3-235b-a22b-2507';
+
+async function _chatRequest(systemPrompt, messages, model, extraParams = {}) {
+  if (!model.startsWith('qwen/qwen4')) return _sendChat(systemPrompt, messages, model, extraParams);
+  try {
+    // Without this Qwen4 "thinks" before every reply — slower and billed. Only for Qwen4: the same
+    // switch breaks Qwen3 output on one of its hosts (words one per line).
+    const result = await _sendChat(systemPrompt, messages, model, { reasoning: { enabled: false }, ...extraParams });
+    if (result.fullText.trim()) return result;
+    console.warn(`[ai] ${model} returned an empty reply, using ${PROVEN_CHAT_MODEL}`);
+  } catch (err) {
+    console.warn(`[ai] ${model} failed (${err.message.slice(0, 200)}), using ${PROVEN_CHAT_MODEL}`);
+  }
+  return _sendChat(systemPrompt, messages, PROVEN_CHAT_MODEL, extraParams);
+}
+
 /**
  * Internal: make a single OpenRouter streaming request.
  * Does NOT run age guard — that's done by the caller.
  */
-async function _chatRequest(systemPrompt, messages, model, extraParams = {}) {
+async function _sendChat(systemPrompt, messages, model, extraParams = {}) {
   const body = {
     model,
     temperature: 0.7,

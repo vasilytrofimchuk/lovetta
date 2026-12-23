@@ -2083,3 +2083,27 @@ test('refusal detector catches "I can\'t write that scene" but not sweet talk', 
   expect(detectRefusal("The explicit part goes beyond what I'm able to do here.").refused).toBe(true);
   expect(detectRefusal("I can't describe how much I missed you. This scene goes beyond words.").refused).toBe(false);
 });
+
+test('Qwen4 failure or empty reply falls back to the model that served the chat before', () => {
+  const script = `
+    const https = require('https'); const { EventEmitter } = require('events');
+    const sent = []; let mode;
+    https.request = (opts, cb) => { const req = new EventEmitter(); let body = '';
+      req.setTimeout = () => {}; req.write = (d) => { body += d; };
+      req.end = () => { const b = JSON.parse(body); sent.push([b.model, b.reasoning?.enabled ?? null]);
+        const res = new EventEmitter(); res.headers = {}; const q4 = b.model.startsWith('qwen/qwen4');
+        res.statusCode = q4 && mode === 'error' ? 400 : 200;
+        cb(res); res.emit('data', Buffer.from(JSON.stringify({ choices: [{ message: { content: q4 && mode === 'empty' ? '' : b.model } }] }))); res.emit('end'); };
+      return req; };
+    const { plainChatCompletion } = require('./server/src/ai');
+    (async () => { const out = [];
+      for (mode of ['ok', 'error', 'empty']) out.push((await plainChatCompletion('s', [], { model: 'qwen/qwen4-max' })).content);
+      console.log(JSON.stringify({ out, sent })); process.exit(0); })();`;
+  const stdout = require('child_process').execFileSync(process.execPath, ['-e', script], {
+    cwd: require('path').join(__dirname, '..'), env: { ...process.env, OPENROUTER_API_KEY: 'test-key' },
+  }).toString();
+  const { out, sent } = JSON.parse(stdout.trim().split('\n').pop());
+  expect(out).toEqual(['qwen/qwen4-max', 'qwen/qwen3-235b-a22b-2507', 'qwen/qwen3-235b-a22b-2507']);
+  expect(sent[0]).toEqual(['qwen/qwen4-max', false]);
+  expect(sent[2]).toEqual(['qwen/qwen3-235b-a22b-2507', null]);
+});
