@@ -212,6 +212,12 @@ function dropLeadingAction(text) {
   return String(text || '').replace(/^\s*\*[^*]{2,200}\*\s*/, '');
 }
 
+// A rewrite is a second model call and doubles the wait, so a repeated opening action alone is just
+// cut off (the caller does that) — unless nothing would be left of the reply (#1382).
+function needsRewrite({ tooSimilar, repeatedAction, content }) {
+  return !!tooSimilar || (!!repeatedAction && !dropLeadingAction(content).trim());
+}
+
 function normalizeForSimilarity(text) {
   return (text || '')
     .replace(/\*[^*]+\*/g, ' ')
@@ -430,6 +436,7 @@ module.exports = {
   detectMediaIntent,
   isResponseTooSimilar,
   findRepeatedAction,
+  needsRewrite,
   dropLeadingAction,
   maybeCreateValuePrompt,
   sanitizeMediaPromise,

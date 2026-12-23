@@ -30,6 +30,7 @@ const {
   detectMediaIntent,
   isResponseTooSimilar,
   findRepeatedAction,
+  needsRewrite,
   dropLeadingAction,
   maybeCreateValuePrompt,
   sanitizeMediaPromise,
@@ -696,7 +697,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
       const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
       const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
         ? findRepeatedAction(aiResult?.content, recentMessages) : null;
-      if (tooSimilar || repeatedAction) {
+      if (needsRewrite({ tooSimilar, repeatedAction, content: aiResult.content })) {
         qualityFlags.push(tooSimilar ? 'rewritten_repetition' : 'rewritten_action_repeat');
         aiResult = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
           userId: req.userId,
@@ -1023,7 +1024,7 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
       const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
       const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
         ? findRepeatedAction(aiResult?.content, recentMessages) : null;
-      if (tooSimilar || repeatedAction) {
+      if (needsRewrite({ tooSimilar, repeatedAction, content: aiResult.content })) {
         qualityFlags.push(tooSimilar ? 'rewritten_repetition' : 'rewritten_action_repeat');
         const retry = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
           userId: req.userId,
