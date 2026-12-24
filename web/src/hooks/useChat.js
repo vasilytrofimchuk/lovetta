@@ -33,6 +33,7 @@ export default function useChat(companionId) {
   const [mediaEnabled, setMediaEnabled] = useState(false);
   const mediaButtonThresholdRef = useRef(Math.floor(Math.random() * 11) + 5); // 5-15
   const abortRef = useRef(null);
+  const loadingMoreRef = useRef(false);
   const typewriterRef = useRef(null);
   const mediaPollTimers = useRef(new Map()); // messageId → intervalId
 
@@ -89,13 +90,17 @@ export default function useChat(companionId) {
   }, [companionId]);
 
   const loadMore = useCallback(async () => {
-    if (!messages.length || !hasMore) return;
+    // One page at a time: the list asks again whenever messages change while a request is in flight.
+    if (!messages.length || !hasMore || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     const oldest = messages[0];
     try {
       const { data } = await api.get(`/api/chat/${companionId}/history?before=${oldest.id}`);
       setMessages(prev => [...(data.messages || []), ...prev]);
       setHasMore(data.hasMore);
-    } catch {}
+    } catch {} finally {
+      loadingMoreRef.current = false;
+    }
   }, [companionId, messages, hasMore]);
 
   function startMediaPoll(messageId, mediaType) {
