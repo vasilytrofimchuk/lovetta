@@ -33,7 +33,7 @@ const FAL_BASE = 'https://fal.run';
 
 // Lecturing refusals (07.11 review) — also copied by the model from its own old replies in a chat's
 // history, so they are caught on the way out and rewritten once.
-const LECTURE_RE = /^\s*(?:\*[^*]*\*\s*)?no\.\s|nothing involving|\bearn (?:it|that|the next)|not for sale|love isn['’]?t a race|try again sober|be patient|you['’]?ll have to wait/i;
+const LECTURE_RE = /^\s*(?:\*[^*]*\*\s*)?no\.\s|nothing involving|\bearn (?:it|that|the next)|not for sale|love isn['’]?t a race|try again sober|be patient|you['’]?ll have to wait|beg (?:me )?(?:prettier|nicer|harder|first)|ask (?:me )?nicer/i;
 const NO_LECTURE_REWRITE = `REWRITE: Your previous reply lectured or refused bluntly. Write it again warm and playful: no "No.", no list of what is off-limits, no "earn it / be patient / not for sale". Say what you WILL do or send instead and keep the conversation going.`;
 
 // Rewrite instruction when a reply at text level 0–1 came out sexually explicit.

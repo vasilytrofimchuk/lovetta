@@ -240,7 +240,7 @@ export default function ChatPage() {
       style={{ height: pageHeight }}
     >
       <ChatHeader companion={companion} onCompanionTap={() => setShowSheet(true)} autoAudio={autoAudio} onToggleAutoAudio={toggleAutoAudio} relationship={today?.relationship} />
-      <TodayBar today={today} companionName={companion?.name} taking={takingPhoto} onTakePhoto={handleDailyPhoto} onOpenGift={() => setShowSheet(true)} />
+      <TodayBar today={today} taking={takingPhoto} onTakePhoto={handleDailyPhoto} onOpenGift={() => setShowSheet(true)} />
 
       {/* Welcome flow B first-session chip — dismissible hint after auto-provisioning. */}
       {showFirstSessionChip && (

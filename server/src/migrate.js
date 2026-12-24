@@ -1607,6 +1607,16 @@ const MIGRATIONS = [
           UPDATE billing_events SET applied_at = processed_at WHERE applied_at IS NULL;`,
   },
   {
+    // Owner 24.12.2026 (#1455): the paywall promises photos; pause them at $8 of monthly cost, not $4.
+    name: 'v81_paid_media_limit_8',
+    sql: `UPDATE app_settings SET value = '"8"' WHERE key = 'tip_request_threshold_usd';`,
+  },
+  {
+    // #1465: the order of store events, so an old one retried late changes nothing.
+    name: 'v82_subscriptions_last_event_at',
+    sql: `ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS last_event_at TIMESTAMPTZ;`,
+  },
+  {
     // #1477: one morning note and one photo of the day per user per local day
     name: 'v84_daily_moments',
     sql: `CREATE TABLE IF NOT EXISTS daily_moments (

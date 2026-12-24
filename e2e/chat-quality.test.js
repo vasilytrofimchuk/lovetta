@@ -306,3 +306,18 @@ test('a repeated action alone is cut, not rewritten', () => {
   expect(needsRewrite({ tooSimilar: true, repeatedAction: null, content: 'Hi' })).toBe(true);
   expect(needsRewrite({ tooSimilar: false, repeatedAction: null, content: 'Hi' })).toBe(false);
 });
+
+test('store levels catch explicit replies the moderation model lets through (#1476)', async () => {
+  const ms = require('../server/src/minor-safety');
+  ms.setModerationForTests(() => ({ categories: { sexual: false }, category_scores: { sexual: 0.2 } }));
+  try {
+    expect((await ms.checkReply('no one is inside me but you, you get to fill me')).sexual).toBe(true);
+    expect((await ms.checkReply('come closer and kiss me under the blanket')).sexual).toBe(false);
+  } finally { ms.setModerationForTests(null); }
+});
+
+test('a ready photo stands in only when it has what he asked for (#1476)', () => {
+  const media = require('../server/src/media-chat');
+  expect(media.mediaFollowUpReason({ url: 'x', substitute: true })).toBe('photo_substitute');
+  expect(media.FAILURE_LINES.photo_substitute.playful).toHaveLength(1);
+});

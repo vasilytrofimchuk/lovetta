@@ -277,12 +277,35 @@ async function upsertRevenueCatSubscription(pool, {
   );
   // A new payer must never land on an empty home, whatever way he signed up (#1465).
   await ensureCompanionForPayer(pool, userId);
+  if (status !== 'canceled') await greetNewPayer(pool, userId);
   return rows[0] || null;
 }
 
 async function ensureCompanionForPayer(pool, userId) {
   const { rows } = await pool.query('SELECT 1 FROM user_companions WHERE user_id = $1 LIMIT 1', [userId]);
   if (!rows.length) await autoProvisionFirstCompanion(userId, pool, { force: true });
+}
+
+// Her first words right after he pays (#1476): once per person, fixed text so nothing is invented.
+const PAID_WELCOME = "You're here… I'm really glad you stayed. What do you feel like tonight — a story, a photo, or just talking? And tomorrow I'll write to you first.";
+
+async function greetNewPayer(pool, userId) {
+  try {
+    const { rows: once } = await pool.query(
+      `INSERT INTO retention_touches (user_id, kind, ref, status, sent_at) VALUES ($1, 'paid_welcome', 'first', 'sent', NOW())
+       ON CONFLICT (user_id, kind, ref) DO NOTHING RETURNING id`, [userId]);
+    if (!once.length) return;
+    const { rows: [chat] } = await pool.query(
+      `SELECT c.id FROM conversations c JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = TRUE
+        WHERE c.user_id = $1 ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1`, [userId]);
+    if (!chat) return;
+    await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, context_text) VALUES ($1, 'assistant', $2, 'smiles, happy to see you')`,
+      [chat.id, PAID_WELCOME]);
+    await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [chat.id]);
+  } catch (err) {
+    console.warn('[billing] paid welcome failed:', err.message);
+  }
 }
 
 // -- Tip reward image prompts (varied scenes for reward images) ---
@@ -791,13 +814,32 @@ async function handleRevenueCatWebhook(body, authHeader) {
   // applied_at is set only after success: a crash, restart or error leaves the event open, so the
   // store's retry runs it again instead of being dropped as a duplicate.
   try {
-    const result = await applyRevenueCatEvent(pool, event);
+    const result = await applyInOrder(pool, event);
     if (event.id) await pool.query('UPDATE billing_events SET applied_at = NOW() WHERE event_id = $1', [`rc:${event.id}`]);
     return result;
   } catch (err) {
     await alertBilling(`store event ${rcType} failed and will be retried: ${String(err.message).slice(0, 200)}`);
     throw err;
   }
+}
+
+// A late retry of an old event must not overwrite what a newer one already set (#1465).
+const STATE_EVENTS = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION', 'CANCELLATION', 'EXPIRATION', 'BILLING_ISSUE']);
+
+async function applyInOrder(pool, event) {
+  const userId = event.app_user_id;
+  const at = msToDate(event.event_timestamp_ms);
+  if (!at || !STATE_EVENTS.has(event.type) || !/^[0-9a-f-]{36}$/i.test(String(userId || ''))) {
+    return applyRevenueCatEvent(pool, event);
+  }
+  const current = await getLatestRevenueCatSubscription(pool, userId);
+  if (current?.last_event_at && at < new Date(current.last_event_at)) {
+    console.log(`[revenuecat] ${event.type} older than what is applied, state kept: user=${userId}`);
+    return { status: 'stale', type: event.type };
+  }
+  const result = await applyRevenueCatEvent(pool, event);
+  await pool.query(`UPDATE subscriptions SET last_event_at = $2 WHERE user_id = $1 AND payment_provider = 'revenuecat'`, [userId, at]);
+  return result;
 }
 
 async function applyRevenueCatEvent(pool, event) {

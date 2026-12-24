@@ -1,5 +1,5 @@
 /** Under the chat header: today's photo and the countdown to the 30-day surprise. */
-export default function TodayBar({ today, companionName, taking, onTakePhoto, onOpenGift }) {
+export default function TodayBar({ today, taking, onTakePhoto, onOpenGift }) {
   const photo = today?.dailyPhoto?.available
   const gift = today?.gift
   if (!photo && !gift) return null
@@ -8,7 +8,7 @@ export default function TodayBar({ today, companionName, taking, onTakePhoto, on
       {photo && (
         <button onClick={onTakePhoto} disabled={taking}
           className="flex-1 py-2 px-3 rounded-lg bg-brand-accent/10 border border-brand-accent/30 text-sm text-brand-text hover:bg-brand-accent/20 transition-colors disabled:opacity-50">
-          📸 {companionName}'s photo of the day
+          📸 Photo of the day
         </button>
       )}
       {gift && (
