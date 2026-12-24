@@ -210,6 +210,14 @@ function unsubscribeLink(userId) {
   return `${SITE_URL}/api/unsubscribe?uid=${encodeURIComponent(userId)}&token=${generateUnsubscribeToken(userId)}`;
 }
 
+/** RFC 8058: the mail app shows its own Unsubscribe button and POSTs to this address. */
+function unsubscribeHeaders(userId) {
+  return {
+    'List-Unsubscribe': `<${unsubscribeLink(userId)}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  };
+}
+
 function addUtm(url, campaign) {
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}utm_source=email&utm_medium=email&utm_campaign=${campaign}`;
@@ -279,7 +287,7 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
   const linkText = chatUrl ? `\n\nOpen our chat: ${chatUrl}` : '';
   const linkHtml = chatUrl ? `<p>${btn(chatUrl, 'Open our chat 💌')}</p>` : '';
 
-  const emailHeaders = { 'Message-ID': msgId };
+  const emailHeaders = { 'Message-ID': msgId, ...(userId ? unsubscribeHeaders(userId) : {}) };
   if (inReplyTo) emailHeaders['In-Reply-To'] = inReplyTo;
 
   // Use first few words of message as subject (more engaging than just the name)
@@ -526,6 +534,7 @@ async function sendAbandonedPaymentReminder(email, displayName, userId, companio
   await sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
+    headers: userId ? unsubscribeHeaders(userId) : undefined,
     subject: hasCompanion ? `Hey, I was hoping we'd get to talk` : `Someone here wants to meet you`,
     html: `
       <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 40px 20px;">
@@ -552,6 +561,7 @@ async function sendWelcomeDay0(email, displayName, userId) {
   const link = addUtm(`${SITE_URL}/my/`, 'welcome_day0');
   await sendEmail({
     to: email,
+    headers: userId ? unsubscribeHeaders(userId) : undefined,
     subject: 'Welcome to Lovetta',
     html: `
       <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 40px 20px;">
@@ -577,6 +587,7 @@ async function sendWelcomeDay1(email, displayName, userId, companionName, compan
   await sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
+    headers: userId ? unsubscribeHeaders(userId) : undefined,
     subject: hasCompanion ? `Hey, it's ${companionName}` : `Your new girlfriend is waiting`,
     html: `
       <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 40px 20px;">
@@ -604,6 +615,7 @@ async function sendWelcomeDay3(email, displayName, userId, companionName, compan
   await sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
+    headers: userId ? unsubscribeHeaders(userId) : undefined,
     subject: hasCompanion ? `I hope we keep talking` : `Don't let this be goodbye`,
     html: `
       <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto; padding: 40px 20px;">
@@ -724,7 +736,7 @@ module.exports = {
   processCompanionReply, processAdminInbound,
   sendNewRegistrationNotification, sendAbandonedPaymentReminder,
   sendWelcomeDay0, sendWelcomeDay1, sendWelcomeDay3, sendRenewalReminder,
-  generateUnsubscribeToken, unsubscribeLink,
+  generateUnsubscribeToken, unsubscribeLink, unsubscribeHeaders,
   sendAppleReviewerLoginAlert, sendAppleReviewerTranscriptAlert,
   sendLowBalanceAlert,
   ADMIN_EMAIL, ADMIN_EMAILS, COMPANION_EMAIL_DOMAIN, COMPANION_EMAIL_DOMAINS,
