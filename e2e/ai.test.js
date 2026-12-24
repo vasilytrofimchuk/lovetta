@@ -2108,3 +2108,89 @@ test('Qwen4 failure or empty reply falls back to the model that served the chat 
   expect(sent[0]).toEqual(['qwen/qwen4-max', false]);
   expect(sent[2]).toEqual(['qwen/qwen3-235b-a22b-2507', null]);
 });
+
+test.describe('A video that fails is tried again, within the money limit (#1508)', () => {
+  const { Pool } = require('pg');
+  const ai = require('../server/src/ai');
+  const alerts = require('../server/src/tracker-alert');
+  const { generateOrReuseMedia } = require('../server/src/media-chat');
+  const { KLING_MODEL, SIMPLE_MOTION } = require('../server/src/video-rescue');
+  let pool, orig, calls, raised;
+  const users = [];
+
+  test.beforeAll(() => {
+    pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+    orig = { image: ai.generateCharacterImage, video: ai.generateVideo, alert: alerts.trackerAlert };
+  });
+  test.beforeEach(async () => {
+    await pool.query(`DELETE FROM user_events WHERE event_type = 'video_retry'`);
+    calls = [];
+    raised = [];
+    alerts.trackerAlert = async (a) => { if (a.level !== 'ok') raised.push(a.key); };
+    ai.generateCharacterImage = async () => ({ url: 'https://cdn.test/frame1508.jpg', cost: 0.03 });
+  });
+  test.afterAll(async () => {
+    ai.generateCharacterImage = orig.image;
+    ai.generateVideo = orig.video;
+    alerts.trackerAlert = orig.alert;
+    await pool.query(`DELETE FROM user_events WHERE event_type = 'video_retry'`);
+    await pool.query('DELETE FROM users WHERE id = ANY($1)', [users]);
+    await pool.end();
+  });
+
+  async function girl() {
+    const userId = (await pool.query(
+      `INSERT INTO users (email, password_hash, display_name, email_verified, birth_month, birth_year)
+       VALUES ($1, 'hash', 'V1508', true, 1, 2000) RETURNING id`, [`conativer+lv1508_${Date.now()}_${users.length}@gmail.com`]
+    )).rows[0].id;
+    users.push(userId);
+    const companion = (await pool.query(
+      `INSERT INTO user_companions (user_id, name, personality, avatar_url, age) VALUES ($1, 'Vi', 'sweet', $2, 24) RETURNING *`,
+      [userId, `https://cdn.test/a1508-${users.length}.jpg`]
+    )).rows[0];
+    return { userId, companion };
+  }
+  const videoWorksOnAttempt = (n) => async (url, prompt, opts) => {
+    calls.push({ url, prompt, model: opts.model });
+    if (calls.length < n) throw new Error('fal.ai video generation failed');
+    return { url: `https://cdn.test/v1508-${Date.now()}.mp4`, cost: 0.35 };
+  };
+  const ask = ({ userId, companion }, description = 'waving from the balcony') =>
+    generateOrReuseMedia(companion, { type: 'video', description }, { userId });
+
+  test('plain description, then simple motion, then Kling', async () => {
+    ai.generateVideo = videoWorksOnAttempt(3);
+    const result = await ask(await girl());
+    expect(result.type).toBe('video');
+    expect(calls.map((c) => [c.prompt, c.model])).toEqual([
+      ['waving from the balcony', undefined], [SIMPLE_MOTION, undefined], ['waving from the balcony', KLING_MODEL],
+    ]);
+    expect(raised).toEqual(['video-generation']);
+  });
+
+  test('three failures send the frame; the same person gets no second round that day', async () => {
+    ai.generateVideo = videoWorksOnAttempt(99);
+    const her = await girl();
+    expect(await ask(her)).toMatchObject({ type: 'image', url: 'https://cdn.test/frame1508.jpg', videoFallback: true });
+    expect(calls).toHaveLength(3);
+    calls = [];
+    expect(await ask(her, 'another scene entirely')).toMatchObject({ videoFallback: true });
+    expect(calls).toHaveLength(1);
+    expect(raised).toContain('video-limit');
+  });
+
+  test('no more than 10 extra attempts a day for the whole service', async () => {
+    ai.generateVideo = videoWorksOnAttempt(999);
+    for (let i = 0; i < 6; i++) await ask(await girl());
+    expect(calls).toHaveLength(6 + 10);
+  });
+
+  test('when the frame cannot be made, her portrait is animated', async () => {
+    ai.generateCharacterImage = async () => { throw new Error('content_policy: image generation failed'); };
+    ai.generateVideo = videoWorksOnAttempt(1);
+    const her = await girl();
+    expect((await ask(her)).type).toBe('video');
+    expect(calls[0].url).toBe(her.companion.avatar_url);
+    expect(raised).toEqual(['video-frame']);
+  });
+});

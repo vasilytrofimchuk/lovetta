@@ -6,6 +6,7 @@
 const { getPool } = require('./db');
 const ai = require('./ai');
 const { getEffectiveImageLevel } = require('./content-levels');
+const rescue = require('./video-rescue');
 
 // Catalog rows made before content_level was recorded (v71) were mostly made at the web level.
 const { addToLibrary } = require('./library');
@@ -216,6 +217,15 @@ async function checkRateLimit(pool, companionId, type) {
 
 // -- Main orchestrator --------------------------------------------
 
+// A video request has 14 minutes in all (chat-api deadline); the attempts stop a little earlier.
+const VIDEO_BUDGET_MS = 13 * 60 * 1000;
+
+/** A ready photo of her he has not seen, else her portrait; null when she has neither. */
+async function findSparePhoto(pool, companion, userId, level) {
+  return await findAnyGalleryImage(pool, companion.id, userId, level)
+    || (/^https?:\/\//.test(companion.avatar_url || '') ? { media_url: companion.avatar_url } : null);
+}
+
 /**
  * Generate or reuse media for a chat message.
  * @param {object} companion - user_companions row (must have avatar_url)
@@ -230,6 +240,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   let { type, description } = mediaRequest;
   const originalType = type;
   const tags = extractTags(description);
+  const startedAt = Date.now();
 
   // Rate limit — downgrade video to image if exceeded. The caller tells the player in her voice
   // that the video comes tomorrow (#809: 41 of 77 videos turned into photos without a word).
@@ -278,8 +289,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
       // instead of a promise that nothing keeps.
       // Most girls have no unseen photo at the store level, so her own portrait is the last resort.
-      const spare = await findAnyGalleryImage(pool, companion.id, opts.userId, level)
-        || (/^https?:\/\//.test(companion.avatar_url || '') ? { media_url: companion.avatar_url } : null);
+      const spare = await findSparePhoto(pool, companion, opts.userId, level);
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
       return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo, substitute: true };
@@ -293,6 +303,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   }
 
   if (type === 'video') {
+    await rescue.assertAllowedScene(description);
     // Step 1: Find or generate a source image (source images can be reused even if user saw them)
     let sourceImage = await findReusableMedia(pool, companion.id, 'image', tags, null, level, description);
     let sourceImageUrl;
@@ -300,39 +311,40 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     if (sourceImage) {
       sourceImageUrl = sourceImage.media_url;
     } else {
-      // Generate source image first
-      const imgResult = await ai.generateCharacterImage(companion.avatar_url, description, {
-        userId: opts.userId,
-        companionId: companion.id,
-        platform: opts.platform,
-      });
-      if (!imgResult.url) throw new Error('Image generation returned no URL');
-      sourceImageUrl = imgResult.url;
+      // Generate source image first; when it cannot be made, a ready photo of her is animated (#1508)
+      try {
+        const imgResult = await ai.generateCharacterImage(companion.avatar_url, description, {
+          userId: opts.userId,
+          companionId: companion.id,
+          platform: opts.platform,
+        });
+        if (!imgResult.url) throw new Error('Image generation returned no URL');
+        sourceImageUrl = imgResult.url;
 
-      // Catalog the image too
-      const id = await addToLibrary(pool, { companionId: companion.id, url: imgResult.url, type: 'image', prompt: description, tags, cost: imgResult.cost, level });
-      sourceImage = { id };
-    }
-
-    // Step 2: Generate video from image. When the video service turns the scene down (its own
-    // content checker, 422 content_policy_violation) the photo made for it is still good — send
-    // that instead of a "camera didn't like it" line (07.11 review: videos promised, never arrived).
-    let videoResult;
-    try {
-      videoResult = await ai.generateVideo(sourceImageUrl, description, {
-        userId: opts.userId,
-        companionId: companion.id,
-        platform: opts.platform,
-      });
-    } catch (err) {
-      if (/content[_\s-]?policy|flagged by a content checker|nsfw/i.test(String(err && err.message))) {
-        console.warn(`[media] video refused by the provider — sending the source photo instead (${description.slice(0, 60)})`);
-        return { url: sourceImageUrl, type: 'image', reused: false, videoFallback: true };
+        // Catalog the image too
+        const id = await addToLibrary(pool, { companionId: companion.id, url: imgResult.url, type: 'image', prompt: description, tags, cost: imgResult.cost, level });
+        sourceImage = { id };
+      } catch (err) {
+        if (rescue.MINOR_REFUSAL_RE.test(String(err.message))) throw err;
+        const spare = await findSparePhoto(pool, companion, opts.userId, level);
+        rescue.raise('video-frame', `Для видео не получился исходный кадр (${rescue.failureKind(err)})${spare ? ', взято готовое фото' : ', готового фото нет'}; причина в журнале lovetta.`, 'video source frame is failing');
+        if (!spare) throw err;
+        sourceImage = spare.id ? spare : null;
+        sourceImageUrl = spare.media_url;
       }
-      throw err;
     }
 
-    if (!videoResult.url) throw new Error('Video generation returned no URL');
+    // Step 2: animate it, up to three ways (#1508). When none works the frame itself is still a good
+    // photo — it goes instead of a "camera didn't like it" line.
+    const videoResult = await rescue.generateVideoWithRetries(pool, sourceImageUrl, description, {
+      userId: opts.userId,
+      companionId: companion.id,
+      platform: opts.platform,
+    }, startedAt + VIDEO_BUDGET_MS);
+    if (!videoResult) {
+      console.warn(`[media] no video — sending the source photo instead (${description.slice(0, 60)})`);
+      return { url: sourceImageUrl, type: 'image', reused: false, videoFallback: true };
+    }
 
     await addToLibrary(pool, {
       companionId: companion.id, url: videoResult.url, type: 'video', prompt: description, tags,
