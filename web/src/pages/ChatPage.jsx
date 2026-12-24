@@ -205,11 +205,6 @@ export default function ChatPage() {
     setTimeout(scrollToBottom, 50);
   }, [takeDailyPhoto, refreshToday, scrollToBottom]);
 
-  // Auto-scroll when new message added
-  useEffect(() => {
-    if (messages.length > 0) scrollToBottom();
-  }, [messages.length, scrollToBottom]);
-
   useEffect(() => {
     loadChat();
   }, [loadChat]);
