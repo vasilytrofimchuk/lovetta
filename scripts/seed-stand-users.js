@@ -12,6 +12,7 @@ const post = async (path, body, token) => {
     const email = `conativer+stand_${role}@gmail.com`;
     const s = await post('/api/auth/signup', { email, password: 'Test1234!', birthMonth: 6, birthYear: 1995, termsAccepted: true, privacyAccepted: true, aiConsentAccepted: true });
     if (!s.data.accessToken) throw new Error(`signup ${role}: ${s.status} ${JSON.stringify(s.data)}`);
+    await fetch(BASE + '/api/user/ai-consent', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.data.accessToken}` }, body: JSON.stringify({ granted: true }) });
     out[role] = { email, password: 'Test1234!', userId: s.data.user?.id };
   }
   console.log(JSON.stringify(out));

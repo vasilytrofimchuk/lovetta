@@ -1650,6 +1650,12 @@ const MIGRATIONS = [
     sql: `INSERT INTO app_settings (key, value) VALUES ('morning_note_enabled', 'true'), ('anniversary_gift_enabled', 'true')
           ON CONFLICT (key) DO NOTHING;`,
   },
+  {
+    // #1482, Apple 5.1.2(i): consent that names who receives the data, with «Not now» and a way back.
+    name: 'v88_ai_consent_named',
+    sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_named_consent_at TIMESTAMPTZ;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_consent_declined_at TIMESTAMPTZ;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

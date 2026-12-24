@@ -15,6 +15,8 @@ const consumption = require('./consumption');
 const { getUserSubscription } = require('./billing');
 const { paidFeatureAccess } = require('./access-gate');
 
+const { requireAiConsent } = require('./ai-consent');
+
 const router = Router();
 
 function getAudioExtension(contentType = '') {
@@ -60,7 +62,7 @@ function actionsToAudioTags(content) {
 }
 
 // POST /api/chat/tts — generate audio for a message
-router.post('/tts', authenticate, async (req, res) => {
+router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
 
@@ -170,7 +172,7 @@ router.post('/tts', authenticate, async (req, res) => {
 });
 
 // POST /api/chat/stt — transcribe voice audio to text
-router.post('/stt', authenticate, async (req, res) => {
+router.post('/stt', authenticate, requireAiConsent, async (req, res) => {
   try {
     // Voice input is an AI call too: refused before reading the audio when there is no subscription (card #538).
     const gate = await paidFeatureAccess(req.userId, 'stt');

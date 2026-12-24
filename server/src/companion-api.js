@@ -22,6 +22,7 @@ const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { truncateNatural } = require('./text-trim');
 
 const { listMemories, forgetMemory } = require('./engagement');
+const { requireAiConsent } = require('./ai-consent');
 
 const router = Router();
 
@@ -115,7 +116,7 @@ router.get('/templates', authenticate, async (req, res) => {
 });
 
 // -- POST /api/companions ------------------------------------
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requireAiConsent, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
 
@@ -482,7 +483,7 @@ router.delete('/:id', authenticate, async (req, res) => {
 });
 
 // -- POST /api/companions/imagine-personality ----------------
-router.post('/imagine-personality', authenticate, async (req, res) => {
+router.post('/imagine-personality', authenticate, requireAiConsent, async (req, res) => {
   try {
     // Free text straight into the AI — not without a subscription (card #538).
     const gate = await paidFeatureAccess(req.userId, 'imagine_personality');
