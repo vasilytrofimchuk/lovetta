@@ -388,19 +388,6 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
       </ul>
 
       <div className="pt-3">
-        {/* Subscription disclosure + legal links.
-            App Store review requires the price, the billing period and links to
-            Terms/EULA + Privacy to be visible on the paywall — do not remove. */}
-        <p className="text-[0.72rem] text-brand-muted text-center leading-snug mb-5 [@media(max-height:740px)]:mb-3">
-          {selectedPlan === 'yearly'
-            ? `${sub('yearly')?.priceString || '$99.99'} per year, billed today.`
-            : `${sub('monthly')?.priceString || '$19.99'} per month, billed today.`}
-          {' '}Auto-renews until cancelled. Cancel anytime.{' '}
-          <button type="button" onClick={() => openLink('https://lovetta.ai/privacy.html')} className="text-brand-accent underline">Privacy Policy</button>
-          {' · '}
-          <button type="button" onClick={() => openLink('https://lovetta.ai/terms.html')} className="text-brand-accent underline">Terms of Service</button>
-        </p>
-
         <div className="space-y-5">
           {error && (
             <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
@@ -415,6 +402,19 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           >
             {loading ? (loadingMessage || 'Processing...') : `Subscribe · ${sub(selectedPlan)?.priceString || (selectedPlan === 'yearly' ? '$99.99' : '$19.99')}/${selectedPlan === 'yearly' ? 'yr' : 'mo'}`}
           </button>
+
+          {/* Subscription disclosure + legal links.
+              App Store review requires the price, the billing period and links to
+              Terms/EULA + Privacy to be visible on the paywall — do not remove. */}
+          <p className="text-[0.72rem] text-brand-muted text-center leading-snug -mt-2">
+            {selectedPlan === 'yearly'
+              ? `${sub('yearly')?.priceString || '$99.99'} per year, billed today.`
+              : `${sub('monthly')?.priceString || '$19.99'} per month, billed today.`}
+            {' '}Auto-renews until cancelled. Cancel anytime.{' '}
+            <button type="button" onClick={() => openLink('https://lovetta.ai/privacy.html')} className="text-brand-accent underline">Privacy Policy</button>
+            {' · '}
+            <button type="button" onClick={() => openLink('https://lovetta.ai/terms.html')} className="text-brand-accent underline">Terms of Service</button>
+          </p>
 
           {isAppStore() && (
             <button

@@ -112,11 +112,7 @@ test.describe('Wizard back button navigation', () => {
 
     // Surprise Me sets isTemplate=true, so back should go to templates
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    // Should go to templates grid (since isTemplate=true)
-    await page.waitForTimeout(500);
-    const onTemplates = await page.locator('text=Choose a Soul').isVisible();
-    const onChoose = await page.locator('text=Surprise Me').isVisible();
-    // Either templates or choose is acceptable for Surprise Me back
-    expect(onTemplates || onChoose).toBe(true);
+    // Either templates or choose is acceptable for Surprise Me back (a fixed pause was flaky under load)
+    await expect(page.locator('text=Choose a Soul').or(page.locator('text=Surprise Me')).first()).toBeVisible();
   });
 });
