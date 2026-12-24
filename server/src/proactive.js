@@ -18,10 +18,36 @@ const REACTIVATION_LINES = [
 const REACTIVATION_FALLBACK_ACTION = 'sends a quiet note';
 
 /**
+ * What a note from her may refer to (#1455: with an empty memory the model made up gifts, places
+ * and even his name, and wrote in English to people who chat in German).
+ */
+function groundingRules(memoryContext, lastUserMessages = []) {
+  const last = lastUserMessages.filter(Boolean).slice(-3).map(m => String(m).replace(/\s+/g, ' ').slice(0, 160));
+  const hasMemory = /WHAT YOU REMEMBER|RECENT CONVERSATION HISTORY/.test(memoryContext || '');
+  const rules = [];
+  if (!hasMemory) {
+    rules.push('- You remember nothing concrete about your past together. Do NOT mention or hint at any past event, gift, place, plan or detail of his life. Say something about your own day or ask him one easy question instead.');
+  }
+  rules.push('- Use his name only if it is written below; never guess or invent one.');
+  if (last.length) {
+    rules.push(`- Write in the SAME language as these last messages of his (never quote anything sexual from them): ${last.map(m => `"${m}"`).join(' / ')}`);
+  }
+  return rules.join('\n');
+}
+
+/** His last few messages in a chat, oldest first. */
+async function lastUserMessages(pool, conversationId) {
+  const { rows } = await pool.query(
+    `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 3`,
+    [conversationId]);
+  return rows.map(r => r.content).reverse();
+}
+
+/**
  * Instructions for a win-back note in her voice (audit #809: the 3 fixed lines read as a form letter).
  * Always non-explicit — it also goes out as a push and an e-mail.
  */
-function buildReactivationPrompt(companion, memoryContext, { daysSilent = 1, noteNumber = 1, previousNotes = [], actionsEnabled = true } = {}) {
+function buildReactivationPrompt(companion, memoryContext, { daysSilent = 1, noteNumber = 1, previousNotes = [], actionsEnabled = true, lastMessages = [] } = {}) {
   const prev = previousNotes.filter(Boolean).slice(-3);
   return `You are ${companion.companion_name || companion.name}, a ${companion.age || 22}-year-old woman, his girlfriend in a chat app.
 ${companion.personality || ''}
@@ -29,11 +55,11 @@ ${companion.backstory || ''}
 Communication style: ${companion.communication_style || 'warm and playful'}
 
 He has not written to you for ${daysSilent} day${daysSilent === 1 ? '' : 's'}. Write ONE short text message to him (1-2 sentences, under 35 words) that makes him want to reply.
-- Make it personal: use his name if you know it, and mention ONE concrete thing from what you remember below (the last thing you talked about, something about his life).
+- Make it personal when you truly can: mention ONE concrete thing from what you remember below (the last thing you talked about, something about his life).
 - Only use things from the memory below. Never invent events, plans or details of his life.
+${groundingRules(memoryContext, lastMessages)}
 - Tender, light and a little playful. No guilt-tripping, no "I'm still here", no "no pressure", no asking why he left.
 - Keep it non-explicit: no sexual content at all.
-- Write in the language of your conversation.
 ${prev.length ? `- This is note #${noteNumber}. Do not repeat or rephrase your earlier notes: ${prev.map(n => `"${String(n).slice(0, 140)}"`).join(' ')}` : ''}
 ${actionsEnabled ? 'Start with a brief action in *asterisks* (max 6 words), then the message.' : 'No asterisks or action descriptions — just the message.'}
 Reply with the message only.
@@ -69,16 +95,17 @@ async function generateReactivationNote(pool, row, { noteNumber = 1, complete = 
     const actionsEnabled = row.show_actions ?? true;
     const platform = await platformForUser(row.user_id, 'web');
     const level = await getEffectiveTextLevel(platform, row.user_id);
-    const [memoryContext, userContext, notes] = await Promise.all([
+    const [memoryContext, userContext, notes, lastMessages] = await Promise.all([
       buildMemoryContext(row.conversation_id, { level: Math.min(level, 1) }),
       buildUserContext(row.user_id, { level: 0 }),
       pool.query(
         `SELECT m.content FROM reactivation_messages rm JOIN messages m ON m.id = rm.message_id
          WHERE rm.conversation_id = $1 ORDER BY rm.created_at DESC LIMIT 3`, [row.conversation_id]),
+      lastUserMessages(pool, row.conversation_id),
     ]);
     const daysSilent = Math.max(1, Math.round((Date.now() - new Date(row.last_message_at || Date.now()).getTime()) / 86400000));
     let prompt = buildReactivationPrompt(row, (userContext || '') + (memoryContext || ''), {
-      daysSilent, noteNumber, previousNotes: notes.rows.map(r => r.content).reverse(), actionsEnabled,
+      daysSilent, noteNumber, previousNotes: notes.rows.map(r => r.content).reverse(), actionsEnabled, lastMessages,
     });
     if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', row.user_id);
     const settings = await getAISettings();
@@ -570,4 +597,4 @@ async function runFreeUserReactivation(pool) {
   if (sent > 0) console.log(`[proactive] Sent ${sent} free reactivation message(s)`);
 }
 
-module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote };
+module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote, groundingRules, lastUserMessages };

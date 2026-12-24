@@ -303,3 +303,12 @@ test('a repeated action alone is cut, not rewritten', () => {
   expect(needsRewrite({ tooSimilar: true, repeatedAction: null, content: 'Hi' })).toBe(true);
   expect(needsRewrite({ tooSimilar: false, repeatedAction: null, content: 'Hi' })).toBe(false);
 });
+
+test('notes from her never invent a shared past and keep his language (#1455)', () => {
+  const proactive = require('../server/src/proactive');
+  const empty = proactive.groundingRules('', ['Ich vermisse dich']);
+  expect(empty).toContain('You remember nothing concrete');
+  expect(empty).toContain('Ich vermisse dich');
+  const known = proactive.groundingRules('\nWHAT YOU REMEMBER ABOUT THE USER:\n- User has a dog\n', []);
+  expect(known).not.toContain('You remember nothing concrete');
+});
