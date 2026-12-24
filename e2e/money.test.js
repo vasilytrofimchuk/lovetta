@@ -232,7 +232,7 @@ test.describe('Money tracking (#809)', () => {
     const girl = await addCompanion(pool, user.userId);
     const consent = (granted) => request.put(`${BASE}/api/user/ai-consent`, { headers, data: { granted } });
     const allowed = async () => (await pool.query(
-      `SELECT ${require('../server/src/ai-consent').backgroundAllowedSql()} AS ok FROM users u WHERE u.id = $1`, [user.userId])).rows[0].ok;
+      `SELECT ${require('../server/src/ai-consent').consentSql()} AS ok FROM users u WHERE u.id = $1`, [user.userId])).rows[0].ok;
 
     expect((await consent(false)).ok()).toBeTruthy();
     for (const path of [`chat/${girl}/message`, `chat/${girl}/next`, `chat/${girl}/request-media`, `chat/${girl}/daily-photo`, 'chat/tts', 'companions/imagine-personality', 'companions']) {
@@ -245,5 +245,20 @@ test.describe('Money tracking (#809)', () => {
     await consent(true);
     expect(await allowed()).toBeTruthy();
     expect((await (await request.get(`${BASE}/api/user/ai-consent`, { headers })).json()).granted).toBe(true);
+  });
+
+  test('consent given at sign-up before the named screen still counts (#1495)', async ({ request }) => {
+    const user = await createTestUser(request, 'consent_old');
+    const headers = { Authorization: `Bearer ${user.accessToken}` };
+    const granted = async () => (await (await request.get(`${BASE}/api/user/ai-consent`, { headers })).json()).granted;
+    const set = (at) => pool.query('UPDATE users SET ai_named_consent_at = NULL, ai_consent_declined_at = NULL, ai_consent_at = $2 WHERE id = $1', [user.userId, at]);
+
+    await set('2026-12-01T00:00:00Z');
+    expect(await granted()).toBe(true);
+    await set('2027-01-01T00:00:00Z');
+    expect(await granted()).toBe(false);
+    await set('2026-12-01T00:00:00Z');
+    await request.put(`${BASE}/api/user/ai-consent`, { headers, data: { granted: false } });
+    expect(await granted()).toBe(false);
   });
 });
