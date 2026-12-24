@@ -774,14 +774,25 @@ async function handleRevenueCatWebhook(body, authHeader) {
   if (!event) throw new Error('Missing event data');
 
   const rcType = event.type; // INITIAL_PURCHASE, RENEWAL, CANCELLATION, EXPIRATION, etc.
-  const appUserId = event.app_user_id; // Our user ID (set via Purchases.logIn)
-  const productId = event.product_id;
-  const subscriberId = event.subscriber_id || event.original_app_user_id;
-  const isSandbox = event.environment === 'SANDBOX';
   const processed = await markRevenueCatEventProcessed(pool, event.id, rcType, event);
   if (!processed) {
     return { status: 'duplicate', type: rcType };
   }
+  try {
+    return await applyRevenueCatEvent(pool, event);
+  } catch (err) {
+    // Unmark it, so the store's retry is not dropped as a duplicate and the payment is not lost.
+    if (event.id) await pool.query('DELETE FROM billing_events WHERE event_id = $1', [`rc:${event.id}`]);
+    throw err;
+  }
+}
+
+async function applyRevenueCatEvent(pool, event) {
+  const rcType = event.type;
+  const appUserId = event.app_user_id;
+  const productId = event.product_id;
+  const subscriberId = event.subscriber_id || event.original_app_user_id;
+  const isSandbox = event.environment === 'SANDBOX';
 
   if (!appUserId || appUserId.startsWith('$RCAnonymousID')) {
     console.warn('[revenuecat] Skipping anonymous user event:', rcType);

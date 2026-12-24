@@ -16,7 +16,7 @@ import {
   isProduct,
   isRevenueCatCancelError,
   serializeRevenueCatError,
-  waitForSubscriptionSync,
+  waitForSubscriptionSync, syncIosSubscription, isUnlocked,
 } from '../lib/revenuecat'
 
 const IOS_PURCHASE_ERROR_MESSAGE = 'Unable to start the iOS subscription. If using Xcode, select Lovetta.storekit in the App scheme. If using Apple sandbox, verify the sandbox Apple account, agreements, and product status in App Store Connect.'
@@ -136,6 +136,8 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
 
         const { Purchases } = await import('@revenuecat/purchases-capacitor')
         const offeringPkg = offerings?.[plan]?.package
+        // Never buy on an anonymous id: the server cannot unlock that purchase.
+        await Purchases.logIn({ appUserID: String(user.id) })
 
         console.log('[billing] subscribe tapped', {
           plan,
@@ -234,7 +236,19 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         }
 
         const { Purchases } = await import('@revenuecat/purchases-capacitor')
-        await Purchases.restorePurchases()
+        await Purchases.logIn({ appUserID: String(user.id) })
+        const restored = await Purchases.restorePurchases()
+        const info = restored?.customerInfo
+        // Nothing to restore: say so at once (it used to wait 45 s and claim "Purchase completed").
+        if (info && !Object.keys(info.entitlements?.active || {}).length && !info.activeSubscriptions?.length) {
+          const fresh = await syncIosSubscription()
+          if (!isUnlocked(fresh)) {
+            setError(`No previous purchase found on this ${isAndroid() ? 'Google' : 'Apple'} account. Choose a plan above to continue.`)
+            return
+          }
+          onSuccess?.(fresh)
+          return
+        }
       }
       setLoadingMessage('Syncing subscription…')
       const synced = await waitForSubscriptionSync()
@@ -386,6 +400,12 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         </p>
 
         <div className="space-y-5">
+          {error && (
+            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+              {error}
+            </div>
+          )}
+
           <button
             onClick={() => handleSubscribe(selectedPlan)}
             disabled={!!loading}
@@ -404,11 +424,6 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
             </button>
           )}
 
-          {error && (
-            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-              {error}
-            </div>
-          )}
 
           {onClose && dismissible && (
             <button

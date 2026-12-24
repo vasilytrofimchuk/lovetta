@@ -167,7 +167,7 @@ export async function syncIosSubscription() {
   }
 }
 
-function isUnlocked(data) {
+export function isUnlocked(data) {
   return data?.hasSubscription
     && data?.paymentProvider === 'revenuecat'
     && ['active', 'canceling', 'trialing'].includes(data?.status)

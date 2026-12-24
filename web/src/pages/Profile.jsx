@@ -899,6 +899,9 @@ export default function Profile() {
               <p className="text-sm text-brand-muted leading-snug">
                 This will permanently delete your account, all conversations, and data. This cannot be undone.
               </p>
+              <p className="text-sm text-amber-300 leading-snug mt-2">
+                Deleting the account does not cancel a store subscription. Cancel it in your App Store or Google Play subscriptions first.
+              </p>
             </div>
             <div className="border-t border-brand-border flex">
               <button
