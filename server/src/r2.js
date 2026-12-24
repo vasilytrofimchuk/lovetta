@@ -3,7 +3,7 @@
  * Uses S3-compatible API via @aws-sdk/client-s3.
  */
 
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const crypto = require('crypto');
 const path = require('path');
 
@@ -124,4 +124,32 @@ async function uploadBuffer(buffer, folder, opts = {}) {
   return { url, key };
 }
 
-module.exports = { uploadFromUrl, uploadBuffer };
+/** The bucket key behind a public URL of ours, or null. */
+function keyOf(url) {
+  if (!url || !R2_PUBLIC_URL || !url.startsWith(`${R2_PUBLIC_URL}/`)) return null;
+  return url.slice(R2_PUBLIC_URL.length + 1).split('?')[0];
+}
+
+async function listKeys(prefix) {
+  const client = getClient();
+  if (!client) return [];
+  const keys = [];
+  let token;
+  do {
+    const page = await client.send(new ListObjectsV2Command({ Bucket: R2_BUCKET_NAME, Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents || []) keys.push(o.Key);
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return keys;
+}
+
+async function deleteKeys(keys) {
+  const client = getClient();
+  if (!client) return;
+  for (let i = 0; i < keys.length; i += 1000) {
+    const r = await client.send(new DeleteObjectsCommand({ Bucket: R2_BUCKET_NAME, Delete: { Objects: keys.slice(i, i + 1000).map((Key) => ({ Key })) } }));
+    if (r.Errors?.length) throw new Error(`${r.Errors.length} files not deleted: ${r.Errors[0].Message}`);
+  }
+}
+
+module.exports = { uploadFromUrl, uploadBuffer, keyOf, listKeys, deleteKeys };

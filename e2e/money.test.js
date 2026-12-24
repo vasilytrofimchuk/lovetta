@@ -274,5 +274,30 @@ test.describe('Money tracking (#809)', () => {
     expect(await count('SELECT count(*)::int n FROM messages WHERE conversation_id = $1', conv.id)).toBe(0);
     expect(await count('SELECT count(*)::int n FROM user_companions WHERE user_id = $1', user.userId)).toBe(0);
   });
+
+  test('leftovers of old deletions are erased with their own files, shared ones stay (#1511)', async ({ request }) => {
+    const { eraseLeftovers } = require('../server/src/erase');
+    const user = await createTestUser(request, 'leftover');
+    const other = await createTestUser(request, 'neighbour');
+    const girl = async (u) => (await pool.query(`INSERT INTO user_companions (user_id, name, personality, age) VALUES ($1, 'Lily', 'warm', 24) RETURNING id`, [u.userId])).rows[0].id;
+    const mine = await girl(user);
+    const theirs = await girl(other);
+    const own = `images/${mine}/a.jpg`, shared = 'images/misc/shared.jpg', template = 'videos/templates/8/t.mp4';
+    for (const [u, c, urls] of [[user, mine, [own, shared, template]], [other, theirs, [shared]]]) {
+      const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [u.userId, c]);
+      for (const key of urls) await pool.query(`INSERT INTO messages (conversation_id, role, content, media_url) VALUES ($1, 'assistant', 'x', $2)`, [conv.id, `https://cdn.test/${key}`]);
+    }
+    await pool.query('UPDATE users SET deleted_at = NOW() WHERE id = $1', [user.userId]);
+    const deleted = [];
+    const storage = { keyOf: (u) => u && u.replace('https://cdn.test/', ''), listKeys: async () => [], deleteKeys: async (k) => deleted.push(...k) };
+
+    expect(await eraseLeftovers(pool, storage)).toBeGreaterThanOrEqual(1);
+    expect(deleted).toContain(own);
+    expect(deleted).not.toContain(shared);
+    expect(deleted).not.toContain(template);
+    const n = async (id) => (await pool.query('SELECT count(*)::int n FROM conversations WHERE user_id = $1', [id])).rows[0].n;
+    expect(await n(user.userId)).toBe(0);
+    expect(await n(other.userId)).toBe(1);
+  });
 });
 
