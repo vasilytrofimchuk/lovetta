@@ -261,4 +261,18 @@ test.describe('Money tracking (#809)', () => {
     await request.put(`${BASE}/api/user/ai-consent`, { headers, data: { granted: false } });
     expect(await granted()).toBe(false);
   });
+
+  test('deleting the account erases his chats and what she remembers (#1502)', async ({ request }) => {
+    const user = await createTestUser(request, 'erase');
+    const { rows: [c] } = await pool.query(`INSERT INTO user_companions (user_id, name, personality, age) VALUES ($1, 'Lily', 'warm', 24) RETURNING id`, [user.userId]);
+    const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [user.userId, c.id]);
+    await pool.query(`INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'user', 'private words')`, [conv.id]);
+
+    const res = await request.delete(`${BASE}/api/auth/account`, { headers: { Authorization: `Bearer ${user.accessToken}` } });
+    expect(res.ok()).toBeTruthy();
+    const count = async (sql, id) => (await pool.query(sql, [id])).rows[0].n;
+    expect(await count('SELECT count(*)::int n FROM messages WHERE conversation_id = $1', conv.id)).toBe(0);
+    expect(await count('SELECT count(*)::int n FROM user_companions WHERE user_id = $1', user.userId)).toBe(0);
+  });
 });
+

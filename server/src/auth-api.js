@@ -331,6 +331,12 @@ router.delete('/account', authenticate, async (req, res) => {
       [req.userId]
     );
     if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
+    // His chats, her, what she remembers, support talk and push addresses go with the account (#1502).
+    // Payment records stay for accounting. Order: conversations first, their messages cascade.
+    for (const table of ['conversations', 'user_companions', 'daily_moments', 'user_profile', 'user_preferences',
+      'support_chats', 'app_feedback', 'user_events', 'push_subscriptions', 'apns_subscriptions', 'fcm_subscriptions']) {
+      await pool.query(`DELETE FROM ${table} WHERE user_id = $1`, [req.userId]);
+    }
     // Delete all refresh tokens
     await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.userId]).catch(() => {});
     forgetUser(req.userId); // the old access token stops working now
