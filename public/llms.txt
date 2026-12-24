@@ -14,10 +14,13 @@ Website: https://lovetta.ai
 
 ## Pages
 
-- / — Landing page with waitlist signup
+- / — Home page with links to the apps
 - /privacy.html — Privacy Policy
 - /terms.html — Terms of Service
 
 ## Status
 
-Currently in waitlist phase. Join at https://lovetta.ai to be first in line.
+Available now as an app for iOS and Android:
+
+- App Store: https://apps.apple.com/app/id6760726614
+- Google Play: https://play.google.com/store/apps/details?id=ai.lovetta.app
