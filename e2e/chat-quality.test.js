@@ -312,3 +312,10 @@ test('notes from her never invent a shared past and keep his language (#1455)', 
   const known = proactive.groundingRules('\nWHAT YOU REMEMBER ABOUT THE USER:\n- User has a dog\n', []);
   expect(known).not.toContain('You remember nothing concrete');
 });
+
+test('with nothing remembered the note prompt carries no personality to invent from (#1455)', () => {
+  const proactive = require('../server/src/proactive');
+  const p = proactive.buildPlainNotePrompt('Lily', ['Ich vermisse dich']);
+  expect(p).toContain('Ich vermisse dich');
+  expect(p).not.toContain('Communication style');
+});

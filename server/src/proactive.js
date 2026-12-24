@@ -23,7 +23,7 @@ const REACTIVATION_FALLBACK_ACTION = 'sends a quiet note';
  */
 function groundingRules(memoryContext, lastUserMessages = []) {
   const last = lastUserMessages.filter(Boolean).slice(-3).map(m => String(m).replace(/\s+/g, ' ').slice(0, 160));
-  const hasMemory = /WHAT YOU REMEMBER|RECENT CONVERSATION HISTORY/.test(memoryContext || '');
+  const hasMemory = hasSharedMemory(memoryContext);
   const rules = [];
   if (!hasMemory) {
     rules.push('- You remember nothing concrete about your past together. Do NOT mention or hint at any past event, gift, place, plan or detail of his life. Say something about your own day or ask him one easy question instead.');
@@ -33,6 +33,21 @@ function groundingRules(memoryContext, lastUserMessages = []) {
     rules.push(`- Write in the SAME language as these last messages of his (never quote anything sexual from them): ${last.map(m => `"${m}"`).join(' / ')}`);
   }
   return rules.join('\n');
+}
+
+const hasSharedMemory = (memoryContext) => /WHAT YOU REMEMBER|RECENT CONVERSATION HISTORY/.test(memoryContext || '');
+
+/**
+ * With nothing remembered, the character's personality and backstory made the model invent a shared
+ * past ("the sax solo you said made you cry") despite the rules — so this prompt leaves them out.
+ */
+function buildPlainNotePrompt(name, lastMessages = []) {
+  const last = lastMessages.filter(Boolean).slice(-3).map(m => String(m).replace(/\s+/g, ' ').slice(0, 160));
+  return `You are ${name}, texting your boyfriend who has been quiet. Write ONE very short, casual, warm text (at most 15 words): a greeting, that you would like to chat, and one simple question about him or his day.
+Forbidden: stories, anecdotes, anything "you said" or "we did", places, objects, weather, names, poetry, anything sexual.
+Good: "Hey you, I was hoping you'd drop by. How's your day going?"
+${last.length ? `Write in the same language as these messages of his (use only their language, never their content): ${last.map(m => `"${m}"`).join(' / ')}` : 'Write in English.'}
+Reply with the message only.`;
 }
 
 /** His last few messages in a chat, oldest first. */
@@ -107,6 +122,7 @@ async function generateReactivationNote(pool, row, { noteNumber = 1, complete = 
     let prompt = buildReactivationPrompt(row, (userContext || '') + (memoryContext || ''), {
       daysSilent, noteNumber, previousNotes: notes.rows.map(r => r.content).reverse(), actionsEnabled, lastMessages,
     });
+    if (!hasSharedMemory((userContext || '') + (memoryContext || ''))) prompt = buildPlainNotePrompt(row.companion_name || row.name, lastMessages);
     if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', row.user_id);
     const settings = await getAISettings();
     const result = await complete(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 120 });
@@ -597,4 +613,4 @@ async function runFreeUserReactivation(pool) {
   if (sent > 0) console.log(`[proactive] Sent ${sent} free reactivation message(s)`);
 }
 
-module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote, groundingRules, lastUserMessages };
+module.exports = { runProactiveMessages, runFreeUserReactivation, winbackMailPaused, isHiddenAppleAddress, WINBACK_DAYS, buildReactivationPrompt, cleanReactivationNote, generateReactivationNote, groundingRules, lastUserMessages, hasSharedMemory, buildPlainNotePrompt };
