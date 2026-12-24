@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { openHerChat } from '../lib/herChat'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import api from '../lib/api'
@@ -94,7 +95,7 @@ export default function PaywallGate({ children }) {
       fullScreen
       dismissible={false}
       footer={footer}
-      onSuccess={load}
+      onSuccess={async () => { await openHerChat(navigate); load() }}
       surface="hard_gate"
       companionId={companionId || null}
     />

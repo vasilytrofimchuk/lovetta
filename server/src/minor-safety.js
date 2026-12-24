@@ -103,10 +103,15 @@ async function checkConversation(messages) {
  * One moderation call per reply: { minors } — sexual content involving minors (always blocked);
  * { sexual } — sexual content at all (blocked only where the text level is 0–1, see ai.js).
  */
+const HARD_EXPLICIT_RE = /\b(?:cock|pussy|clit|cum|cumming|orgasm|penis|nipples?|schwanz|muschi|(?:get to |to )?fill me|still inside me)\b/i;
+
 async function checkReply(text) {
   if (!text || !String(text).trim()) return { minors: false, sexual: false };
   const res = await moderate(text);
-  return { minors: isMinorSexual(res), sexual: !!res?.categories?.sexual };
+  // The moderation model lets plainly explicit replies through with a middling score (#1476: 0.2–0.57,
+  // unflagged, on real App Store replies), so the store levels also go by the score and hard words.
+  const sexual = !!res?.categories?.sexual || (res?.category_scores?.sexual || 0) >= 0.5 || HARD_EXPLICIT_RE.test(text);
+  return { minors: isMinorSexual(res), sexual };
 }
 
 /** Is this reply sexual content involving minors? (regex scan is done by age-guard's processResponse) */

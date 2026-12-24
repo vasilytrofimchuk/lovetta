@@ -63,7 +63,7 @@ test.describe('Money tracking (#809)', () => {
     const cancel = await rcEvent(request, { id: `${base}_b`, type: 'CANCELLATION', cancel_reason: 'UNSUBSCRIBE', app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
     expect(cancel.ok()).toBeTruthy();
 
-    const { rows: touches } = await pool.query(`SELECT * FROM retention_touches WHERE user_id = $1`, [user.userId]);
+    const { rows: touches } = await pool.query(`SELECT * FROM retention_touches WHERE user_id = $1 AND kind <> 'paid_welcome'`, [user.userId]);
     expect(touches).toHaveLength(1);
     expect(touches[0].kind).toBe('cancel_save');
     expect(touches[0].status).toBe('pending');
@@ -77,7 +77,7 @@ test.describe('Money tracking (#809)', () => {
 
     // Switching auto-renew back on drops the pending note.
     await rcEvent(request, { id: `${base}_c`, type: 'UNCANCELLATION', app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', expiration_at_ms: exp });
-    const { rows: [after] } = await pool.query(`SELECT status, skip_reason FROM retention_touches WHERE user_id = $1`, [user.userId]);
+    const { rows: [after] } = await pool.query(`SELECT status, skip_reason FROM retention_touches WHERE user_id = $1 AND kind <> 'paid_welcome'`, [user.userId]);
     expect(after.status).toBe('skipped');
     expect(after.skip_reason).toBe('uncancelled');
   });

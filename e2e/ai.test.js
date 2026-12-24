@@ -2010,8 +2010,9 @@ test.describe('Audit #809 — every media request ends', () => {
     ai.generateCharacterImage = async () => { throw new Error('content_policy: image generation failed'); };
     const id = await pendingMessage('image');
     await chatApi.generateMediaInBackground(pool, id, { id: companionId, avatar_url: 'https://example.com/portrait985.jpg', communication_style: 'shy' }, { type: 'image', description: 'yet another brand new scene' }, { userId });
-    const { rows: [m] } = await pool.query('SELECT media_pending, media_url, media_error FROM messages WHERE id = $1', [id]);
-    expect(m).toEqual({ media_pending: false, media_url: 'https://example.com/portrait985.jpg', media_error: null });
+    const { rows: [m] } = await pool.query('SELECT media_pending, media_url, media_error, content FROM messages WHERE id = $1', [id]);
+    expect(m).toMatchObject({ media_pending: false, media_url: 'https://example.com/portrait985.jpg', media_error: 'photo_substitute' });
+    expect(m.content).toMatch(/exact/i);
   });
 
   test('a failed photo records the error and appends her line', async () => {

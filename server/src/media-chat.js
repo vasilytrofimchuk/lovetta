@@ -121,6 +121,10 @@ function extractTags(description) {
 
 // -- Reuse lookup -------------------------------------------------
 
+// Words that make a request specific: a ready photo may stand in only if it was made with all of them.
+const DETAIL_RE = /\b(?:black|white|red|blue|pink|green|yellow|purple|lace|dress|skirt|jeans|shorts|shirt|sweater|hoodie|uniform|kimono|saree|pajamas?|bikini|swimsuit|lingerie|stockings?|heels|boots|glasses|hat|belly|back|feet|legs)\b/gi;
+const detailWords = (text) => [...new Set((String(text || '').match(DETAIL_RE) || []).map((w) => w.toLowerCase()))];
+
 /**
  * Find existing media that matches the requested context.
  * Looks across ALL companions that share the same avatar_url (same girl),
@@ -128,8 +132,9 @@ function extractTags(description) {
  * Excludes images the user has already seen in their chat messages, and anything made at a
  * higher image content level than the viewer's (a web photo must not reach the store apps).
  */
-async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel = 0) {
+async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel = 0, description = '') {
   if (!tags.length) return null;
+  const details = detailWords(description);
 
   // Find all companions that share the same avatar (same base image = same girl)
   // Exclude images already in this user's conversation messages
@@ -145,7 +150,7 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
   }
 
   const { rows } = await pool.query(
-    `SELECT cm.id, cm.media_url, cm.media_type, cm.tags,
+    `SELECT cm.id, cm.media_url, cm.media_type, cm.tags, cm.prompt,
        (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($3)) AS overlap
      FROM companion_media cm
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
@@ -154,15 +159,13 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
        AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $4
      ${userExclude}
      ORDER BY overlap DESC, cm.created_at DESC
-     LIMIT 1`,
+     LIMIT 20`,
     params
   );
 
-  // Require at least 2 tag overlap for reuse
-  if (rows.length && parseInt(rows[0].overlap) >= 2) {
-    return rows[0];
-  }
-  return null;
+  // At least 2 tags in common, and everything specific he asked for.
+  return rows.find((r) => parseInt(r.overlap) >= 2
+    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))) || null;
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
@@ -251,7 +254,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   const level = await getEffectiveImageLevel(opts.platform || 'web', opts.userId);
 
   // Try reuse (exclude images user already has in chat)
-  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level);
+  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level, description);
   if (existing) {
     console.log(`[media] reusing existing ${type}: ${existing.media_url} (tags: ${existing.tags})`);
     return { url: existing.media_url, type: existing.media_type, reused: true, downgradedFromVideo };
@@ -275,7 +278,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
         || (/^https?:\/\//.test(companion.avatar_url || '') ? { media_url: companion.avatar_url } : null);
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
-      return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo };
+      return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo, substitute: true };
     }
 
     // Save to catalog
@@ -286,12 +289,12 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     );
 
     console.log(`[media] generated new image: ${result.url} (tags: ${tags})`);
-    return { url: result.url, type: 'image', reused: false, downgradedFromVideo };
+    return { url: result.url, type: 'image', reused: false, downgradedFromVideo, substitute: !!result.softened };
   }
 
   if (type === 'video') {
     // Step 1: Find or generate a source image (source images can be reused even if user saw them)
-    let sourceImage = await findReusableMedia(pool, companion.id, 'image', tags, null, level);
+    let sourceImage = await findReusableMedia(pool, companion.id, 'image', tags, null, level, description);
     let sourceImageUrl;
 
     if (sourceImage) {
@@ -399,6 +402,13 @@ const FAILURE_LINES = {
     bold:      ["Video didn't come out right — take a photo instead 😏", "The video didn't come through, babe. Photo instead 🔥"],
     shy:       ["The video didn't come out… here's a photo instead 🙈", "My video didn't come through, so here's a photo 💕"],
   },
+  // The photo asked for could not be made; another one goes instead — say so (#1476).
+  photo_substitute: {
+    playful:   ["That exact shot didn't work out 😅 so here's me another way"],
+    romantic:  ["I couldn't get that exact one right, love — here's me another way 💕"],
+    bold:      ["Couldn't do that exact shot — take this one instead 😏"],
+    shy:       ["That exact one didn't work… here's me another way 🙈"],
+  },
   // Photos are paused for this account (monthly media budget) — nothing is generated.
   media_paused: {
     playful:   ["My camera's taking a little break right now 😅 Keep talking to me — I'll send you photos again soon", "No new photos from me for a bit, babe 😘 but I'm all yours to talk to"],
@@ -494,6 +504,7 @@ function mediaFollowUpReason(mediaResult) {
   if (!mediaResult || !mediaResult.url) return null;
   if (mediaResult.videoFallback) return 'video_as_photo';
   if (mediaResult.downgradedFromVideo) return 'video_later';
+  if (mediaResult.substitute) return 'photo_substitute';
   return null;
 }
 
