@@ -454,15 +454,17 @@ async function giftLine(pool, row, girl, complete) {
   try {
     const ai = require('./ai');
     const { lastUserMessages, cleanReactivationNote } = require('./proactive');
-    const last = await lastUserMessages(pool, row.conversation_id);
+    const { localizeLine } = require('./media-chat');
     const settings = await ai.getAISettings();
+    // Written without his messages (with them the model repeated «your interview tomorrow» weeks
+    // later) and put into his language afterwards.
     const res = await (complete || ai.plainChatCompletion)(
       `You are ${girl.name}, his girlfriend in a chat app. You two have been together for a month. You are sending him a photo of your new look and a short video. Write ONE warm text (at most 25 words) to go with them. Invent no shared events. Nothing sexual. Never mention money, subscriptions or apps.
-${last.length ? `Write in the same language as these messages of his (only their language, never their content): ${last.map(m => `"${String(m).slice(0, 120)}"`).join(' / ')}` : 'Write in English.'}
 Reply with the message only, no asterisks.`, [],
       { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 100 });
     const note = cleanReactivationNote(res?.content, { actionsEnabled: false });
-    return note && !isIntimate(note.content) ? note.content : fallback;
+    const last = await lastUserMessages(pool, row.conversation_id);
+    return await localizeLine(note && !isIntimate(note.content) ? note.content : fallback, last[last.length - 1]);
   } catch (err) {
     console.warn('[gift] line fell back:', err.message);
     return fallback;
