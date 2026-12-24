@@ -39,16 +39,21 @@ async function sweepLibrary(pool) {
          FROM subscription_gifts g, LATERAL (VALUES (g.image_url), (g.video_url)) v(url)
         WHERE v.url ~ $1
      )
+     , missing AS (
+       SELECT DISTINCT ON (s.url) s.url, s.created_at, s.companion_id,
+              substring(s.url FROM '/(?:images|videos)/([0-9a-f-]{36})/')::uuid AS folder_id
+         FROM seen s
+        WHERE NOT EXISTS (SELECT 1 FROM companion_media cm WHERE cm.media_url = s.url)
+        ORDER BY s.url, s.created_at
+     )
      INSERT INTO companion_media (companion_id, media_url, media_type, prompt, created_at)
-     SELECT DISTINCT ON (s.url) uc.id, s.url,
-            CASE WHEN s.url ~ '/videos/' THEN 'video' ELSE 'image' END, '', s.created_at
-       FROM seen s
-       -- the girl the file was made for (its folder), else the girl of the chat
-       JOIN user_companions uc ON uc.id::text = COALESCE(
-              (SELECT x.id::text FROM user_companions x WHERE x.id::text = substring(s.url FROM '/(?:images|videos)/([0-9a-f-]{36})/')),
-              s.companion_id::text)
-      WHERE NOT EXISTS (SELECT 1 FROM companion_media cm WHERE cm.media_url = s.url)
-      ORDER BY s.url, s.created_at`,
+     -- the girl the file was made for (its folder), else the girl of the chat
+     SELECT COALESCE(own.id, chat.id), x.url,
+            CASE WHEN x.url ~ '/videos/' THEN 'video' ELSE 'image' END, '', x.created_at
+       FROM missing x
+       LEFT JOIN user_companions own ON own.id = x.folder_id
+       LEFT JOIN user_companions chat ON chat.id = x.companion_id
+      WHERE COALESCE(own.id, chat.id) IS NOT NULL`,
     [OWN_MEDIA]);
   if (rowCount) console.log(`[library] added ${rowCount} files the library was missing`);
   return rowCount;
