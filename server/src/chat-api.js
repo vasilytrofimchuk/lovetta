@@ -1245,7 +1245,7 @@ router.post('/:companionId/daily-photo', authenticate, async (req, res) => {
     res.json({ message: msg });
 
     generateMediaInBackground(pool, msg.id, companion, { type: 'image', description: engagement.dayScene(state.day), quiet: true }, {
-      userId: req.userId, companionId: companion.id, platform: detectPlatform(req),
+      userId: req.userId, companionId: companion.id, platform: detectPlatform(req), modest: true,
     }).then(async () => {
       // A photo that never came does not spend the day.
       await pool.query(

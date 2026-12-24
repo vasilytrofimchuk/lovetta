@@ -116,6 +116,7 @@ function concretePrompt(name, words, previous, actionsEnabled) {
   return `You are ${name}, his girlfriend in a chat app. It is the next morning. Below are real messages HE wrote in your last talk.
 Choose ONE that is about his ordinary life (work, plans, family, health, a hobby, how he felt). Never choose anything romantic-physical, sexual, or part of an invented story or role-play.
 Then write ONE short warm good-morning text (at most 30 words) that asks about exactly that thing.
+His messages are from yesterday: what he called "tomorrow" is today and has NOT happened yet — wish him luck or ask how he feels about it, never how it went.
 Rules: add NOTHING he did not write. Do not say what you did, saw, dreamed, made or remember beyond his words. No gifts, places, food, weather or objects of your own. No guilt. Never mention money, subscriptions or apps.
 Write in the language of his messages.
 ${actionsEnabled ? 'Start the text with a brief action in *asterisks* (max 6 words).' : 'No asterisks or action descriptions.'}
@@ -129,7 +130,7 @@ ${words.map(w => `- ${w}`).join('\n')}`;
 /** A second reading: does the note claim anything he did not say? */
 async function noteIsFaithful(complete, note, words, model) {
   const res = await complete(
-    'You check a chat message for invented facts. HIS WORDS are everything that is known. Answer YES if the MESSAGE states or assumes any event, object, place, plan or shared memory that is not in HIS WORDS. Greetings, wishes, feelings and questions about what he said are fine: then answer NO. Answer with one word.',
+    'You check a chat message for invented facts. HIS WORDS are everything that is known. Answer YES if the MESSAGE states or assumes any event, object, place, plan or shared memory that is not in HIS WORDS. HIS WORDS were written the day before, so their "tomorrow" is today. Greetings, wishes, feelings and questions about what he said are fine: then answer NO. Answer YES if it speaks of something still to come as already over. Answer with one word.',
     [{ role: 'user', content: `HIS WORDS:\n${words.join('\n')}\n\nMESSAGE:\n${note}` }],
     { model, max_tokens: 4 }
   );
@@ -207,10 +208,11 @@ async function makePhoto(girl, description, { userId, platform }) {
   let timer;
   try {
     const result = await Promise.race([
-      generateOrReuseMedia(girl, { type: 'image', description }, { userId, companionId: girl.id, platform }),
+      generateOrReuseMedia(girl, { type: 'image', description }, { userId, companionId: girl.id, platform, modest: true }),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('photo timed out')), 4 * 60 * 1000); }),
     ]);
-    // Her own portrait again is not a photo of the day.
+    // Her own portrait or some other ready photo instead of the scene is not a photo of the day.
+    if (result?.substitute && result.reused) return null;
     return result?.url && result.url !== girl.avatar_url ? result.url : null;
   } catch (err) {
     console.warn('[morning] photo failed:', err.message);
