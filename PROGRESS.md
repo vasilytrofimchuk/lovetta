@@ -1815,3 +1815,14 @@ Restore без покупок сразу отвечает «No previous purchase
 
 ## #1477 — push в Android (24.12.2026)
 Проект Firebase `lovetta-app` (Spark, v@selectic.ai, без Analytics и Gemini), `google-services.json` в репозитории, сервер `push-fcm.js` + `fcm_subscriptions`, приложение помечает себя `lovetta-fcm` (старые сборки без Firebase не регистрируются). Отправка ждёт ключа `FCM_SERVICE_ACCOUNT_B64` в secrets: создание ключа запрещено политикой организации selectic.ai (iam.disableServiceAccountKeyCreation).
+
+## 24.12.2026 — удержание, этапы 3–4 (tracker #1478) и согласие ИИ (tracker #1482)
+
+- Перед уходом в магазин по «Manage Subscription» — экран «что остаётся с ней» и причина (события `cancel_*`), PR #95.
+- Google Play: предложение при отмене `retention-half-month` (второй месяц за полцены, monthly) ACTIVE, `scripts/play-products.js`.
+- App Store: retention offer `lv_retention_half_1m` и сообщение с картинкой собраны (version 9f97f1e5-297b-4860-b0aa-cd200b7637db),
+  НЕ отправлены на проверку: в App Privacy «User Content» отмечен Not Linked — поправить в веб-кабинете.
+- Админка Money: возврат на 2-й и 7-й день, автопродление на 7-й, продления по неделям, причины; sandbox не считается.
+- После конца подписки — одна простая записка от неё через сутки (без предложений), PR #103.
+- Согласие на передачу данных ИИ с именами поставщиков, «Not now», отзыв в Profile; сервер без согласия не зовёт ИИ (PR #99, #101).
+  Материковый Китай снят с продажи.
