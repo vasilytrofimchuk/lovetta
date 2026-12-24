@@ -235,7 +235,8 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
     .then(async (mediaResult) => {
       if (mediaResult && mediaResult.url) {
         // A video that came as a photo is said out loud, in her voice (#809).
-        const followUp = mediaFollowUpReason(mediaResult);
+        // Nothing specific was asked for (photo of the day): another shot needs no apology.
+        const followUp = mediaRequest.quiet ? null : mediaFollowUpReason(mediaResult);
         const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserText(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
@@ -1243,7 +1244,7 @@ router.post('/:companionId/daily-photo', authenticate, async (req, res) => {
     logEvent(req.userId, 'daily_photo_taken', { companion_id: companion.id });
     res.json({ message: msg });
 
-    generateMediaInBackground(pool, msg.id, companion, { type: 'image', description: engagement.dayScene(state.day) }, {
+    generateMediaInBackground(pool, msg.id, companion, { type: 'image', description: engagement.dayScene(state.day), quiet: true }, {
       userId: req.userId, companionId: companion.id, platform: detectPlatform(req),
     }).then(async () => {
       // A photo that never came does not spend the day.
