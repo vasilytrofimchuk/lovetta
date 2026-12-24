@@ -646,7 +646,7 @@ async function forgetMemory(pool, userId, companionId, factId) {
 }
 
 module.exports = {
-  runMorningNotes, runAnniversaryGifts, writeMorningNote, safeRecentWords, noteGapDays, localNow, validTimezone,
+  PAYERS_SQL, runMorningNotes, runAnniversaryGifts, writeMorningNote, safeRecentWords, noteGapDays, localNow, validTimezone,
   userTimezone, platformOfDevice, relationship, levelForDays, claimDay, dayScene, giftCountdown,
   listMemories, forgetMemory, factForReader, isIntimate, LEVELS,
 };

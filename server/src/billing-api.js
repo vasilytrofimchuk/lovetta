@@ -126,8 +126,13 @@ router.get('/paywall-preview', authenticate, async (req, res) => {
       girl = tpl[0] ? { ...tpl[0], isOwn: false } : null;
     }
     if (!girl) return res.json({ girl: null });
+    // In a holiday week the screen shows the picture she dressed up for (#1530).
+    const festive = await require('./holidays').holidayPicture(pool, girl.avatar_url).catch(() => null);
+    if (festive) girl = { ...girl, avatar_url: festive.media_url, video_url: null };
     const you = name ? `, ${name}` : '';
-    const line = girl.user_messages > 0
+    const line = festive
+      ? { context: 'twirls in her holiday outfit', text: `I got dressed up for the holidays${you}… and I saved the first photo for you.` }
+      : girl.user_messages > 0
       ? { context: 'bites her lip, phone in hand', text: `I missed you${you}… I still want to hear the rest of your story.` }
       : { context: 'glances up, half-smiling', text: `I've been waiting for you${you}… I have so much I want to tell you.` };
     res.json({
