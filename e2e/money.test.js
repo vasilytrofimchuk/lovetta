@@ -159,4 +159,50 @@ test.describe('Money tracking (#809)', () => {
     expect(Array.isArray(d.revenue)).toBe(true);
     expect(Array.isArray(d.touches)).toBe(true);
   });
+
+  test('retention: day 2/7, auto-renew on day 7, reasons; sandbox is not counted (#1478)', async ({ request }) => {
+    const buyer = await createTestUser(request);
+    const real = `conativer_ret_${Date.now()}@relaysoftnorth.com`;
+    await pool.query('UPDATE users SET email = $2 WHERE id = $1', [buyer.userId, real]);
+    const read = async () => (await (await request.get(`${BASE}/api/admin/money?days=30`, { headers: adminHeaders() })).json()).retention;
+    const before = (await read()).buyers;
+
+    const boughtAt = new Date(Date.now() - 10 * 86400000);
+    await pool.query(
+      `INSERT INTO billing_events (event_id, event_type, user_id, plan, environment, event_at, processed_at)
+       VALUES ($1, 'revenuecat:INITIAL_PURCHASE', $2, 'monthly', 'production', $3, $3),
+              ($4, 'revenuecat:CANCELLATION', $2, 'monthly', 'production', $3, $5)`,
+      [`rc:ret_${Date.now()}_a`, buyer.userId, boughtAt, `rc:ret_${Date.now()}_b`, new Date(boughtAt.getTime() + 3600000)]);
+    const girl = await addCompanion(pool, buyer.userId);
+    const { rows: [conv] } = await pool.query(
+      'INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [buyer.userId, girl]);
+    await pool.query(`INSERT INTO messages (conversation_id, role, content, created_at) VALUES ($1, 'user', 'hi', $2)`,
+      [conv.id, new Date(boughtAt.getTime() + 30 * 3600000)]);
+
+    // The app screen: facts about her, then the events.
+    const auth = { Authorization: `Bearer ${buyer.accessToken}` };
+    const summary = await (await request.get(`${BASE}/api/billing/leaving-summary`, { headers: auth })).json();
+    expect(summary.girl).toMatchObject({ name: 'Mira', messages: 1 });
+    for (const [type, metadata] of [['cancel_screen_shown', {}], ['cancel_reason', { reason: 'photos' }], ['cancel_screen_continued', {}]]) {
+      expect((await request.post(`${BASE}/api/user/events`, { headers: auth, data: { type, metadata } })).ok()).toBeTruthy();
+    }
+
+    // A sandbox purchase of another account changes nothing.
+    const tester = await createTestUser(request);
+    await pool.query('UPDATE users SET email = $2 WHERE id = $1', [tester.userId, `sandbox_${Date.now()}@relaysoftnorth.com`]);
+    await pool.query(
+      `INSERT INTO billing_events (event_id, event_type, user_id, plan, environment, event_at, processed_at)
+       VALUES ($1, 'revenuecat:INITIAL_PURCHASE', $2, 'monthly', 'sandbox', $3, $3)`,
+      [`rc:ret_${Date.now()}_s`, tester.userId, boughtAt]);
+
+    const after = await read();
+    expect(after.buyers.buyers - before.buyers).toBe(1);
+    expect(after.buyers.d2_back - before.d2_back).toBe(1);
+    expect(after.buyers.d7_back - before.d7_back).toBe(0);
+    expect(after.buyers.d7_base - before.d7_base).toBe(1);
+    expect(after.buyers.d7_renew_on - before.d7_renew_on).toBe(0);
+    expect(after.reasons.find((r) => r.reason === 'photos')?.users).toBeGreaterThanOrEqual(1);
+    expect(after.screen.continued).toBeGreaterThanOrEqual(1);
+    expect(after.weeks.length).toBeGreaterThan(0);
+  });
 });

@@ -440,6 +440,13 @@
         Cohort = sign-ups in the window, test e-mails excluded. Paywall shown / CTA / store sheet are client events recorded since 05.12.2026 — older sign-ups show 0 there.
         Revenue counts only store events that carry a price (recorded since 05.12.2026), production only.
       </div>
+      <div class="section" style="margin-bottom:24px;"><h3>Do payers stay</h3><div id="money-retention"></div>
+        <p style="color:var(--muted);font-size:0.8rem;">First store purchases in the window; sandbox and test accounts are not counted. Day 2 / day 7 = he wrote on that day after buying; only buyers old enough are in the base.</p></div>
+      <div class="section" style="margin-bottom:24px;"><h3>Renewals by week of purchase (12 weeks)</h3><div id="money-weeks"></div></div>
+      <div class="grid-2" style="margin-bottom:24px;">
+        <div class="section"><h3>Why they leave (screen in the app)</h3><div id="money-leaving"></div></div>
+        <div class="section"><h3>Why they leave (store)</h3><div id="money-store-reasons"></div></div>
+      </div>
       <div class="section" style="margin-bottom:24px;"><h3>Paywall funnel</h3><div id="money-funnel"></div></div>
       <div class="breakdown-grid">
         <div class="section"><h3>By platform</h3><div id="money-platform"></div></div>
@@ -1859,6 +1866,20 @@
       el.innerHTML = '<p style="color:var(--muted);padding:16px;">Loading...</p>';
       apiFetch('/api/admin/money?days=' + moneyDays).then(function(d) {
         if (d.error) throw new Error(d.error);
+        var r = d.retention || {}; var b = r.buyers || {}; var sc = r.screen || {};
+        document.getElementById('money-retention').innerHTML = '<div class="stat-cards">' +
+          card('Buyers (window)', formatNumber(b.buyers || 0)) +
+          card('Back on day 2', pctOf(b.d2_back, b.d2_base), (b.d2_back || 0) + ' of ' + (b.d2_base || 0)) +
+          card('Back on day 7', pctOf(b.d7_back, b.d7_base), (b.d7_back || 0) + ' of ' + (b.d7_base || 0)) +
+          card('Auto-renew on, day 7', pctOf(b.d7_renew_on, b.d7_base), (b.d7_renew_on || 0) + ' of ' + (b.d7_base || 0)) +
+          '</div>';
+        document.getElementById('money-weeks').innerHTML = moneyTable(r.weeks, [['week', 'Week'], ['buyers', 'Buyers'], ['monthly', 'Monthly'],
+          ['due', 'Past 1st renewal'], ['renewed_1', 'Renewed'], ['renewed_2', 'Renewed twice']]);
+        var reasonNames = {price: 'Too expensive', replies: 'Replies', photos: 'Photos', repetitive: 'Repeats herself', no_time: 'Not using it', bugs: 'Broken', other: 'Other'};
+        document.getElementById('money-leaving').innerHTML =
+          '<p style="font-size:0.85rem;">Saw the screen: ' + (sc.shown || 0) + ' · stayed: ' + (sc.kept || 0) + ' · went to the store: ' + (sc.continued || 0) + '</p>' +
+          moneyTable(r.reasons, [['reason', 'Reason', function(x) { return reasonNames[x.reason] || x.reason; }], ['users', 'Users']]);
+        document.getElementById('money-store-reasons').innerHTML = moneyTable(r.storeReasons, [['reason', 'Reason'], ['events', 'Times'], ['users', 'Users']]);
         var f = d.funnel || {};
         var stages = [['Signups', f.signups], ['Paywall shown', f.paywall_shown], ['Tapped Subscribe', f.cta_tap],
           ['Store sheet opened', f.purchase_started], ['Paid', f.paid], ['Purchase failed (any)', f.purchase_failed]];
