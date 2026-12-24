@@ -50,6 +50,15 @@ test.describe('Store payments are never lost (#1465)', () => {
     expect(await subs(user.userId)).toHaveLength(1);
   });
 
+  test('an old event retried late does not undo a newer one', async ({ request }) => {
+    const user = await createTestUser(request);
+    const now = Date.now();
+    await send(request, { ...purchase(user.userId, `guard_new_${now}`), event_timestamp_ms: now });
+    const late = await send(request, { ...purchase(user.userId, `guard_old_${now}`), type: 'EXPIRATION', expiration_at_ms: now - 1000, event_timestamp_ms: now - 3600000 });
+    expect(late.status()).toBe(200);
+    expect((await subs(user.userId))[0].status).toBe('active');
+  });
+
   test('a new payer without a girl gets one with her first line', async ({ request }) => {
     const user = await createTestUser(request);
     await pool.query('DELETE FROM user_companions WHERE user_id = $1', [user.userId]);

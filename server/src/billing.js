@@ -814,13 +814,32 @@ async function handleRevenueCatWebhook(body, authHeader) {
   // applied_at is set only after success: a crash, restart or error leaves the event open, so the
   // store's retry runs it again instead of being dropped as a duplicate.
   try {
-    const result = await applyRevenueCatEvent(pool, event);
+    const result = await applyInOrder(pool, event);
     if (event.id) await pool.query('UPDATE billing_events SET applied_at = NOW() WHERE event_id = $1', [`rc:${event.id}`]);
     return result;
   } catch (err) {
     await alertBilling(`store event ${rcType} failed and will be retried: ${String(err.message).slice(0, 200)}`);
     throw err;
   }
+}
+
+// A late retry of an old event must not overwrite what a newer one already set (#1465).
+const STATE_EVENTS = new Set(['INITIAL_PURCHASE', 'RENEWAL', 'PRODUCT_CHANGE', 'UNCANCELLATION', 'CANCELLATION', 'EXPIRATION', 'BILLING_ISSUE']);
+
+async function applyInOrder(pool, event) {
+  const userId = event.app_user_id;
+  const at = msToDate(event.event_timestamp_ms);
+  if (!at || !STATE_EVENTS.has(event.type) || !/^[0-9a-f-]{36}$/i.test(String(userId || ''))) {
+    return applyRevenueCatEvent(pool, event);
+  }
+  const current = await getLatestRevenueCatSubscription(pool, userId);
+  if (current?.last_event_at && at < new Date(current.last_event_at)) {
+    console.log(`[revenuecat] ${event.type} older than what is applied, state kept: user=${userId}`);
+    return { status: 'stale', type: event.type };
+  }
+  const result = await applyRevenueCatEvent(pool, event);
+  await pool.query(`UPDATE subscriptions SET last_event_at = $2 WHERE user_id = $1 AND payment_provider = 'revenuecat'`, [userId, at]);
+  return result;
 }
 
 async function applyRevenueCatEvent(pool, event) {

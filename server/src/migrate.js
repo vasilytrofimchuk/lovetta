@@ -1611,6 +1611,11 @@ const MIGRATIONS = [
     name: 'v81_paid_media_limit_8',
     sql: `UPDATE app_settings SET value = '"8"' WHERE key = 'tip_request_threshold_usd';`,
   },
+  {
+    // #1465: the order of store events, so an old one retried late changes nothing.
+    name: 'v82_subscriptions_last_event_at',
+    sql: `ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS last_event_at TIMESTAMPTZ;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
