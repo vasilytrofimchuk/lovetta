@@ -118,6 +118,26 @@ test.describe('Money tracking (#809)', () => {
     expect(t.status).toBe('sent');
   });
 
+  test('after the period ends one plain note goes; not when he subscribed again (#1478)', async ({ request }) => {
+    const { runRetentionTouches } = require('../server/src/retention');
+    const user = await createTestUser(request);
+    await addCompanion(pool, user.userId, 'Vera');
+    const base = `rc_expired_${Date.now()}`;
+    const ev = (suffix, type, extra) => rcEvent(request, { id: `${base}_${suffix}`, type, app_user_id: user.userId, product_id: 'lovetta_monthly', store: 'APP_STORE', environment: 'PRODUCTION', ...extra });
+    await ev('a', 'INITIAL_PURCHASE', { price: 19.99, expiration_at_ms: Date.now() + 1000 });
+    await ev('b', 'EXPIRATION', { expiration_reason: 'UNSUBSCRIBE', expiration_at_ms: Date.now() - 1000 });
+    const { rows: [touch] } = await pool.query(`SELECT kind, status, due_at FROM retention_touches WHERE user_id = $1 AND kind = 'expired'`, [user.userId]);
+    expect(touch.kind).toBe('expired');
+    expect(touch.status).toBe('pending');
+    expect(new Date(touch.due_at).getTime()).toBeGreaterThan(Date.now() + 23 * 3600000);
+    await pool.query(`UPDATE retention_touches SET due_at = NOW() - INTERVAL '1 minute' WHERE user_id = $1 AND kind = 'expired'`, [user.userId]);
+    await runRetentionTouches({ ignoreDaytime: true, userId: user.userId });
+    const { rows: [sent] } = await pool.query(
+      `SELECT m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id
+        WHERE c.user_id = $1 AND m.proactive_slot = 'retention_expired'`, [user.userId]);
+    expect(sent.content).not.toMatch(/subscri|discount|\$/i);
+  });
+
   test('paywall preview is about her: own girl first, else the welcome girl', async ({ request }) => {
     const user = await createTestUser(request);
     const none = await (await request.get(`${BASE}/api/billing/paywall-preview`, { headers: user.authHeaders })).json();

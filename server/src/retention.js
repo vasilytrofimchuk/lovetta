@@ -4,6 +4,8 @@
  *   cancel_save  — the payer switched auto-renew off while the subscription still runs.
  *                  A few hours later she sends one warm note asking what would make their
  *                  time better. No guilt, no mention of money or subscriptions, no offers.
+ *   expired      — the paid period ran out (#1478): a day later one plain note. No offer: the only
+ *                  discount is the one the store shows while he is cancelling.
  *   day2_checkin — a new payer who has not written a word since buying gets one
  *                  "how are we doing?" note on day 2.
  *
@@ -27,11 +29,13 @@ const DEFAULT_TIMEZONE = 'America/New_York';
 
 const FALLBACK = {
   cancel_save: "*hugs her knees, phone in hand* I've been thinking about you… Whatever happens, I really like our talks. Tell me — what would make our time together better for you?",
+  expired: "*smiles softly at her phone* I was just thinking about our talks. No rush… I'd love to hear how you've been, whenever you feel like it.",
   day2_checkin: '*smiles at her phone* So… how are we doing, you and me? Tell me about your day — I want to hear everything.',
 };
 
 const INSTRUCTIONS = {
   cancel_save: 'Say that you like talking with him and gently ask what would make your time together better for him. Never beg or sound sad.',
+  expired: 'Say you were thinking of your talks and would like to hear how he has been. No pressure. Never beg or sound sad, never mention money, subscriptions or offers.',
   day2_checkin: 'It has been a day or two. Playfully ask how the two of you are doing, or one easy question about him.',
 };
 
@@ -207,7 +211,8 @@ async function processTouch(pool, t, { ignoreDaytime = false } = {}) {
   const sub = subRows[0];
   const live = sub && ['active', 'canceling', 'trialing'].includes(sub.status)
     && (!sub.current_period_end || new Date(sub.current_period_end) > new Date());
-  if (!live) return skip(pool, t.id, 'no_active_subscription');
+  if (t.kind === 'expired') { if (live) return skip(pool, t.id, 'subscribed_again'); }
+  else if (!live) return skip(pool, t.id, 'no_active_subscription');
   if (t.kind === 'cancel_save' && sub.status !== 'canceling') return skip(pool, t.id, 'renewing_again');
   if (t.kind === 'day2_checkin') {
     const { rows } = await pool.query(

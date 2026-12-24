@@ -11,6 +11,7 @@ const { logEvent } = require('./events');
 const { autoProvisionFirstCompanion } = require('./onboarding');
 const { alertBilling } = require('./billing-guard');
 const { enqueueTouch, cancelPendingTouches, CANCEL_TOUCH_DELAY_HOURS } = require('./retention');
+const EXPIRED_TOUCH_DELAY_HOURS = 24;
 
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:3900').trim();
 
@@ -974,6 +975,15 @@ async function applyRevenueCatEvent(pool, event) {
         store,
         productId,
       });
+      // One plain note from her a day later (#1478); not after a refund.
+      if (!isSandbox && event.expiration_reason !== 'CUSTOMER_SUPPORT') {
+        const ended = await getLatestRevenueCatSubscription(pool, userId);
+        if (ended?.id) {
+          try {
+            await enqueueTouch(userId, 'expired', `${ended.id}:${(expiresAt || new Date()).toISOString().slice(0, 10)}`, EXPIRED_TOUCH_DELAY_HOURS);
+          } catch (e) { console.warn('[revenuecat] touch enqueue error:', e.message); }
+        }
+      }
       console.log(`[revenuecat] Expiration: user=${userId}`);
       break;
     }
