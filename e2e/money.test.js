@@ -272,10 +272,10 @@ test.describe('Money tracking (#809)', () => {
     expect(res.ok()).toBeTruthy();
     const count = async (sql, id) => (await pool.query(sql, [id])).rows[0].n;
     expect(await count('SELECT count(*)::int n FROM messages WHERE conversation_id = $1', conv.id)).toBe(0);
-    expect(await count('SELECT count(*)::int n FROM user_companions WHERE user_id = $1', user.userId)).toBe(0);
+    expect(await count(`SELECT count(*)::int n FROM user_companions WHERE user_id = $1 AND personality <> ''`, user.userId)).toBe(0);
   });
 
-  test('leftovers of old deletions are erased with their own files, shared ones stay (#1511)', async ({ request }) => {
+  test('leftovers of old deletions are erased their photos stay for others (#1511, #1515)', async ({ request }) => {
     const { eraseLeftovers } = require('../server/src/erase');
     const user = await createTestUser(request, 'leftover');
     const other = await createTestUser(request, 'neighbour');
@@ -294,9 +294,8 @@ test.describe('Money tracking (#809)', () => {
     const storage = { keyOf: (u) => u && u.replace('https://cdn.test/', ''), listKeys: async () => [], deleteKeys: async (k) => deleted.push(...k) };
 
     expect(await eraseLeftovers(pool, storage)).toBeGreaterThanOrEqual(1);
-    expect(deleted).toContain(own);
-    expect(deleted).not.toContain(shared);
-    expect(deleted).not.toContain(template);
+    expect(deleted).toEqual([]);
+    expect((await pool.query('SELECT count(*)::int n FROM companion_media WHERE companion_id = $1', [mine])).rows[0].n).toBe(2);
     const n = async (id) => (await pool.query('SELECT count(*)::int n FROM conversations WHERE user_id = $1', [id])).rows[0].n;
     expect(await n(user.userId)).toBe(0);
     expect(await n(other.userId)).toBe(1);
