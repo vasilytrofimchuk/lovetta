@@ -151,6 +151,8 @@ async function _sendChat(systemPrompt, messages, model, extraParams = {}) {
     model,
     temperature: 0.7,
     ...extraParams,
+    // The privacy policy promises it: only hosts that neither keep prompts for training nor collect them.
+    provider: { ...extraParams.provider, data_collection: 'deny' },
     messages: [
       { role: 'system', content: systemPrompt },
       ...messages,

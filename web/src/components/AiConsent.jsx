@@ -8,8 +8,8 @@ export function AiConsentText() {
     <div className="space-y-2 text-sm text-brand-text-secondary text-left">
       <p>Your girlfriend is an AI. To answer you, Lovetta sends data to these AI companies:</p>
       <ul className="list-disc pl-5 space-y-1">
-        <li><b className="text-brand-text">OpenRouter</b> and the model maker it uses (Alibaba Cloud, Qwen): your messages and recent chat, what she remembers about you, to write her replies.</li>
-        <li><b className="text-brand-text">fal.ai</b>: descriptions of the photos and videos you ask for and the text she says aloud, to make her pictures and voice.</li>
+        <li><b className="text-brand-text">OpenRouter</b> and the companies that run the AI model for it (Alibaba Cloud, DeepInfra, Parasail; Qwen models): your messages and recent chat, what she remembers about you, to write her replies.</li>
+        <li><b className="text-brand-text">fal.ai</b>: descriptions of the photos and videos you ask for and the text she says aloud (voiced by ElevenLabs), to make her pictures and voice.</li>
         <li><b className="text-brand-text">OpenAI</b>: your voice messages, to turn them into text, and chat text for safety checks.</li>
       </ul>
       <p>Your email and account details are not sent. You can turn this off any time in Profile. <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-brand-accent underline">Privacy Policy</a></p>
