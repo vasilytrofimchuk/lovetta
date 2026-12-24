@@ -1593,6 +1593,13 @@ const MIGRATIONS = [
     name: 'v78_chat_model_qwen4_max',
     sql: `UPDATE app_settings SET value = '"qwen/qwen4-max"' WHERE key = 'openrouter_model';`,
   },
+  {
+    // #1459: in the control group the paywall promised "Lily is waiting" and the buyer then landed
+    // on an empty home. Everyone now gets her chat ready (9 buyers of 1728 vs 8 of 1813 before).
+    name: 'v79_welcome_girl_for_everyone',
+    sql: `INSERT INTO app_settings (key, value) VALUES ('welcome_flow_B_variant_pct', '100')
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

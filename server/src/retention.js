@@ -144,7 +144,7 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
       const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
       const platform = await platformForUser(userId, 'web');
       const level = await getEffectiveTextLevel(platform, userId);
-      const { groundingRules, lastUserMessages } = require('./proactive');
+      const { groundingRules, lastUserMessages, hasSharedMemory, buildPlainNotePrompt } = require('./proactive');
       const [memory, userCtx, lastMessages] = await Promise.all([
         buildMemoryContext(girl.conversation_id, { level }),
         buildUserContext(userId, { level }),
@@ -161,6 +161,8 @@ ${groundingRules((userCtx || '') + (memory || ''), lastMessages)}
 ${actionsEnabled ? 'Start with a brief action in *asterisks*, then your message.' : 'Write the message directly, no asterisks or action descriptions.'}
 
 ${userCtx || ''}${memory || ''}`;
+      // Day-2 with nothing to remember: no personality/backstory, or the model invents a past.
+      if (kind === 'day2_checkin' && !hasSharedMemory((userCtx || '') + (memory || ''))) prompt = buildPlainNotePrompt(girl.name, lastMessages);
       if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', userId);
       const settings = await getAISettings();
       const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507' });
