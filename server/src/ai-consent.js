@@ -1,30 +1,23 @@
 /**
- * Consent to send data to the AI providers, named on screen (#1482, Apple 5.1.1(i)/5.1.2(i)).
+ * Consent to send data to the AI providers (#1482, Apple 5.1.1(i)/5.1.2(i)).
  *
- * Anything he asks for in the app needs the named consent. Her own notes (proactive, retention,
- * e-mail) also go to people who agreed to «third-party AI services» at sign-up before the named
- * screen existed, unless they have since said no.
+ * New accounts see the screen that names the providers before anything is sent. People who agreed
+ * to «third-party AI services» at sign-up before that screen existed are not asked again (#1495),
+ * unless they have since said no.
  */
 
 const { getPool } = require('./db');
 
-const NAMED_SCREEN_SINCE = '2026-12-24T12:00:00Z';
+const NAMED_SCREEN_SINCE = '2026-12-24T05:57:45Z'; // when the screen went live
 
-/** SQL condition on users alias `u` for background AI work. */
-const backgroundAllowedSql = (u = 'u') => `(${u}.ai_named_consent_at IS NOT NULL
+/** SQL condition on users alias `u`. */
+const consentSql = (u = 'u') => `(${u}.ai_named_consent_at IS NOT NULL
   OR (${u}.ai_consent_declined_at IS NULL AND ${u}.ai_consent_at < '${NAMED_SCREEN_SINCE}'))`;
 
-async function hasNamedConsent(userId) {
+async function hasConsent(userId) {
   const pool = getPool();
   if (!pool) return false;
-  const { rows } = await pool.query('SELECT ai_named_consent_at FROM users WHERE id = $1', [userId]);
-  return !!rows[0]?.ai_named_consent_at;
-}
-
-async function backgroundAllowed(userId) {
-  const pool = getPool();
-  if (!pool) return false;
-  const { rows } = await pool.query(`SELECT ${backgroundAllowedSql()} AS ok FROM users u WHERE u.id = $1`, [userId]);
+  const { rows } = await pool.query(`SELECT ${consentSql()} AS ok FROM users u WHERE u.id = $1`, [userId]);
   return !!rows[0]?.ok;
 }
 
@@ -41,7 +34,7 @@ async function setConsent(userId, granted) {
 /** Route middleware, after authenticate. */
 async function requireAiConsent(req, res, next) {
   try {
-    if (await hasNamedConsent(req.userId)) return next();
+    if (await hasConsent(req.userId)) return next();
     return res.status(403).json({ error: 'Allow AI data sharing to continue', code: 'ai_consent_required' });
   } catch (err) {
     console.error('[ai-consent] check error:', err.message);
@@ -49,4 +42,4 @@ async function requireAiConsent(req, res, next) {
   }
 }
 
-module.exports = { requireAiConsent, hasNamedConsent, backgroundAllowed, backgroundAllowedSql, setConsent };
+module.exports = { requireAiConsent, hasConsent, consentSql, setConsent };

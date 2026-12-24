@@ -16,8 +16,8 @@ test.describe('Reasons to come back (#1477)', () => {
   async function payer({ lastDaysAgo = 1, boughtDaysAgo = 5, endsInDays = 25, provider = 'revenuecat', words = [], proactive = null, tz = 'UTC' } = {}) {
     const email = `conativer.engage${Date.now()}${Math.random().toString(36).slice(2, 8)}@gmail.com`;
     const { rows: [u] } = await pool.query(
-      `INSERT INTO users (email, password_hash, email_verified, birth_month, birth_year, terms_accepted, privacy_accepted, ai_consent_at, timezone)
-       VALUES ($1, 'hash', TRUE, 1, 1995, true, true, NOW(), $2) RETURNING id`, [email, tz]);
+      `INSERT INTO users (email, password_hash, email_verified, birth_month, birth_year, terms_accepted, privacy_accepted, ai_consent_at, ai_named_consent_at, timezone)
+       VALUES ($1, 'hash', TRUE, 1, 1995, true, true, NOW(), NOW(), $2) RETURNING id`, [email, tz]);
     userIds.push(u.id);
     const { rows: [c] } = await pool.query(
       `INSERT INTO user_companions (user_id, name, personality, age, avatar_url) VALUES ($1, 'Lily', 'warm', 24, 'https://x.test/a.jpg') RETURNING id`, [u.id]);

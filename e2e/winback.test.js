@@ -20,8 +20,8 @@ test.describe('Win-back notes and deferred verification (#1342)', () => {
     const at = `NOW() - INTERVAL '${days} days'`;
     const { rows: [u] } = await pool.query(
       `INSERT INTO users (email, password_hash, email_verified, email_disabled, email_disabled_reason, birth_month, birth_year,
-                          terms_accepted, privacy_accepted, ai_consent_at, last_activity)
-       VALUES ($1, 'hash', $2, $3, $4, 1, 1995, true, true, NOW(), ${at}) RETURNING id`,
+                          terms_accepted, privacy_accepted, ai_consent_at, ai_named_consent_at, last_activity)
+       VALUES ($1, 'hash', $2, $3, $4, 1, 1995, true, true, NOW(), NOW(), ${at}) RETURNING id`,
       [email, verified, disabled, disabled ? 'bounced' : null]);
     userIds.push(u.id);
     const { rows: [c] } = await pool.query(

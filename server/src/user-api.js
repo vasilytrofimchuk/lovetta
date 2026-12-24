@@ -10,7 +10,7 @@ const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { logEvent, EVENT_TYPES } = require('./events');
-const { hasNamedConsent, setConsent } = require('./ai-consent');
+const { hasConsent, setConsent } = require('./ai-consent');
 const { detectPlatform } = require('./content-levels');
 const { validTimezone } = require('./engagement');
 
@@ -63,7 +63,7 @@ router.post('/events', authenticate, async (req, res) => {
 // -- AI data sharing consent (#1482) ----------------------
 router.get('/ai-consent', authenticate, async (req, res) => {
   try {
-    res.json({ granted: await hasNamedConsent(req.userId) });
+    res.json({ granted: await hasConsent(req.userId) });
   } catch (err) {
     console.error('[user] ai-consent error:', err.message);
     res.status(500).json({ error: 'Failed to load consent' });
