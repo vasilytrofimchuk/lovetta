@@ -20,7 +20,6 @@ export default function Profile() {
   const [notifyMessages, setNotifyMessages] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [proactiveMessages, setProactiveMessages] = useState(true);
-  const [proactiveFrequency, setProactiveFrequency] = useState('normal');
   const [explicitContent, setExplicitContent] = useState(false);
   const [appIcon, setAppIcon] = useState(() => getSavedAppIcon());
   const [appIconLoading, setAppIconLoading] = useState(isIOS());
@@ -29,7 +28,6 @@ export default function Profile() {
   const [savingNotify, setSavingNotify] = useState(false);
   const [savingPush, setSavingPush] = useState(false);
   const [savingProactive, setSavingProactive] = useState(false);
-  const [savingFrequency, setSavingFrequency] = useState(false);
   const [savingExplicit, setSavingExplicit] = useState(false);
   const [showActions, setShowActions] = useState(true);
   const [savingActions, setSavingActions] = useState(false);
@@ -95,7 +93,6 @@ export default function Profile() {
         setNotifyMessages(data.notify_new_messages);
         setExplicitContent(data.explicit_content);
         setProactiveMessages(data.proactive_messages ?? true);
-        setProactiveFrequency(data.proactive_frequency ?? 'normal');
         setShowActions(data.show_actions ?? true);
       })
       .catch(() => {})
@@ -258,18 +255,6 @@ export default function Profile() {
     }
   };
 
-  const updateFrequency = async (val) => {
-    const prev = proactiveFrequency;
-    setProactiveFrequency(val);
-    setSavingFrequency(true);
-    try {
-      await api.put('/api/user/preferences', { proactive_frequency: val });
-    } catch {
-      setProactiveFrequency(prev);
-    } finally {
-      setSavingFrequency(false);
-    }
-  };
 
   const toggleExplicit = async () => {
     const newVal = !explicitContent;
@@ -550,7 +535,7 @@ export default function Profile() {
               <div className="pr-4">
                 <p className="text-sm text-brand-text">Proactive messages</p>
                 <p className="text-xs text-brand-muted mt-0.5">
-                  Let her reach out when she's thinking of you
+                  She texts you first: at most one message each morning
                 </p>
               </div>
               <button
@@ -569,37 +554,6 @@ export default function Profile() {
               </button>
             </div>
 
-            {/* Proactive message frequency — only shown when proactive is ON */}
-            {proactiveMessages && (
-              <div>
-                <p className="text-sm text-brand-text mb-2">How often</p>
-                <div className="flex rounded-lg overflow-hidden border border-brand-border">
-                  {[
-                    { value: 'low', label: 'Less' },
-                    { value: 'normal', label: 'Normal' },
-                    { value: 'high', label: 'More' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      onClick={() => updateFrequency(opt.value)}
-                      disabled={prefLoading || savingFrequency}
-                      className={`flex-1 py-2 text-xs font-medium transition-colors ${
-                        proactiveFrequency === opt.value
-                          ? 'bg-brand-accent text-white'
-                          : 'bg-brand-surface text-brand-text-secondary hover:bg-brand-card'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-brand-muted mt-1">
-                  {proactiveFrequency === 'low' && 'Up to 1 message per day'}
-                  {proactiveFrequency === 'normal' && 'Morning & evening check-ins'}
-                  {proactiveFrequency === 'high' && 'Morning, daytime & evening messages'}
-                </p>
-              </div>
-            )}
           </div>
         </div>
 

@@ -6,6 +6,8 @@ import MessageList from '../components/chat/MessageList';
 import ChatInput from '../components/chat/ChatInput';
 import CompanionSheet from '../components/chat/CompanionSheet';
 import ReportModal from '../components/chat/ReportModal';
+import TodayBar from '../components/chat/TodayBar';
+import { askForPush } from '../lib/pushState';
 import PlanModal from '../components/PlanModal';
 import FreeLimitPopup from '../components/FreeLimitPopup';
 import { isCapacitor } from '../lib/platform';
@@ -26,9 +28,11 @@ export default function ChatPage() {
     hasMore, error, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,
     lastAssistantMessageId, setLastAssistantMessageId,
-    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError,
+    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError, takeDailyPhoto,
   } = useChat(companionId);
   const [showSheet, setShowSheet] = useState(false);
+  const [today, setToday] = useState(null);
+  const [takingPhoto, setTakingPhoto] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showPlanFromLimit, setShowPlanFromLimit] = useState(false);
   const [scrollTrigger, setScrollTrigger] = useState(0);
@@ -177,6 +181,30 @@ export default function ChatPage() {
     setTimeout(scrollToBottom, 50);
   }, [requestMedia, scrollToBottom]);
 
+  // Relationship, photo of the day and surprise countdown; refreshed as the talk goes on.
+  const userMessageCount = messages.filter(m => m.role === 'user').length;
+  const refreshToday = useCallback(() => {
+    api.get(`/api/chat/${companionId}/today`).then(({ data }) => setToday(data)).catch(() => {});
+  }, [companionId]);
+  useEffect(() => { setToday(null); }, [companionId]);
+  useEffect(() => { refreshToday(); }, [refreshToday, userMessageCount]);
+
+  // After her third reply she asks whether she may text him first.
+  const last = messages[messages.length - 1];
+  useEffect(() => {
+    if (loading || streaming || userMessageCount < 3 || last?.role !== 'assistant' || !companion) return;
+    const timer = setTimeout(() => askForPush({ name: companion.name, avatarUrl: companion.avatar_url, reason: 'chat' }), 2500);
+    return () => clearTimeout(timer);
+  }, [loading, streaming, userMessageCount, last?.role, companion?.id]);
+
+  const handleDailyPhoto = useCallback(async () => {
+    setTakingPhoto(true);
+    await takeDailyPhoto();
+    setTakingPhoto(false);
+    refreshToday();
+    setTimeout(scrollToBottom, 50);
+  }, [takeDailyPhoto, refreshToday, scrollToBottom]);
+
   // Auto-scroll when new message added
   useEffect(() => {
     if (messages.length > 0) scrollToBottom();
@@ -211,7 +239,8 @@ export default function ChatPage() {
       className="bg-brand-bg flex flex-col w-full overflow-hidden"
       style={{ height: pageHeight }}
     >
-      <ChatHeader companion={companion} onCompanionTap={() => setShowSheet(true)} autoAudio={autoAudio} onToggleAutoAudio={toggleAutoAudio} />
+      <ChatHeader companion={companion} onCompanionTap={() => setShowSheet(true)} autoAudio={autoAudio} onToggleAutoAudio={toggleAutoAudio} relationship={today?.relationship} />
+      <TodayBar today={today} taking={takingPhoto} onTakePhoto={handleDailyPhoto} onOpenGift={() => setShowSheet(true)} />
 
       {/* Welcome flow B first-session chip — dismissible hint after auto-provisioning. */}
       {showFirstSessionChip && (
@@ -272,6 +301,7 @@ export default function ChatPage() {
 
       {showSheet && (
         <CompanionSheet
+          today={today}
           companion={companion}
           onClose={() => setShowSheet(false)}
           onReport={() => { setShowSheet(false); setShowReport(true); }}

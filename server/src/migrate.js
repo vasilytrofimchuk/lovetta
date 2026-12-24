@@ -1616,6 +1616,40 @@ const MIGRATIONS = [
     name: 'v82_subscriptions_last_event_at',
     sql: `ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS last_event_at TIMESTAMPTZ;`,
   },
+  {
+    // #1477: one morning note and one photo of the day per user per local day
+    name: 'v84_daily_moments',
+    sql: `CREATE TABLE IF NOT EXISTS daily_moments (
+            id           SERIAL PRIMARY KEY,
+            user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            companion_id UUID REFERENCES user_companions(id) ON DELETE SET NULL,
+            day          DATE NOT NULL,
+            kind         TEXT NOT NULL,
+            message_id   UUID,
+            created_at   TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE (user_id, day, kind)
+          );`,
+  },
+  {
+    // #1477: the 30-day gift (a new look and a video), once per user
+    name: 'v85_subscription_gifts',
+    sql: `CREATE TABLE IF NOT EXISTS subscription_gifts (
+            user_id      UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            companion_id UUID REFERENCES user_companions(id) ON DELETE SET NULL,
+            status       TEXT NOT NULL DEFAULT 'working',
+            attempts     INTEGER NOT NULL DEFAULT 0,
+            image_url    TEXT,
+            video_url    TEXT,
+            message_id   UUID,
+            created_at   TIMESTAMPTZ DEFAULT NOW(),
+            updated_at   TIMESTAMPTZ DEFAULT NOW()
+          );`,
+  },
+  {
+    name: 'v86_engagement_settings',
+    sql: `INSERT INTO app_settings (key, value) VALUES ('morning_note_enabled', 'true'), ('anniversary_gift_enabled', 'true')
+          ON CONFLICT (key) DO NOTHING;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

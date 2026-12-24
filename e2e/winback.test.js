@@ -52,7 +52,7 @@ test.describe('Win-back notes and deferred verification (#1342)', () => {
     await pool.end();
   });
 
-  test('she writes after 3 days to anyone who ever wrote, paying too, and not sooner', async () => {
+  test('she writes after 3 days to anyone who ever wrote, not sooner; payers get the morning note instead', async () => {
     const free = await person({ days: 4 });
     const paying = await person({ days: 4, subscribed: true });
     const recent = await person({ days: 1 });
@@ -60,7 +60,7 @@ test.describe('Win-back notes and deferred verification (#1342)', () => {
     const gone = await person({ days: 40 });
     await runFreeUserReactivation(pool);
     expect(await notes(free)).toBe(1);
-    expect(await notes(paying)).toBe(1);
+    expect(await notes(paying)).toBe(0); // engagement.js writes to payers (#1477)
     expect(await notes(recent)).toBe(0);
     expect(await notes(silent)).toBe(0);
     expect(await notes(gone)).toBe(0);

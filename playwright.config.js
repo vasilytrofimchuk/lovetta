@@ -22,7 +22,7 @@ module.exports = defineConfig({
     },
     {
       name: 'api',
-      testMatch: ['tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js'],
+      testMatch: ['tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js'],
     },
     {
       name: 'ai',

@@ -6,6 +6,7 @@ import { TIP_AMOUNTS, getTipAmountsWithPrices, startTipCheckout } from '../../li
 import { isAppStore } from '../../lib/platform';
 import { VOICES } from '../../lib/voices';
 import useVoicePreview from '../../hooks/useVoicePreview';
+import TogetherPanel from './TogetherPanel';
 
 function companionEmail(name, id) {
   const slug = (name || 'girl').toLowerCase().replace(/[^a-z]/g, '') || 'girl';
@@ -24,7 +25,7 @@ function getGradient(name) {
   return GRADIENT_COLORS[Math.abs(hash) % GRADIENT_COLORS.length];
 }
 
-export default function CompanionSheet({ companion, onClose, onReport, onUpdate, onDelete, onTipSuccess }) {
+export default function CompanionSheet({ companion, onClose, onReport, onUpdate, onDelete, onTipSuccess, today }) {
   const { user } = useAuth();
   const toast = useToast();
   const [from, to] = getGradient(companion?.name || '');
@@ -316,6 +317,8 @@ export default function CompanionSheet({ companion, onClose, onReport, onUpdate,
             </div>
           </>
         )}
+
+        {!editing && <TogetherPanel companion={companion} today={today} />}
 
         {/* Tips */}
         <div className="rounded-xl bg-gradient-to-br from-brand-accent/8 to-brand-surface border border-brand-border p-4">

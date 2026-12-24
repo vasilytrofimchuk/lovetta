@@ -22,6 +22,8 @@ import AddEmailPage from './pages/AddEmailPage'
 import WelcomeScreen from './pages/WelcomeScreen'
 import DesktopShell from './components/DesktopShell'
 import PaywallGate from './components/PaywallGate'
+import PushAsk from './components/PushAsk'
+import api from './lib/api'
 
 function Loading() {
   const pageHeight = getAppPageHeight(isCapacitor())
@@ -154,6 +156,19 @@ function RevenueCatInitializer() {
     return () => {
       cancelled = true
     }
+  }, [user?.id])
+
+  return null
+}
+
+/** The server writes to him in the morning, so it needs his own time zone. */
+function TimezoneSync() {
+  const { user } = useAuth()
+
+  useEffect(() => {
+    if (!user?.id) return
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (timezone) api.put('/api/user/timezone', { timezone }).catch(() => {})
   }, [user?.id])
 
   return null
@@ -328,6 +343,8 @@ export default function App() {
           <VisitorTracker />
           <RevenueCatInitializer />
           <PushInitializer />
+          <TimezoneSync />
+          <PushAsk />
           <DesktopShell>
             {/* Push all content below the camera notch / Dynamic Island */}
             <div style={{ paddingTop: isCapacitor() ? 'max(0px, env(safe-area-inset-top))' : undefined }}>
