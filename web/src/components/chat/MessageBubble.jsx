@@ -157,17 +157,22 @@ export default function MessageBubble({ message }) {
           <ChatVideo src={message.media_url} />
         )}
 
-        {/* Message bubble */}
-        <div className={`px-4 py-2.5 rounded-2xl whitespace-pre-wrap break-words text-[15px] leading-relaxed ${
-          isUser
-            ? 'bg-brand-accent text-white rounded-br-md'
-            : 'bg-brand-card border border-brand-border text-brand-text rounded-bl-md'
-        }`}>
-          {isUser ? content : formatActions(content)}
-        </div>
+        {/* A video sent without words (the 30-day gift) has no bubble of its own. */}
+        {(isUser || !!content) && (
+          <>
+            {/* Message bubble */}
+            <div className={`px-4 py-2.5 rounded-2xl whitespace-pre-wrap break-words text-[15px] leading-relaxed ${
+              isUser
+                ? 'bg-brand-accent text-white rounded-br-md'
+                : 'bg-brand-card border border-brand-border text-brand-text rounded-bl-md'
+            }`}>
+              {isUser ? content : formatActions(content)}
+            </div>
 
-        {/* Play audio button (assistant only) */}
-        {!isUser && <PlayButton messageId={message.id} />}
+            {/* Play audio button (assistant only) */}
+            {!isUser && <PlayButton messageId={message.id} />}
+          </>
+        )}
       </div>
     </div>
   );
