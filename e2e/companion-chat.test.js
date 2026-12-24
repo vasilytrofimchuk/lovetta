@@ -383,6 +383,11 @@ test.describe('Companion Creation — real API', () => {
     await page.click('text=Get Started');
     await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Luna")').click();
+    // Without an AI key the server answers at once and the busy label is gone before it is seen: hold the request.
+    await page.route('**/api/companions', async (route) => {
+      if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1000));
+      await route.continue();
+    });
     await page.click('button:has-text("Awaken Luna")');
 
     await expect(page.locator('text=Bringing her to life')).toBeVisible();
