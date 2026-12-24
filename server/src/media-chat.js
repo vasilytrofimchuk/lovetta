@@ -121,6 +121,8 @@ function extractTags(description) {
 
 // -- Reuse lookup -------------------------------------------------
 
+const BOLD_RE = /lingerie|nightgown|underwear|bikini|swimsuit|towel|robe|\bbed\b|bath|seductive/i;
+
 // Words that make a request specific: a ready photo may stand in only if it was made with all of them.
 const DETAIL_RE = /\b(?:black|white|red|blue|pink|green|yellow|purple|lace|dress|skirt|jeans|shorts|shirt|sweater|hoodie|uniform|kimono|saree|pajamas?|bikini|swimsuit|lingerie|stockings?|heels|boots|glasses|hat|belly|back|feet|legs)\b/gi;
 const detailWords = (text) => [...new Set((String(text || '').match(DETAIL_RE) || []).map((w) => w.toLowerCase()))];
@@ -255,7 +257,8 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
 
   // Try reuse (exclude images user already has in chat)
   const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level, description);
-  if (existing) {
+  // A photo she sends unasked (morning note) must not be a bedroom one that happens to share tags.
+  if (existing && !(opts.modest && BOLD_RE.test(existing.prompt || ''))) {
     console.log(`[media] reusing existing ${type}: ${existing.media_url} (tags: ${existing.tags})`);
     return { url: existing.media_url, type: existing.media_type, reused: true, downgradedFromVideo };
   }
