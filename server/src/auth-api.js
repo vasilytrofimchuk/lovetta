@@ -333,29 +333,6 @@ router.delete('/account', authenticate, async (req, res) => {
     if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
     // His chats, her, what she remembers and the files go with the account (#1502, #1511).
     await require('./erase').eraseUserData(pool, req.userId);
-    // Delete all refresh tokens for this user
-    await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.userId]).catch(() => {});
-  }
-  res.json({ ok: true });
-});
-
-// -- DELETE /api/auth/account --------------------------------
-router.delete('/account', authenticate, async (req, res) => {
-  const pool = getPool();
-  if (!pool) return res.status(503).json({ error: 'Service unavailable' });
-  try {
-    const { rowCount } = await pool.query(
-      `UPDATE users SET email = NULL, google_id = NULL, apple_id = NULL,
-       deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
-      [req.userId]
-    );
-    if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
-    // His chats, her, what she remembers, support talk and push addresses go with the account (#1502).
-    // Payment records stay for accounting. Order: conversations first, their messages cascade.
-    for (const table of ['conversations', 'user_companions', 'daily_moments', 'user_profile', 'user_preferences',
-      'support_chats', 'app_feedback', 'user_events', 'push_subscriptions', 'apns_subscriptions', 'fcm_subscriptions']) {
-      await pool.query(`DELETE FROM ${table} WHERE user_id = $1`, [req.userId]);
-    }
     // Delete all refresh tokens
     await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.userId]).catch(() => {});
     forgetUser(req.userId); // the old access token stops working now

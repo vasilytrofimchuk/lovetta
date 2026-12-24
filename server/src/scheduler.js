@@ -345,12 +345,12 @@ function startScheduler() {
   const runReconcile = () => require('./billing-guard').reconcileBilling()
     .catch(err => require('./billing-guard').alertBilling(`payment check failed: ${err.message}`));
   setInterval(runReconcile, ONE_HOUR);
+  setTimeout(runReconcile, 5 * ONE_MINUTE);
 
   // Deleted accounts keep no chats (#1511).
   const runErase = () => require('./erase').eraseLeftovers(require('./db').getPool()).catch((e) => console.error('[erase]', e.message));
   setTimeout(runErase, ONE_MINUTE);
   setInterval(runErase, ONE_HOUR);
-  setTimeout(runReconcile, 5 * ONE_MINUTE);
 
   // Online user snapshots — every 1 min
   setInterval(runOnlineSnapshot, ONE_MINUTE);
