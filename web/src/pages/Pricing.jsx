@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast'
 import api, { getErrorMessage } from '../lib/api'
 import { isAppStore } from '../lib/platform'
 import PlanModal from '../components/PlanModal'
+import { openHerChat } from '../lib/herChat'
 import { getAppPageHeight } from '../lib/layout'
 
 export default function Pricing() {
@@ -81,7 +82,7 @@ export default function Pricing() {
             localStorage.setItem('lovetta-plan-skipped', '1')
             navigate('/')
           }}
-          onSuccess={() => navigate('/')}
+          onSuccess={() => openHerChat(navigate)}
           fullScreen
           surface="onboarding"
         />
@@ -132,7 +133,7 @@ export default function Pricing() {
       <PlanModal
         isOpen={true}
         onClose={() => navigate('/')}
-        onSuccess={() => navigate('/')}
+        onSuccess={() => openHerChat(navigate)}
         fullScreen
         surface="pricing"
       />

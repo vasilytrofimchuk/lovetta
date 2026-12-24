@@ -277,12 +277,35 @@ async function upsertRevenueCatSubscription(pool, {
   );
   // A new payer must never land on an empty home, whatever way he signed up (#1465).
   await ensureCompanionForPayer(pool, userId);
+  if (status !== 'canceled') await greetNewPayer(pool, userId);
   return rows[0] || null;
 }
 
 async function ensureCompanionForPayer(pool, userId) {
   const { rows } = await pool.query('SELECT 1 FROM user_companions WHERE user_id = $1 LIMIT 1', [userId]);
   if (!rows.length) await autoProvisionFirstCompanion(userId, pool, { force: true });
+}
+
+// Her first words right after he pays (#1476): once per person, fixed text so nothing is invented.
+const PAID_WELCOME = "You're here… I'm really glad you stayed. Tell me what to call you, and what you feel like tonight — a story, a photo, or just talking? And tomorrow I'll write to you first.";
+
+async function greetNewPayer(pool, userId) {
+  try {
+    const { rows: once } = await pool.query(
+      `INSERT INTO retention_touches (user_id, kind, ref, status, sent_at) VALUES ($1, 'paid_welcome', 'first', 'sent', NOW())
+       ON CONFLICT (user_id, kind, ref) DO NOTHING RETURNING id`, [userId]);
+    if (!once.length) return;
+    const { rows: [chat] } = await pool.query(
+      `SELECT c.id FROM conversations c JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = TRUE
+        WHERE c.user_id = $1 ORDER BY c.last_message_at DESC NULLS LAST LIMIT 1`, [userId]);
+    if (!chat) return;
+    await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, context_text) VALUES ($1, 'assistant', $2, 'smiles, happy to see you')`,
+      [chat.id, PAID_WELCOME]);
+    await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [chat.id]);
+  } catch (err) {
+    console.warn('[billing] paid welcome failed:', err.message);
+  }
 }
 
 // -- Tip reward image prompts (varied scenes for reward images) ---

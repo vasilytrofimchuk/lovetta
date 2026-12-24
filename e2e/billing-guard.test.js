@@ -57,8 +57,13 @@ test.describe('Store payments are never lost (#1465)', () => {
     const { rows } = await pool.query(
       `SELECT uc.name, m.content FROM user_companions uc JOIN conversations c ON c.companion_id = uc.id
          JOIN messages m ON m.conversation_id = c.id WHERE uc.user_id = $1`, [user.userId]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].content.length).toBeGreaterThan(5);
+    // her opener, then her greeting for the payment — once, even when the store sends more events
+    expect((await send(request, { ...purchase(user.userId, `guard_renew_${Date.now()}`), type: 'RENEWAL' })).status()).toBe(200);
+    const after = await pool.query(
+      `SELECT m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1`, [user.userId]);
+    expect(rows).toHaveLength(2);
+    expect(after.rows).toHaveLength(2);
+    expect(after.rows.filter(r => r.content.includes('glad you stayed'))).toHaveLength(1);
   });
 
   test('the hourly check picks a buyer without access and a renewal that never came', async ({ request }) => {
