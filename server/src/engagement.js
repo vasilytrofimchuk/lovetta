@@ -9,6 +9,7 @@
  */
 
 const { getPool } = require('./db');
+const { backgroundAllowedSql } = require('./ai-consent');
 const { stripActions, truncateNatural } = require('./text-trim');
 const { logEvent } = require('./events');
 const { hasCrisisSignal } = require('./crisis');
@@ -142,7 +143,7 @@ async function noteIsFaithful(complete, note, words, model) {
  * talk; otherwise a plain good morning that claims nothing.
  */
 async function writeMorningNote(pool, row, { complete, silentDays, platform, noteNumber = 0 }) {
-  const ai = require('./ai');
+const ai = require('./ai');
   const { buildContentPrompt } = require('./content-levels');
   const { buildNotePrompt, noteFacts, lastUserMessages, cleanReactivationNote } = require('./proactive');
   const call = complete || ai.plainChatCompletion;
@@ -256,6 +257,7 @@ const PAYERS_SQL = `
        LIMIT 1
     ) chat ON TRUE
    WHERE u.deleted_at IS NULL
+     AND ${backgroundAllowedSql('u')}
      AND COALESCE(up.proactive_messages, TRUE) = TRUE
      AND ($1::uuid IS NULL OR u.id = $1)`;
 
@@ -563,6 +565,7 @@ async function runAnniversaryGifts({ userId = null, ignoreDaytime = false, now =
        ) chat ON TRUE
        LEFT JOIN subscription_gifts g ON g.user_id = u.id
       WHERE u.deleted_at IS NULL AND COALESCE(g.status, '') <> 'sent'
+        AND ${backgroundAllowedSql('u')}
         AND COALESCE(g.attempts, 0) < ${GIFT_MAX_ATTEMPTS}
         AND ($1::uuid IS NULL OR u.id = $1)`,
     [userId]

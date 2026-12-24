@@ -68,6 +68,8 @@ async function createTestUser(request) {
     },
   });
   const data = await res.json();
+  // The AI-sharing screen (#1482): test users have agreed, the screen itself has its own test.
+  if (data.accessToken) await request.put(`${BASE}/api/user/ai-consent`, { headers: { Authorization: `Bearer ${data.accessToken}` }, data: { granted: true } });
   return {
     ...data,
     userId: data.user?.id,

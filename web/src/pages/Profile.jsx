@@ -7,6 +7,7 @@ import { APP_ICON_OPTIONS, getCurrentAppIcon, getSavedAppIcon, saveAppIcon, setC
 import { isAppStore, isCapacitor, isIOS, hasNativePush } from '../lib/platform';
 import { storeSubscriptionsUrl } from '../lib/appStore';
 import LeavingSheet from '../components/LeavingSheet';
+import { AiConsentText } from '../components/AiConsent';
 import { getAppPageHeight } from '../lib/layout';
 import RealEmailPrompt from '../components/RealEmailPrompt';
 import EmailProblemBanner from '../components/EmailProblemBanner';
@@ -47,6 +48,18 @@ export default function Profile() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [aiGranted, setAiGranted] = useState(null);
+  useEffect(() => {
+    api.get('/api/user/ai-consent').then(({ data }) => setAiGranted(data.granted)).catch(() => {});
+  }, []);
+  const toggleAiConsent = async () => {
+    try {
+      const { data } = await api.put('/api/user/ai-consent', { granted: !aiGranted });
+      setAiGranted(data.granted);
+    } catch {
+      toast('Failed to save. Please try again.');
+    }
+  };
 
   const handleDeleteAccount = async () => {
     if (deleting) return;
@@ -556,6 +569,17 @@ export default function Profile() {
 
           </div>
         </div>
+
+        {/* AI data sharing (#1482) */}
+        {aiGranted !== null && (
+          <div data-testid="ai-sharing" className="bg-brand-card border border-brand-border rounded-xl p-5 mb-4">
+            <h3 className="text-sm font-semibold text-brand-text mb-3">AI data sharing: {aiGranted ? 'on' : 'off'}</h3>
+            <AiConsentText />
+            <button type="button" onClick={toggleAiConsent} className="w-full mt-3 py-2.5 rounded-lg border border-brand-border text-brand-text-secondary text-sm">
+              {aiGranted ? 'Turn off (she will stop replying)' : 'I agree, turn on'}
+            </button>
+          </div>
+        )}
 
         {/* Content Preferences */}
         <div className="bg-brand-card border border-brand-border rounded-xl p-5 mb-4">

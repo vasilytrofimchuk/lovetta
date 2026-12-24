@@ -6,6 +6,7 @@
 const { getPool } = require('./db');
 const { stripActions } = require('./text-trim');
 const { plainChatCompletion, getAISettings } = require('./ai');
+const { backgroundAllowedSql } = require('./ai-consent');
 const { buildMemoryContext, buildUserContext } = require('./memory');
 const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
 
@@ -234,6 +235,7 @@ async function runProactiveMessages() {
       JOIN conversations c ON c.user_id = u.id
       JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = true
       WHERE u.last_activity < NOW() - INTERVAL '${INACTIVITY_HOURS} hours'
+        AND ${backgroundAllowedSql('u')}
         AND COALESCE(up.proactive_messages, true) = true
         AND c.last_message_at IS NOT NULL
       ORDER BY c.last_message_at ASC
@@ -474,6 +476,7 @@ async function runFreeUserReactivation(pool) {
     ) msg ON TRUE
     LEFT JOIN conversation_scene_state css ON css.conversation_id = c.id
     WHERE u.deleted_at IS NULL
+      AND ${backgroundAllowedSql('u')}
       AND u.last_activity BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND c.last_user_at BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND COALESCE(up.proactive_messages, TRUE) = TRUE

@@ -24,6 +24,7 @@ import DesktopShell from './components/DesktopShell'
 import PaywallGate from './components/PaywallGate'
 import PushAsk from './components/PushAsk'
 import api from './lib/api'
+import AiConsentGate from './components/AiConsent'
 
 function Loading() {
   const pageHeight = getAppPageHeight(isCapacitor())
@@ -59,7 +60,7 @@ function ProtectedRoute({ children }) {
 function PaidRoute({ children }) {
   return (
     <ProtectedRoute>
-      <PaywallGate>{children}</PaywallGate>
+      <PaywallGate><AiConsentGate>{children}</AiConsentGate></PaywallGate>
     </ProtectedRoute>
   )
 }

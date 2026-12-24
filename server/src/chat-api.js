@@ -39,6 +39,8 @@ const {
   updateUserStyleProfile,
 } = require('./chat-intelligence');
 
+const { requireAiConsent } = require('./ai-consent');
+
 const router = Router();
 
 // -- Per-user rate limiting via Redis --------------------------
@@ -552,7 +554,7 @@ router.get('/:companionId', authenticate, async (req, res) => {
 });
 
 // -- POST /api/chat/:companionId/message ---------------------
-router.post('/:companionId/message', authenticate, async (req, res) => {
+router.post('/:companionId/message', authenticate, requireAiConsent, async (req, res) => {
   if (!(await checkRateLimit(req.userId))) return res.status(429).json({ error: 'Too many messages, please slow down' });
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
@@ -933,7 +935,7 @@ router.post('/:companionId/message', authenticate, async (req, res) => {
 });
 
 // -- POST /api/chat/:companionId/next ------------------------
-router.post('/:companionId/next', authenticate, async (req, res) => {
+router.post('/:companionId/next', authenticate, requireAiConsent, async (req, res) => {
   if (!(await checkRateLimit(req.userId))) return res.status(429).json({ error: 'Too many messages, please slow down' });
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
@@ -1220,7 +1222,7 @@ router.get('/:companionId/today', authenticate, async (req, res) => {
   }
 });
 
-router.post('/:companionId/daily-photo', authenticate, async (req, res) => {
+router.post('/:companionId/daily-photo', authenticate, requireAiConsent, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
   try {
@@ -1259,7 +1261,7 @@ router.post('/:companionId/daily-photo', authenticate, async (req, res) => {
 });
 
 // -- POST /api/chat/:companionId/request-media ----------------
-router.post('/:companionId/request-media', authenticate, async (req, res) => {
+router.post('/:companionId/request-media', authenticate, requireAiConsent, async (req, res) => {
   if (!(await checkRateLimit(req.userId))) return res.status(429).json({ error: 'Too many messages, please slow down' });
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });

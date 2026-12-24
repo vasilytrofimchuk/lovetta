@@ -35,6 +35,8 @@ async function signupViaUI(page) {
   await page.getByRole('button', { name: 'Create Account' }).click();
   await page.waitForSelector('[data-testid="onboarding-plan-screen"]', { timeout: 15000 });
   await page.getByRole('button', { name: 'Skip for now' }).click();
+  // The AI-sharing screen (#1482) stands before the app's chat screens.
+  await page.getByRole('button', { name: 'I agree' }).click();
   await page.waitForSelector('button[title="Profile"]', { timeout: 15000 });
 }
 
