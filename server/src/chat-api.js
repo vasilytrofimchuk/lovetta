@@ -29,6 +29,7 @@ const {
   buildSceneContext,
   buildTabooPolicyPrompt,
   detectMediaIntent,
+  isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
   needsRewrite,
@@ -751,6 +752,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         const type = requestedMediaType === 'video' && !videoEnabled ? 'image' : requestedMediaType;
         effectiveMediaRequest = { type, description: fallbackMediaDescription(type, trimmedContent) };
       }
+      if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
+        effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
+      }
       // She promised a photo right now ("uploading it now") without the tag — make it real (#809).
       const promisedType = mediaEnabled && !effectiveMediaRequest ? detectMediaPromise(cleanText) : null;
       if (promisedType) {
@@ -1078,7 +1082,8 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         const promisedType = detectMediaPromise(cleanText);
         if (promisedType) effectiveMediaRequest = { type: promisedType, description: fallbackMediaDescription(promisedType, cleanText) };
       }
-      if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabledNext) {
+      if (effectiveMediaRequest && effectiveMediaRequest.type === 'video'
+        && (!videoEnabledNext || isUnaskedVideoRepeat('', recentMessages))) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       if (doneData.crisis) effectiveMediaRequest = null;
