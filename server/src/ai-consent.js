@@ -8,7 +8,7 @@
 
 const { getPool } = require('./db');
 
-const NAMED_SCREEN_SINCE = '2026-12-24T12:00:00Z';
+const NAMED_SCREEN_SINCE = '2026-12-24T05:57:45Z'; // when the screen went live
 
 /** SQL condition on users alias `u`. */
 const consentSql = (u = 'u') => `(${u}.ai_named_consent_at IS NOT NULL
