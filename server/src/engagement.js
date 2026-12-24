@@ -18,6 +18,8 @@ const MORNING_FROM = 8;
 const MORNING_TO = 11;
 const PAID_PROVIDERS = "('revenuecat', 'stripe')";
 const GIFT_DAY = 30;
+// The gift marks the first month: a subscription much older than that is not given «a month together».
+const GIFT_LAST_DAY = 75;
 
 // Nothing from an intimate scene is ever quoted back in a note or listed as a "memory".
 const INTIMATE_RE = new RegExp([
@@ -436,6 +438,7 @@ async function giftCountdown(pool, userId, now = new Date()) {
   const { rows } = await pool.query(`SELECT 1 FROM subscription_gifts WHERE user_id = $1 AND status = 'sent'`, [userId]);
   if (rows.length) return null;
   const elapsed = Math.floor((now - new Date(sub.bought_at)) / 86400000);
+  if (elapsed > GIFT_LAST_DAY) return null;
   return { daysLeft: Math.max(0, GIFT_DAY - elapsed), day: GIFT_DAY };
 }
 
@@ -545,6 +548,7 @@ async function runAnniversaryGifts({ userId = null, ignoreDaytime = false, now =
             AND status IN ('active', 'canceling', 'trialing')
             AND current_period_end > NOW()
             AND COALESCE(purchased_at, created_at) <= NOW() - make_interval(days => ${GIFT_DAY})
+            AND COALESCE(purchased_at, created_at) > NOW() - make_interval(days => ${GIFT_LAST_DAY})
             AND current_period_end > COALESCE(purchased_at, created_at) + INTERVAL '40 days'
           LIMIT 1
        ) s ON TRUE

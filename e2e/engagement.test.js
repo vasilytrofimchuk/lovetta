@@ -94,7 +94,9 @@ test.describe('Reasons to come back (#1477)', () => {
     const image = async () => 'https://x.test/new-look.jpg';
     const complete = async () => ({ content: 'A month together! Do you like my new look?' });
     const gift = (p, video) => e.runAnniversaryGifts({ userId: p.id, ignoreDaytime: true, photo: image, video, complete });
-    for (const p of [young, leaving]) expect((await gift(p, async () => 'v')).sent).toHaveLength(0);
+    const old = await payer({ words: ['hello there my friend'], boughtDaysAgo: 180, endsInDays: 185 });
+    expect(await e.giftCountdown(pool, old.id)).toBeNull();
+    for (const p of [young, leaving, old]) expect((await gift(p, async () => 'v')).sent).toHaveLength(0);
 
     expect((await gift(renewed, async () => { throw new Error('no video'); })).sent).toHaveLength(0);
     expect((await gift(renewed, async () => 'https://x.test/kiss.mp4')).sent).toHaveLength(1);
