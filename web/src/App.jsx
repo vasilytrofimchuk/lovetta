@@ -181,6 +181,10 @@ function PushInitializer() {
   const initedRef = useRef(false)
 
   useEffect(() => {
+    if (user && isCapacitor()) import('./lib/app-links').then(({ setupAppLinks }) => setupAppLinks(navigate))
+  }, [user, navigate])
+
+  useEffect(() => {
     if (!user || initedRef.current) return
     initedRef.current = true
 

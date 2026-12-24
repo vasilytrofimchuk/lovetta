@@ -49,3 +49,11 @@ test.describe('Visitor tracking', () => {
     expect(data.ok).toBe(true);
   });
 });
+
+test('the phones are told that chat links belong to the apps (#1577)', async ({ request }) => {
+  const apple = await request.get(`${BASE}/.well-known/apple-app-site-association`);
+  expect(apple.headers()['content-type']).toContain('application/json');
+  expect((await apple.json()).applinks.details[0].appIDs).toEqual(['PM5QM5PWN4.ai.lovetta.app']);
+  const android = await request.get(`${BASE}/.well-known/assetlinks.json`);
+  expect((await android.json())[0].target.package_name).toBe('ai.lovetta.app');
+});
