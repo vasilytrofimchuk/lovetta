@@ -1,7 +1,8 @@
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
-import { isCapacitor } from './lib/platform'
+import { isCapacitor, isAndroid, setAndroidPush } from './lib/platform'
+import { apiUrl } from './lib/api'
 
 // The web app runs only inside the iOS app (2026-11-04). A browser — including an in-app browser,
 // which the server cannot tell from the app — goes to the App Store page. Email links for password
@@ -15,7 +16,17 @@ const browserVisit = !isCapacitor()
 if (browserVisit) {
   window.location.replace('/get-app')
 } else {
-  ReactDOM.createRoot(document.getElementById('root')).render(<App />)
+  const render = () => ReactDOM.createRoot(document.getElementById('root')).render(<App />)
+  // Android only: learn before the first screen whether notifications can be offered.
+  if (isAndroid()) {
+    fetch(apiUrl('/api/app-config'), { signal: AbortSignal.timeout(3000) })
+      .then((r) => r.json())
+      .then((config) => setAndroidPush(config.androidPush))
+      .catch(() => {})
+      .finally(render)
+  } else {
+    render()
+  }
 }
 
 

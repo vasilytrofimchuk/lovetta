@@ -1646,6 +1646,16 @@ const MIGRATIONS = [
           );`,
   },
   {
+    // #1477: Android devices for Firebase push
+    name: 'v86_fcm_subscriptions',
+    sql: `CREATE TABLE IF NOT EXISTS fcm_subscriptions (
+            device_token TEXT PRIMARY KEY,
+            user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at   TIMESTAMPTZ DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_fcm_subscriptions_user ON fcm_subscriptions(user_id);`,
+  },
+  {
     name: 'v86_engagement_settings',
     sql: `INSERT INTO app_settings (key, value) VALUES ('morning_note_enabled', 'true'), ('anniversary_gift_enabled', 'true')
           ON CONFLICT (key) DO NOTHING;`,

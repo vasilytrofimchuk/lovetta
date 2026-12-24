@@ -235,6 +235,31 @@ router.post('/push/subscribe-apns', authenticate, async (req, res) => {
   }
 });
 
+// -- Android push (Firebase) ----------------------------------
+router.post('/push/subscribe-fcm', authenticate, async (req, res) => {
+  const { token } = req.body || {};
+  if (!token || typeof token !== 'string' || token.length > 4096) return res.status(400).json({ error: 'Missing device token' });
+  try {
+    await getPool().query(
+      `INSERT INTO fcm_subscriptions (device_token, user_id) VALUES ($1, $2)
+       ON CONFLICT (device_token) DO UPDATE SET user_id = $2`, [token, req.userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[user] fcm subscribe error:', err.message);
+    res.status(500).json({ error: 'Failed to save device token' });
+  }
+});
+
+router.delete('/push/unsubscribe-fcm', authenticate, async (req, res) => {
+  try {
+    await getPool().query('DELETE FROM fcm_subscriptions WHERE user_id = $1', [req.userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[user] fcm unsubscribe error:', err.message);
+    res.status(500).json({ error: 'Failed to remove device token' });
+  }
+});
+
 // -- DELETE /api/user/push/unsubscribe-apns -------------------
 router.delete('/push/unsubscribe-apns', authenticate, async (req, res) => {
   try {

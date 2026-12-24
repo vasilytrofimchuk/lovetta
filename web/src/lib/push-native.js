@@ -4,6 +4,7 @@
  * All Capacitor imports are dynamic to avoid crashes in browser context.
  */
 import { authFetch } from './api'
+import { isAndroid } from './platform'
 
 /** Request permissions and register for native push. Returns the device token. */
 export async function registerNativePush() {
@@ -19,7 +20,7 @@ export async function registerNativePush() {
       clearTimeout(timeout)
       console.log('[push] Got device token:', token.value?.slice(0, 20) + '...')
       try {
-        await authFetch('/api/user/push/subscribe-apns', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token.value }) })
+        await authFetch(`/api/user/push/subscribe-${isAndroid() ? 'fcm' : 'apns'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: token.value }) })
         console.log('[push] Token saved to server')
       } catch (err) {
         console.error('[push] Failed to save token to server:', err.message)
@@ -49,7 +50,7 @@ export async function registerNativePush() {
 /** Unregister from native push notifications. */
 export async function unregisterNativePush() {
   try {
-    await authFetch('/api/user/push/unsubscribe-apns', { method: 'DELETE' })
+    await authFetch(`/api/user/push/unsubscribe-${isAndroid() ? 'fcm' : 'apns'}`, { method: 'DELETE' })
   } catch {}
 }
 

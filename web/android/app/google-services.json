@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1025914025505",
+    "project_id": "lovetta-app",
+    "storage_bucket": "lovetta-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1025914025505:android:9affbd691a40783dd11560",
+        "android_client_info": {
+          "package_name": "ai.lovetta.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrs6kXbmqKuZ7rOA791_yaBucMxgyc0E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

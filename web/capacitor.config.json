@@ -12,7 +12,7 @@
     "backgroundColor": "#0f0a1a"
   },
   "android": {
-    "appendUserAgent": "Capacitor lovetta-android",
+    "appendUserAgent": "Capacitor lovetta-android lovetta-fcm",
     "backgroundColor": "#0f0a1a",
     "allowMixedContent": false
   },
