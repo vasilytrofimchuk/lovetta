@@ -236,6 +236,8 @@ test.describe('Win-back notes — personal, with a template fallback', () => {
     expect(p).toContain('Miss you');
     expect(p).toContain('Never describe anything that happened');
     expect(proactive.buildNotePrompt('Lily')).toContain('You know nothing about him');
+    expect(proactive.buildNotePrompt('Lily', { facts: ['User is married'] })).toContain('never use one');
+    expect(proactive.buildNotePrompt('Lily', { facts: ["User's name is Dan"] })).not.toContain('never use one');
   });
 
   test('a generated note is cleaned into action + text', () => {
