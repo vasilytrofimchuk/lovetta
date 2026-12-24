@@ -144,9 +144,11 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
       const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
       const platform = await platformForUser(userId, 'web');
       const level = await getEffectiveTextLevel(platform, userId);
-      const [memory, userCtx] = await Promise.all([
+      const { groundingRules, lastUserMessages } = require('./proactive');
+      const [memory, userCtx, lastMessages] = await Promise.all([
         buildMemoryContext(girl.conversation_id, { level }),
         buildUserContext(userId, { level }),
+        lastUserMessages(pool, girl.conversation_id),
       ]);
       let prompt = `You are ${girl.name}, a ${girl.age || 22}-year-old woman.
 ${girl.personality || ''}
@@ -155,6 +157,7 @@ Communication style: ${girl.communication_style || 'warm and playful'}
 
 ${INSTRUCTIONS[kind]}
 Only reference topics actually discussed — never invent details about his life.
+${groundingRules((userCtx || '') + (memory || ''), lastMessages)}
 ${actionsEnabled ? 'Start with a brief action in *asterisks*, then your message.' : 'Write the message directly, no asterisks or action descriptions.'}
 
 ${userCtx || ''}${memory || ''}`;
