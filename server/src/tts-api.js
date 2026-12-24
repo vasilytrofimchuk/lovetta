@@ -12,6 +12,7 @@ const { authenticate } = require('./auth-middleware');
 const { generateSpeech, transcribeSpeech } = require('./ai');
 const { uploadBuffer } = require('./r2');
 const consumption = require('./consumption');
+const { getUserSubscription } = require('./billing');
 const { paidFeatureAccess } = require('./access-gate');
 
 const router = Router();
@@ -103,6 +104,13 @@ router.post('/tts', authenticate, async (req, res) => {
       const headRes = await fetch(cachedUrl, { method: 'HEAD' });
       if (headRes.ok) return res.json({ audioUrl: cachedUrl });
     } catch {}
+
+    // Voice is the biggest paid cost: over the monthly cost limit nothing new is spoken, the same
+    // limit that stops photos (audio already made above is still served). She asks for a gift.
+    if (await consumption.checkMediaBlocked(req.userId, await getUserSubscription(req.userId))) {
+      await consumption.askForTip(req.userId, { companionId: msg.companion_id });
+      return res.status(403).json({ error: 'media_blocked', code: 'media_blocked' });
+    }
 
     // Dedup: if same messageId is already being generated, wait for it
     if (ttsInFlight.has(messageId)) {

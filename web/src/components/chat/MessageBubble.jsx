@@ -68,6 +68,10 @@ function PlayButton({ messageId }) {
   // Don't show for temp messages
   if (!messageId || String(messageId).startsWith('temp-')) return null;
 
+  if (state === 'resting') {
+    return <p data-testid="voice-resting-note" className="mt-1 text-brand-muted text-xs">Her voice is resting for now</p>;
+  }
+
   return (
     <button
       onClick={toggle}
