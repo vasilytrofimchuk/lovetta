@@ -152,7 +152,8 @@ app.get('/api/app-config', async (_req, res) => {
 });
 
 // -- Email unsubscribe --
-app.get('/api/unsubscribe', async (req, res) => {
+// GET is the link in the letter; POST is the mail app's own button (List-Unsubscribe-Post, RFC 8058).
+async function unsubscribe(req, res) {
   const { uid, token } = req.query;
   const { generateUnsubscribeToken } = require('./src/email');
   const { getPool } = require('./src/db');
@@ -165,12 +166,15 @@ app.get('/api/unsubscribe', async (req, res) => {
   try {
     const pool = getPool();
     await pool.query('UPDATE users SET marketing_unsubscribed = true WHERE id = $1', [uid]);
+    if (req.method === 'POST') return res.status(200).end();
     res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Unsubscribed</title></head><body style="font-family:sans-serif;max-width:480px;margin:80px auto;text-align:center;color:#333"><h2>Unsubscribed</h2><p style="color:#666">You won't receive marketing emails from Lovetta anymore.</p><a href="${SITE_URL}/my/" style="color:#d6336c">Back to app</a></body></html>`);
   } catch (err) {
     console.error('[unsubscribe] error:', err.message);
     res.status(500).send('<p style="font-family:sans-serif">Something went wrong. Please try again.</p>');
   }
-});
+}
+app.get('/api/unsubscribe', unsubscribe);
+app.post('/api/unsubscribe', unsubscribe);
 
 // -- Support reply webhook (from tracker) --
 app.post('/api/support-reply-webhook', async (req, res) => {
