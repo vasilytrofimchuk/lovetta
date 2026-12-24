@@ -8,9 +8,14 @@ const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
 const HANDLE = /(^|[\s(])@[A-Za-z0-9_.]{3,}/g;
 const PHONE = /(?<![\p{L}\p{N}])\+?\d[\d ().-]{5,}\d(?![\p{L}\p{N}])/gu;
-const SAID_NAME = [/\bmy name(?: is|'s|’s)\s+(\p{Lu}[\p{L}'-]{2,})/giu, /\b(?:call me|i am called|i'm called)\s+(\p{Lu}[\p{L}'-]{2,})/giu,
-  /(?:меня зовут|мо[её] имя)\s+(\p{Lu}[\p{L}-]{2,})/giu, /\bme llamo\s+(\p{Lu}[\p{L}-]{2,})/giu, /\bich heiße\s+(\p{Lu}[\p{L}-]{2,})/giu];
-const NOT_NAMES = new Set(['baby', 'babe', 'daddy', 'honey', 'sir', 'master', 'later', 'your', 'the', 'what', 'when', 'tonight', 'tomorrow', 'back', 'please', 'crazy', 'mine', 'love', 'sweetie', 'darling']);
+// No «i» flag: with it \p{Lu} matches small letters too and «call me and…» would make «and» a name.
+const SAID_NAME = [/\b[Mm]y name(?: is|'s|’s)\s+(\p{Lu}[\p{Ll}'-]{2,})/gu, /\b(?:[Cc]all me|I am called|I'm called)\s+(\p{Lu}[\p{Ll}'-]{2,})/gu,
+  /(?:[Мм]еня зовут|[Мм]о[её] имя)\s+(\p{Lu}[\p{Ll}-]{2,})/gu, /\b[Mm]e llamo\s+(\p{Lu}[\p{Ll}-]{2,})/gu, /\b[Ii]ch heiße\s+(\p{Lu}[\p{Ll}-]{2,})/gu];
+// Ordinary words that show up in sign-in names and after «call me».
+const NOT_NAMES = new Set(('and not the you your yours over more less name anything something nothing king queen man men boy girl rich white black ' +
+  'baby babe daddy honey sir master later what when where who why how tonight tomorrow today back please crazy mine love lover sweetie darling ' +
+  'for with from that this but are was can will just all any one two new old big little good bad yes now here there again always never ' +
+  'mister miss lady lord boss dear sweet hot cool real true free best first last day night time life home work').split(' '));
 
 /** Names he gave in his own words. */
 function saidNames(texts) {

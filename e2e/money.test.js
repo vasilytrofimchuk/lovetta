@@ -280,3 +280,8 @@ test.describe('Money tracking (#809)', () => {
   });
 });
 
+test('name scrubbing leaves ordinary words alone (#1519)', () => {
+  const { scrub, saidNames } = require('../server/src/erase');
+  expect(saidNames(['call me and tell me', 'my name is not important', 'Call me Tonight', 'My name is Gordon'])).toEqual(['Tonight', 'Gordon']);
+  expect(scrub('rock and roll, Gordon', ['Gordon'])).toBe('rock and roll, [name]');
+});
