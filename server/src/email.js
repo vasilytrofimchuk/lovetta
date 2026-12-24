@@ -210,8 +210,13 @@ function unsubscribeLink(userId) {
   return `${SITE_URL}/api/unsubscribe?uid=${encodeURIComponent(userId)}&token=${generateUnsubscribeToken(userId)}`;
 }
 
-/** RFC 8058: the mail app shows its own Unsubscribe button and POSTs to this address. */
+/**
+ * RFC 8058: the mail app shows its own Unsubscribe button and POSTs to this address.
+ * OFF by default: our mail relay refuses a letter with List-Unsubscribe unless the sender domain is on its
+ * bulk route (MAIL_MAILJET_BULK_DOMAINS), and lovetta.ai is not. Set LIST_UNSUBSCRIBE_HEADER=1 only after it is.
+ */
 function unsubscribeHeaders(userId) {
+  if (process.env.LIST_UNSUBSCRIBE_HEADER !== '1') return {};
   return {
     'List-Unsubscribe': `<${unsubscribeLink(userId)}>`,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

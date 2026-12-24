@@ -47,18 +47,23 @@ test.describe('Unsubscribe (card #926)', () => {
     expect(await unsubscribed(id)).toBeFalsy();
   });
 
-  test('marketing letters carry the one-click headers, account letters do not', async () => {
+  test('marketing letters carry the one-click headers only when switched on, account letters do not', async () => {
     const modulePath = require.resolve('../server/src/email');
-    const saved = { fetch: global.fetch, key: process.env.RESEND_API_KEY, db: process.env.DATABASE_URL };
+    const saved = { fetch: global.fetch, key: process.env.RESEND_API_KEY, db: process.env.DATABASE_URL, flag: process.env.LIST_UNSUBSCRIBE_HEADER };
     const sent = [];
     process.env.RESEND_API_KEY = 'test-key';
     delete process.env.DATABASE_URL;
+    delete process.env.LIST_UNSUBSCRIBE_HEADER;
     delete require.cache[modulePath];
     global.fetch = async (_url, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ id: 'x' }) }; };
     try {
       const email = require(modulePath);
       const to = 'someone@gmail.com';
       const id = '00000000-0000-0000-0000-000000000926';
+      // Off by default: the relay would refuse the whole letter.
+      await email.sendWelcomeDay0(to, 'A', id);
+      expect(sent.pop().headers?.['List-Unsubscribe']).toBeUndefined();
+      process.env.LIST_UNSUBSCRIBE_HEADER = '1';
       await email.sendAbandonedPaymentReminder(to, 'A', id);
       await email.sendWelcomeDay0(to, 'A', id);
       await email.sendWelcomeDay1(to, 'A', id);
@@ -74,7 +79,7 @@ test.describe('Unsubscribe (card #926)', () => {
       expect(sent[5].headers?.['List-Unsubscribe']).toBeUndefined();
     } finally {
       global.fetch = saved.fetch;
-      for (const [name, value] of [['RESEND_API_KEY', saved.key], ['DATABASE_URL', saved.db]]) {
+      for (const [name, value] of [['RESEND_API_KEY', saved.key], ['DATABASE_URL', saved.db], ['LIST_UNSUBSCRIBE_HEADER', saved.flag]]) {
         if (value === undefined) delete process.env[name]; else process.env[name] = value;
       }
       delete require.cache[modulePath];
