@@ -16,7 +16,9 @@ const LANGUAGE_PATTERNS = [
   { code: 'hi-latn', re: /\b(tum|mujhe|pyaar|pyar|jaan|chumma|dikhao|bhejo|kya kar rahi|kaise ho)\b/i },
 ];
 
-const MEDIA_VIDEO_RE = /\b(video|clip|reel|move|moving|nachte|dance|twerk|walk for me)\b/i;
+// A video costs real money, so only words that ask for one count: a bare "move" or "dance" is just talk
+// ("how soon can you move?", "may I have this dance?").
+const MEDIA_VIDEO_RE = /\b(videos?|clips?|reels?|nachte)\b|\b(dance|twerk)(\s+\w+)?\s+for me\b|\b(move|walk) for me\b|\bdo (a |your )?(\w+ )?(dance|twerk)\b|\bshow me (your |a )?(\w+ )?(moves|dance|twerk|walk)\b/i;
 const MEDIA_IMAGE_RE = /\b(photo|pic|picture|image|selfie|snap|send.*(?:me )?(?:something|one)|show me|proof|dekhao|dikhao|bhejo|chobi|chhobi|chobi dao|nude|naked)\b/i;
 const EXPLICIT_RE = /\b(sex|fuck|fucking|pussy|dick|cock|cum|orgasm|horny|nude|naked|boobs?|breasts?|ass|anal|blowjob|suck|wet|hard|masturbat|threesome)\b/i;
 const ROMANCE_RE = /\b(love|miss you|kiss|hug|cuddle|date|girlfriend|wife|baby|babe|darling|jaan|shona|sona|sweetheart|te amo)\b/i;
@@ -40,6 +42,15 @@ function detectMediaIntent(text) {
   const value = text || '';
   if (!MEDIA_IMAGE_RE.test(value) && !MEDIA_VIDEO_RE.test(value)) return null;
   return MEDIA_VIDEO_RE.test(value) ? 'video' : 'image';
+}
+
+/**
+ * The model tagged a video he did not ask for, right after another one (24.12 review: three clips in
+ * 70 seconds). Such a turn gets a photo instead.
+ */
+function isUnaskedVideoRepeat(text, recentMessages = []) {
+  if (detectMediaIntent(text) === 'video' || /\b(another|one more)\b/i.test(text || '')) return false;
+  return recentMessages.filter(m => m.role === 'assistant').slice(-3).some(m => m.media_type === 'video');
 }
 
 function hasRecentAssistantMedia(recentMessages = []) {
@@ -434,6 +445,7 @@ module.exports = {
   buildTabooPolicyPrompt,
   detectLanguage,
   detectMediaIntent,
+  isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
   needsRewrite,

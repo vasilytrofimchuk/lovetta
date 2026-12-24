@@ -22,6 +22,7 @@ module.exports = async function globalTeardown() {
   try {
     const pool = new Pool({ connectionString: testDbUrl });
     await pool.query(`
+      DROP TABLE IF EXISTS companion_media CASCADE;
       DROP TABLE IF EXISTS messages CASCADE;
       DROP TABLE IF EXISTS conversations CASCADE;
       DROP TABLE IF EXISTS user_companions CASCADE;

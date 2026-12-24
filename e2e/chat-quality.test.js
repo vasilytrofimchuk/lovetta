@@ -321,3 +321,18 @@ test('a ready photo stands in only when it has what he asked for (#1476)', () =>
   expect(media.mediaFollowUpReason({ url: 'x', substitute: true })).toBe('photo_substitute');
   expect(media.FAILURE_LINES.photo_substitute.playful).toHaveLength(1);
 });
+
+test('talk about moving or dancing is not a video request; no unasked clip bursts (#1543)', () => {
+  const { detectMediaIntent, isUnaskedVideoRepeat } = require('../server/src/chat-intelligence');
+  for (const t of ['how soon can you move to Texas?', 'as we dance together', 'the waves moving around you', 'may I have this dance?']) {
+    expect(detectMediaIntent(t), t).not.toBe('video');
+  }
+  for (const t of ['send another sexy video', 'More sexy videos please?', 'do a sexy dance for me', 'show me your moves', 'walk for me']) {
+    expect(detectMediaIntent(t), t).toBe('video');
+  }
+  const after = [{ role: 'assistant', media_type: 'video' }, { role: 'user', content: 'ok' }];
+  expect(isUnaskedVideoRepeat('Okay baby I won’t', after)).toBe(true);
+  expect(isUnaskedVideoRepeat('one more', after)).toBe(false);
+  expect(isUnaskedVideoRepeat('send a video', after)).toBe(false);
+  expect(isUnaskedVideoRepeat('hi', [{ role: 'assistant', media_type: 'image' }])).toBe(false);
+});
