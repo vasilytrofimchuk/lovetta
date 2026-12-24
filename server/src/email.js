@@ -432,6 +432,10 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
     return;
   }
 
+  // No AI without his consent (#1482)
+  const { backgroundAllowed } = require('./ai-consent');
+  if (!(await backgroundAllowed(userId))) return;
+
   // Build system prompt and get AI response
   const { chatCompletion, buildSystemPrompt } = require('./ai');
   const { detectPlatform } = require('./content-levels');

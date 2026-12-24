@@ -10,6 +10,7 @@ const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { logEvent, EVENT_TYPES } = require('./events');
+const { hasNamedConsent, setConsent } = require('./ai-consent');
 const { detectPlatform } = require('./content-levels');
 const { validTimezone } = require('./engagement');
 
@@ -57,6 +58,27 @@ router.post('/events', authenticate, async (req, res) => {
   trimmed.platform = platform === 'appstore' ? 'ios' : platform === 'playstore' ? 'android' : 'web';
   await logEvent(req.userId, type, trimmed);
   res.json({ ok: true });
+});
+
+// -- AI data sharing consent (#1482) ----------------------
+router.get('/ai-consent', authenticate, async (req, res) => {
+  try {
+    res.json({ granted: await hasNamedConsent(req.userId) });
+  } catch (err) {
+    console.error('[user] ai-consent error:', err.message);
+    res.status(500).json({ error: 'Failed to load consent' });
+  }
+});
+
+router.put('/ai-consent', authenticate, async (req, res) => {
+  if (typeof req.body?.granted !== 'boolean') return res.status(400).json({ error: 'granted must be true or false' });
+  try {
+    await setConsent(req.userId, req.body.granted);
+    res.json({ granted: req.body.granted });
+  } catch (err) {
+    console.error('[user] ai-consent error:', err.message);
+    res.status(500).json({ error: 'Failed to save consent' });
+  }
 });
 
 // -- GET /api/user/vapid-key (no auth — needed before login for SW) --

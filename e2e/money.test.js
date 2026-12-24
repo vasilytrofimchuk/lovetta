@@ -205,4 +205,25 @@ test.describe('Money tracking (#809)', () => {
     expect(after.screen.continued).toBeGreaterThanOrEqual(1);
     expect(after.weeks.length).toBeGreaterThan(0);
   });
+
+  test('no AI without the named consent; «Not now» and turning it off are honoured (#1482)', async ({ request }) => {
+    const user = await createTestUser(request);
+    const headers = { Authorization: `Bearer ${user.accessToken}` };
+    const girl = await addCompanion(pool, user.userId);
+    const consent = (granted) => request.put(`${BASE}/api/user/ai-consent`, { headers, data: { granted } });
+    const allowed = async () => (await pool.query(
+      `SELECT ${require('../server/src/ai-consent').backgroundAllowedSql()} AS ok FROM users u WHERE u.id = $1`, [user.userId])).rows[0].ok;
+
+    expect((await consent(false)).ok()).toBeTruthy();
+    for (const path of [`chat/${girl}/message`, `chat/${girl}/next`, `chat/${girl}/request-media`, `chat/${girl}/daily-photo`, 'chat/tts', 'companions/imagine-personality', 'companions']) {
+      const url = path === 'chat/tts' ? `${BASE}/api/chat/tts` : `${BASE}/api/${path}`;
+      const res = await request.post(url, { headers, data: { content: 'hi' } });
+      expect(res.status(), path).toBe(403);
+      expect((await res.json()).code, path).toBe('ai_consent_required');
+    }
+    expect(await allowed()).toBeFalsy();
+    await consent(true);
+    expect(await allowed()).toBeTruthy();
+    expect((await (await request.get(`${BASE}/api/user/ai-consent`, { headers })).json()).granted).toBe(true);
+  });
 });

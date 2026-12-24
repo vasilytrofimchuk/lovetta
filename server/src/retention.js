@@ -16,6 +16,7 @@
 const { getPool } = require('./db');
 const { stripActions } = require('./text-trim');
 const { logEvent } = require('./events');
+const { backgroundAllowed } = require('./ai-consent');
 
 const CANCEL_TOUCH_DELAY_HOURS = 3;
 const DAY2_MIN_HOURS = 36;
@@ -224,6 +225,7 @@ async function processTouch(pool, t, { ignoreDaytime = false } = {}) {
   );
   const pref = prefRows[0];
   if (!pref || pref.deleted_at) return skip(pool, t.id, 'user_gone');
+  if (!(await backgroundAllowed(t.user_id))) return skip(pool, t.id, 'no_ai_consent');
   if (pref.proactive_messages === false) return skip(pool, t.id, 'proactive_off');
 
   if (t.kind === 'day2_checkin') {

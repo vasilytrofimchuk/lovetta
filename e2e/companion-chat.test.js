@@ -81,6 +81,8 @@ async function signupViaUI(page) {
   await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible();
   await page.getByRole('button', { name: 'Skip for now' }).click();
 
+  // The AI-sharing screen (#1482) stands before the app's chat screens.
+  await page.getByRole('button', { name: 'I agree' }).click();
   await page.waitForSelector('button[title="Profile"]', { timeout: 15000 });
   return email;
 }
@@ -121,6 +123,12 @@ test.describe('Companion List', () => {
     await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Skip for now' }).click();
+    // Then, before anything reaches the AI: who gets the data, with «Not now» (#1482).
+    await expect(page.getByTestId('ai-consent')).toContainText('OpenRouter');
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await expect(page.getByTestId('ai-sharing')).toContainText('off');
+    await page.goto(`${BASE}/my/`);
+    await page.getByRole('button', { name: 'I agree' }).click();
     await page.waitForSelector('button[title="Profile"]', { timeout: 15000 });
     await expect(page.locator('text=Bring someone special to life')).toBeVisible();
   });
