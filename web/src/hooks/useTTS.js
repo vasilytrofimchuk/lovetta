@@ -4,7 +4,7 @@ import { waitForMessageAudio } from '../lib/tts';
 
 /**
  * Hook for TTS playback on a message.
- * Returns { state, toggle } where state is 'idle' | 'loading' | 'playing' | 'paused'.
+ * Returns { state, toggle } where state is 'idle' | 'loading' | 'playing' | 'paused' | 'resting'.
  */
 export default function useTTS(messageId, initialAudioUrl = null) {
   const [state, setState] = useState('idle');
@@ -55,7 +55,8 @@ export default function useTTS(messageId, initialAudioUrl = null) {
       setState('playing');
     } catch (err) {
       console.error('[tts]', err);
-      setState('idle');
+      // Over the monthly cost limit the server speaks nothing new: say so instead of a dead button.
+      setState(err.response?.data?.code === 'media_blocked' ? 'resting' : 'idle');
     }
   }, [messageId, state]);
 

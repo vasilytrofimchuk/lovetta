@@ -75,12 +75,12 @@ const FAL_PRICING = {
   'fal-ai/flux/dev': 0.025,
   'fal-ai/flux/schnell': 0.003,
   'fal-ai/flux-schnell': 0.003,
-  'fal-ai/wan-2.6': 0.25,
-  'fal-ai/wan/v2.6/image-to-video': 0.25,
-  'wan/v2.6/image-to-video': 0.25,
+  'fal-ai/wan-2.6': 0.50,
+  'fal-ai/wan/v2.6/image-to-video': 0.50,
+  'wan/v2.6/image-to-video': 0.50,
   'fal-ai/instant-character': 0.04,
   'fal-ai/flux-pro/kontext': 0.04,
-  'fal-ai/flux-pulid': 0.025,
+  'fal-ai/flux-pulid': 0.035,
 };
 
 // -- Settings cache -------------------------------------------
@@ -996,7 +996,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
 
   const result = await resultRes.json();
   const falUrl = result.video?.url || result.url || null;
-  const costUsd = FAL_PRICING[model] || 0.25;
+  const costUsd = FAL_PRICING[model] || 0.50;
 
   // Upload to R2 for permanent storage
   let videoUrl = falUrl;
