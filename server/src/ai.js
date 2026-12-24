@@ -79,6 +79,7 @@ const FAL_PRICING = {
   'fal-ai/wan-2.6': 0.50,
   'fal-ai/wan/v2.6/image-to-video': 0.50,
   'wan/v2.6/image-to-video': 0.50,
+  'fal-ai/kling-video/v2.6/pro/image-to-video': 0.35, // 5 s without sound, $0.07/s
   'fal-ai/instant-character': 0.04,
   'fal-ai/flux-pro/kontext': 0.04,
   'fal-ai/flux-pulid': 0.035,
@@ -960,7 +961,13 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
       'Authorization': `Key ${FAL_KEY}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
+    body: JSON.stringify(model.includes('kling') ? {
+      // Kling names the frame differently, takes no resolution and keeps its own safety check on.
+      start_image_url: imageUrl,
+      prompt: videoPrompt,
+      duration: opts.duration || '5',
+      generate_audio: false,
+    } : {
       image_url: imageUrl,
       prompt: videoPrompt,
       duration: opts.duration || '5',
@@ -983,7 +990,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
 
   // Poll for completion
   const pollUrl = status_url || `https://queue.fal.run/${model}/requests/${request_id}/status`;
-  const maxWait = 300000; // 5 min max
+  const maxWait = opts.maxWaitMs || 300000; // 5 min max
   const pollInterval = 3000;
   const start = Date.now();
   let completed = false;
