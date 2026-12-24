@@ -318,13 +318,16 @@ function formatDigest(stats) {
 async function sendDailyDigest() {
   try {
     const stats = await gatherStats();
-    if (!stats) return;
+    if (!stats) return false;
 
     const { subject, text, html } = formatDigest(stats);
-    await sendEmail({ from: ADMIN_FROM, to: ADMIN_EMAIL, subject, text, html });
+    const sent = await sendEmail({ from: ADMIN_FROM, to: ADMIN_EMAIL, subject, text, html });
+    if (sent.failed) return false;
     console.log('[digest] Daily digest sent');
+    return true;
   } catch (err) {
     console.error('[digest] Failed to send daily digest:', err.message);
+    return false;
   }
 }
 
@@ -342,7 +345,8 @@ async function checkDigest() {
       const lastDate = await getLastDigestDate(pool);
       if (lastDate !== today) {
         await setLastDigestDate(pool, today);
-        sendDailyDigest();
+        // Not accepted: give the day back so the next check tries again (#1420).
+        if (!(await sendDailyDigest())) await setLastDigestDate(pool, lastDate || '');
       }
     }
   } catch (err) {

@@ -21,14 +21,13 @@ const ONE_MINUTE = 60 * 1000;
 
 // -- Email frequency cap (max 2 notification emails per user per day) --
 
-async function checkEmailFrequencyCap(pool, userId, maxPerDay = 2) {
+const capKey = (userId) => `email_freq:${userId}`;
+
+async function underEmailFrequencyCap(pool, userId, maxPerDay = 2) {
   const redis = getRedis();
   if (redis) {
     try {
-      const key = `email_freq:${userId}`;
-      const count = await redis.incr(key);
-      if (count === 1) await redis.expire(key, 86400);
-      return count <= maxPerDay;
+      return Number(await redis.get(capKey(userId)) || 0) < maxPerDay;
     } catch {}
   }
   // Fallback: check email_reminders table
@@ -38,6 +37,34 @@ async function checkEmailFrequencyCap(pool, userId, maxPerDay = 2) {
     [userId]
   );
   return (rows[0]?.count || 0) < maxPerDay;
+}
+
+async function countEmail(userId) {
+  const redis = getRedis();
+  if (!redis) return;
+  try {
+    const count = await redis.incr(capKey(userId));
+    if (count === 1) await redis.expire(capKey(userId), 86400);
+  } catch {}
+}
+
+/**
+ * One scheduled letter. The reminder mark and the daily cap are spent only on an accepted letter:
+ * a refused one is picked up again by the next pass while its window lasts (#1420).
+ */
+async function sendReminder(pool, userId, type, send) {
+  if (!(await underEmailFrequencyCap(pool, userId))) return false;
+  const result = await send();
+  if (result?.failed) {
+    console.warn(`[scheduler] ${type} not accepted for user ${userId}, will retry`);
+    return false;
+  }
+  await countEmail(userId);
+  await pool.query(
+    'INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+    [userId, type]
+  );
+  return true;
 }
 
 // -- Abandoned payment reminders (existing) -----------------------
@@ -73,22 +100,20 @@ async function runAbandonedPaymentReminders() {
         AND u.email_verified = TRUE
     `);
 
+    let sent = 0;
     for (const user of rows) {
       try {
-        if (!(await checkEmailFrequencyCap(pool, user.id))) continue;
-        await sendAbandonedPaymentReminder(user.email, user.display_name, user.id, user.companion_name, user.companion_id);
-        await pool.query(
-          `INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, 'abandoned_payment') ON CONFLICT DO NOTHING`,
-          [user.id]
-        );
+        if (!(await sendReminder(pool, user.id, 'abandoned_payment',
+          () => sendAbandonedPaymentReminder(user.email, user.display_name, user.id, user.companion_name, user.companion_id)))) continue;
+        sent++;
         console.log(`[scheduler] Sent abandoned payment reminder to ${user.email}${user.companion_name ? ` from ${user.companion_name}` : ''}`);
       } catch (err) {
         console.error(`[scheduler] Failed to send reminder to ${user.email}:`, err.message);
       }
     }
 
-    if (rows.length > 0) {
-      console.log(`[scheduler] Sent ${rows.length} abandoned payment reminder(s)`);
+    if (sent > 0) {
+      console.log(`[scheduler] Sent ${sent} abandoned payment reminder(s)`);
     }
   } catch (err) {
     console.error('[scheduler] runAbandonedPaymentReminders error:', err.message);
@@ -102,12 +127,13 @@ async function runWelcomeEmailSeries() {
   if (!pool) return;
 
   try {
-    // Day 0: users created in the last hour, no welcome_day0 yet
+    // Day 0: users created in the last 23 hours, no welcome_day0 yet. The pass is hourly, so a refused
+    // letter is retried for about a day; it stops before the day 1 window opens.
     const { rows: day0 } = await pool.query(`
       SELECT u.id, COALESCE(u.real_email, u.email) AS email, u.display_name
       FROM users u
       LEFT JOIN email_reminders r ON r.user_id = u.id AND r.reminder_type = 'welcome_day0'
-      WHERE u.created_at > NOW() - INTERVAL '1 hour'
+      WHERE u.created_at > NOW() - INTERVAL '23 hours'
         AND r.id IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
@@ -119,12 +145,8 @@ async function runWelcomeEmailSeries() {
 
     for (const user of day0) {
       try {
-        if (!(await checkEmailFrequencyCap(pool, user.id))) continue;
-        await sendWelcomeDay0(user.email, user.display_name, user.id);
-        await pool.query(
-          `INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, 'welcome_day0') ON CONFLICT DO NOTHING`,
-          [user.id]
-        );
+        if (!(await sendReminder(pool, user.id, 'welcome_day0',
+          () => sendWelcomeDay0(user.email, user.display_name, user.id)))) continue;
         console.log(`[scheduler] Sent welcome day 0 to ${user.email}`);
       } catch (err) {
         console.error(`[scheduler] welcome_day0 failed for ${user.email}:`, err.message);
@@ -160,12 +182,8 @@ async function runWelcomeEmailSeries() {
 
     for (const user of day1) {
       try {
-        if (!(await checkEmailFrequencyCap(pool, user.id))) continue;
-        await sendWelcomeDay1(user.email, user.display_name, user.id, user.companion_name, user.companion_id);
-        await pool.query(
-          `INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, 'welcome_day1') ON CONFLICT DO NOTHING`,
-          [user.id]
-        );
+        if (!(await sendReminder(pool, user.id, 'welcome_day1',
+          () => sendWelcomeDay1(user.email, user.display_name, user.id, user.companion_name, user.companion_id)))) continue;
         console.log(`[scheduler] Sent welcome day 1 to ${user.email}${user.companion_name ? ` from ${user.companion_name}` : ''}`);
       } catch (err) {
         console.error(`[scheduler] welcome_day1 failed for ${user.email}:`, err.message);
@@ -204,12 +222,8 @@ async function runWelcomeEmailSeries() {
 
     for (const user of day3) {
       try {
-        if (!(await checkEmailFrequencyCap(pool, user.id))) continue;
-        await sendWelcomeDay3(user.email, user.display_name, user.id, user.companion_name, user.companion_id);
-        await pool.query(
-          `INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, 'welcome_day3') ON CONFLICT DO NOTHING`,
-          [user.id]
-        );
+        if (!(await sendReminder(pool, user.id, 'welcome_day3',
+          () => sendWelcomeDay3(user.email, user.display_name, user.id, user.companion_name, user.companion_id)))) continue;
         console.log(`[scheduler] Sent welcome day 3 to ${user.email}${user.companion_name ? ` from ${user.companion_name}` : ''}`);
       } catch (err) {
         console.error(`[scheduler] welcome_day3 failed for ${user.email}:`, err.message);
@@ -249,12 +263,8 @@ async function runRenewalReminders() {
 
     for (const user of rows) {
       try {
-        if (!(await checkEmailFrequencyCap(pool, user.id))) continue;
-        await sendRenewalReminder(user.email, user.display_name, user.current_period_end);
-        await pool.query(
-          `INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, 'renewal_reminder') ON CONFLICT DO NOTHING`,
-          [user.id]
-        );
+        if (!(await sendReminder(pool, user.id, 'renewal_reminder',
+          () => sendRenewalReminder(user.email, user.display_name, user.current_period_end)))) continue;
         console.log(`[scheduler] Sent renewal reminder to ${user.email}`);
       } catch (err) {
         console.error(`[scheduler] renewal_reminder failed for ${user.email}:`, err.message);
@@ -337,4 +347,4 @@ function startScheduler() {
   startDigestWorker();
 }
 
-module.exports = { startScheduler, RENEWAL_REMINDER_SQL };
+module.exports = { startScheduler, RENEWAL_REMINDER_SQL, runWelcomeEmailSeries };

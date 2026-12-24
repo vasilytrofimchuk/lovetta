@@ -363,19 +363,21 @@ async function maybeNotifyUser(pool, userId, companion, conversationId, messageC
       userId,
     });
 
-    // Store message ID for threading + update notification timestamp
-    await pool.query(
-      'UPDATE conversations SET last_email_message_id = $2 WHERE id = $1',
-      [conversationId, msgId]
-    );
-    await pool.query(
-      `INSERT INTO user_preferences (user_id, notify_new_messages, last_notification_at, updated_at)
-       VALUES ($1, true, NOW(), NOW())
-       ON CONFLICT (user_id) DO UPDATE SET
-         last_notification_at = NOW(),
-         updated_at = NOW()`,
-      [userId]
-    );
+    if (msgId) {
+      // Store message ID for threading + update notification timestamp
+      await pool.query(
+        'UPDATE conversations SET last_email_message_id = $2 WHERE id = $1',
+        [conversationId, msgId]
+      );
+      await pool.query(
+        `INSERT INTO user_preferences (user_id, notify_new_messages, last_notification_at, updated_at)
+         VALUES ($1, true, NOW(), NOW())
+         ON CONFLICT (user_id) DO UPDATE SET
+           last_notification_at = NOW(),
+           updated_at = NOW()`,
+        [userId]
+      );
+    }
 
     // Also send web push notification (fire-and-forget)
     sendPushNotification(userId, {

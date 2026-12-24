@@ -1416,6 +1416,8 @@ router.post('/emails/send', async (req, res) => {
       headers: Object.keys(hdrs).length ? hdrs : undefined,
     });
 
+    if (result.failed) return res.status(502).json({ error: 'The mail service did not accept the letter. Try again.' });
+
     // Store outbound
     await pool.query(
       `INSERT INTO admin_emails (direction, from_address, to_address, subject, body_text, body_html, message_id, in_reply_to)
@@ -1793,7 +1795,7 @@ router.get('/feedback', async (req, res) => {
 router.post('/digest/send', async (req, res) => {
   try {
     const { sendDailyDigest } = require('./daily-digest');
-    await sendDailyDigest();
+    if (!(await sendDailyDigest())) return res.status(502).json({ error: 'Digest was not sent, see the server log.' });
     res.json({ ok: true, message: 'Digest sent' });
   } catch (err) {
     console.error('[admin] digest send error:', err.message);

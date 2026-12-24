@@ -79,6 +79,8 @@ function parseBounceRecipients({ from, subject, text } = {}) {
   return [...out];
 }
 
+// Resolves to { failed: true } when the letter was not accepted and is worth sending again (#1420).
+// Deliberate skips (no key, test user, dead address) resolve to {} — those are never retried.
 async function sendEmail({ from, to, subject, html, text, headers, transactional = false }) {
   if (!RESEND_API_KEY) {
     console.log(`[email] Skipping (no API key): ${subject} -> ${to}`);
@@ -116,14 +118,17 @@ async function sendEmail({ from, to, subject, html, text, headers, transactional
       const err = await res.text();
       console.error('[email] Resend error:', err);
       // The provider keeps a suppression list (earlier bounces/complaints) — stop trying that address.
-      if (/suppress/i.test(err)) await markEmailUndeliverable(to, 'suppressed').catch(() => {});
-      return {};
+      if (/suppress/i.test(err)) {
+        await markEmailUndeliverable(to, 'suppressed').catch(() => {});
+        return {};
+      }
+      return { failed: true };
     }
 
     return await res.json();
   } catch (err) {
     console.error('[email] Send failed:', err.message);
-    return {};
+    return { failed: true };
   }
 }
 
@@ -164,13 +169,14 @@ async function processAdminInbound({ from, to, cc, subject, text, html, headers 
   // Forward non-marketing to admin
   if (!isMarketing && !bounced.length && ADMIN_FORWARD_EMAIL) {
     try {
-      await sendEmail({
+      const sent = await sendEmail({
         from: `Lovetta Forwarded <${ADMIN_EMAIL}>`,
         to: ADMIN_FORWARD_EMAIL,
         subject: `Fwd: ${subject || '(no subject)'}`,
         text: `--- Forwarded from ${fromAddr} ---\n\n${bodyText}`,
         html: bodyHtml || undefined,
       });
+      if (sent.failed) throw new Error('not accepted by the mail service');
       await pool.query('UPDATE admin_emails SET forwarded = true WHERE id = $1', [rows[0].id]);
       console.log(`[email] Forwarded admin email #${rows[0].id} to Gmail`);
     } catch (err) {
@@ -299,7 +305,7 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
   const words = plainText.split(/\s+/).slice(0, 6).join(' ');
   const subject = words.length > 3 ? (words.length < plainText.length ? words + '...' : words) : companionName;
 
-  await sendEmail({
+  const sent = await sendEmail({
     from: `${companionName} <${fromAddr}>`,
     to: toEmail,
     subject,
@@ -308,7 +314,7 @@ async function sendCompanionEmail({ companionName, companionId, toEmail, message
     headers: emailHeaders,
   });
 
-  return msgId;
+  return sent.failed ? null : msgId;
 }
 
 const EMAIL_REPLIES_PER_DAY = 10;
@@ -508,20 +514,22 @@ This conversation is happening via email. Keep responses natural but don't menti
     inReplyTo: userMsgId,
   });
 
-  // Log outbound companion email
-  try {
-    await pool.query(
-      `INSERT INTO companion_emails (user_id, companion_id, direction, from_address, to_address, subject, body_text, message_id)
-       VALUES ($1, $2, 'outbound', $3, $4, $5, $6, $7)`,
-      [userId, companion.id, companionAddr, userEmail, companion.name, (aiResult.content || '').replace(/^\*[^*]+\*\s*/, ''), sentMsgId]
-    );
-  } catch (e) { console.warn('[email] Failed to log outbound companion email:', e.message); }
+  if (sentMsgId) {
+    // Log outbound companion email
+    try {
+      await pool.query(
+        `INSERT INTO companion_emails (user_id, companion_id, direction, from_address, to_address, subject, body_text, message_id)
+         VALUES ($1, $2, 'outbound', $3, $4, $5, $6, $7)`,
+        [userId, companion.id, companionAddr, userEmail, companion.name, (aiResult.content || '').replace(/^\*[^*]+\*\s*/, ''), sentMsgId]
+      );
+    } catch (e) { console.warn('[email] Failed to log outbound companion email:', e.message); }
 
-  // Store message ID for future threading
-  await pool.query(
-    'UPDATE conversations SET last_email_message_id = $2 WHERE id = $1',
-    [conversation.id, sentMsgId]
-  );
+    // Store message ID for future threading
+    await pool.query(
+      'UPDATE conversations SET last_email_message_id = $2 WHERE id = $1',
+      [conversation.id, sentMsgId]
+    );
+  }
 
   console.log(`[email] Sent companion reply: ${companion.name} -> ${userEmail}`);
 }
@@ -536,7 +544,7 @@ async function sendAbandonedPaymentReminder(email, displayName, userId, companio
   const link = addUtm(`${SITE_URL}/my/`, 'abandoned_payment');
   const hasCompanion = companionName && companionId;
 
-  await sendEmail({
+  return sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
     headers: userId ? unsubscribeHeaders(userId) : undefined,
@@ -564,7 +572,7 @@ async function sendAbandonedPaymentReminder(email, displayName, userId, companio
 async function sendWelcomeDay0(email, displayName, userId) {
   const name = displayName || 'there';
   const link = addUtm(`${SITE_URL}/my/`, 'welcome_day0');
-  await sendEmail({
+  return sendEmail({
     to: email,
     headers: userId ? unsubscribeHeaders(userId) : undefined,
     subject: 'Welcome to Lovetta',
@@ -589,7 +597,7 @@ async function sendWelcomeDay1(email, displayName, userId, companionName, compan
   const link = addUtm(`${SITE_URL}/my/`, 'welcome_day1');
   const hasCompanion = companionName && companionId;
 
-  await sendEmail({
+  return sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
     headers: userId ? unsubscribeHeaders(userId) : undefined,
@@ -617,7 +625,7 @@ async function sendWelcomeDay3(email, displayName, userId, companionName, compan
   const link = addUtm(`${SITE_URL}/my/pricing`, 'welcome_day3');
   const hasCompanion = companionName && companionId;
 
-  await sendEmail({
+  return sendEmail({
     from: hasCompanion ? `${companionName} <${companionEmailAddress(companionName, companionId)}>` : FROM_EMAIL,
     to: email,
     headers: userId ? unsubscribeHeaders(userId) : undefined,
@@ -644,7 +652,7 @@ async function sendRenewalReminder(email, displayName, renewalDate) {
   const name = displayName || 'there';
   const link = addUtm(`${SITE_URL}/my/profile`, 'renewal_reminder');
   const dateStr = new Date(renewalDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  await sendEmail({
+  return sendEmail({
     to: email,
     subject: `Your subscription renews on ${dateStr} \u2014 Lovetta`,
     html: `
