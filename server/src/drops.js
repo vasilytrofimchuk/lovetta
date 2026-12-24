@@ -37,6 +37,8 @@ async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], ho
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
         AND ($5::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $5)
+        -- a video may bring in a second person its source picture did not have: only looked-at ones
+        AND (cm.media_type = 'image' OR cm.labeled_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                          WHERE c.user_id = $4 AND m.media_url = cm.media_url)
       ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($6::text[]))) DESC, random()
