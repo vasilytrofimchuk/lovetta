@@ -287,6 +287,8 @@ test.describe('Money tracking (#809)', () => {
       const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [u.userId, c]);
       for (const key of urls) await pool.query(`INSERT INTO messages (conversation_id, role, content, media_url) VALUES ($1, 'assistant', 'x', $2)`, [conv.id, `https://cdn.test/${key}`]);
     }
+    const { rows: [still] } = await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt) VALUES ($1, 'https://cdn.test/images/misc/s.jpg', 'image', 'x') RETURNING id`, [mine]);
+    await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, source_image_id) VALUES ($1, 'https://cdn.test/videos/misc/v.mp4', 'video', 'x', $2)`, [mine, still.id]);
     await pool.query('UPDATE users SET deleted_at = NOW() WHERE id = $1', [user.userId]);
     const deleted = [];
     const storage = { keyOf: (u) => u && u.replace('https://cdn.test/', ''), listKeys: async () => [], deleteKeys: async (k) => deleted.push(...k) };
