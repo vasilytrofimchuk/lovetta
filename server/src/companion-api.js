@@ -318,6 +318,7 @@ router.get('/', authenticate, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.json({ companions: [] });
 
+  await require('./holidays').onVisit(req.userId);
   try {
     const [{ rows }, msgCount, profileResult, planDeferResult] = await Promise.all([
       pool.query(`

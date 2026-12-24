@@ -363,6 +363,17 @@ function startScheduler() {
   setInterval(runLibrary, ONE_HOUR);
   setTimeout(runLibrary, 2 * ONE_MINUTE);
 
+  // Holiday looks and what she sends unasked (#1529, #1530) — each does nothing until switched on
+  const every = (label, ms, run, first) => {
+    const safe = () => run().catch(err => console.error(`[scheduler] ${label}:`, err.message));
+    setInterval(safe, ms);
+    setTimeout(safe, first);
+  };
+  every('holiday pictures', 10 * ONE_MINUTE, () => require('./holidays').prepareHoliday(), 3 * ONE_MINUTE);
+  every('holiday delivery', THIRTY_MINUTES, () => require('./holidays').deliverToPayers(), 6 * ONE_MINUTE);
+  every('holiday letters', ONE_HOUR, () => require('./holiday-mail').runHolidayMail(), 8 * ONE_MINUTE);
+  every('media drops', 2 * ONE_MINUTE, () => require('./drops').runDrops(), 5 * ONE_MINUTE);
+
   // Daily admin digest — checks hourly, sends at 9:00 UTC
   startDigestWorker();
 }

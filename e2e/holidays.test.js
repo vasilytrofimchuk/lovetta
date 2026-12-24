@@ -1,0 +1,88 @@
+// Holiday looks, what she sends unasked, and the letter (#1529, #1530).
+const { test, expect } = require('@playwright/test');
+const { Pool } = require('pg');
+const { BASE, createTestUser } = require('./helpers');
+
+const DB_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
+const NOW = new Date('2026-12-26T19:00:00Z');
+
+test.describe.serial('Holidays and drops', () => {
+  let pool, user, girl, conv;
+  const face = `https://cdn.test/face-${Date.now()}.jpg`;
+  const set = (key, value) => pool.query('UPDATE app_settings SET value = $2 WHERE key = $1', [key, JSON.stringify(value)]);
+
+  test.beforeAll(async ({ request }) => {
+    pool = new Pool({ connectionString: DB_URL });
+    process.env.DATABASE_URL = DB_URL;
+    user = await createTestUser(request);
+    ({ rows: [{ id: girl }] } = await pool.query(
+      `INSERT INTO user_companions (user_id, name, personality, avatar_url) VALUES ($1, 'Mira', 'warm', $2) RETURNING id`, [user.userId, face]));
+    ({ rows: [{ id: conv }] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [user.userId, girl]));
+  });
+  test.afterAll(async () => {
+    for (const key of ['holiday_prepare_enabled', 'holiday_live', 'holiday_mail_live', 'media_drops_enabled']) await set(key, false);
+    await pool.end();
+  });
+
+  test('pictures are made once per face, at the store level', async () => {
+    const { HOLIDAYS, prepareFace } = require('../server/src/holidays');
+    let n = 0;
+    const calls = [];
+    const generate = async (avatar, prompt, opts) => { calls.push(opts.platform); return { url: `https://cdn.test/images/${girl}/h${Date.now()}-${n++}.jpg`, cost: 0.035 }; };
+    expect(await prepareFace(pool, HOLIDAYS[0], { avatarUrl: face, companionId: girl }, generate)).toBe(3);
+    expect(await prepareFace(pool, HOLIDAYS[0], { avatarUrl: face, companionId: girl }, generate)).toBe(0);
+    expect(calls).toEqual(['playstore', 'playstore', 'playstore']);
+  });
+
+  test('a visit brings one holiday photo, once, and only when switched on', async ({ request }) => {
+    const { deliverHoliday } = require('../server/src/holidays');
+    expect(await deliverHoliday(user.userId, { now: NOW })).toBeNull();
+    await set('holiday_live', true);
+    expect(await deliverHoliday(user.userId, { now: NOW })).toBeTruthy();
+    expect(await deliverHoliday(user.userId, { now: NOW })).toBeNull();
+    // New Year's Eve brings a second, different one.
+    expect(await deliverHoliday(user.userId, { now: new Date('2026-12-31T19:00:00Z') })).toBeTruthy();
+    const { rows } = await pool.query(`SELECT media_url, content FROM messages WHERE conversation_id = $1 AND proactive_slot = 'holiday'`, [conv]);
+    expect(new Set(rows.map((r) => r.media_url)).size).toBe(2);
+    expect(rows.every((r) => r.content)).toBeTruthy();
+    const res = await request.get(`${BASE}/api/chat/${girl}`, { headers: { Authorization: `Bearer ${user.accessToken}` } });
+    expect(res.ok()).toBeTruthy();
+  });
+
+  test('the letter goes once, only to a confirmed address that did not opt out', async () => {
+    const { runHolidayMail } = require('../server/src/holiday-mail');
+    await set('holiday_mail_live', true);
+    const email = `holiday.letter.${Date.now()}@gmail.com`; // never sent: send is a stub
+    await pool.query('UPDATE users SET email = $2, email_verified = TRUE, last_activity = NOW() + INTERVAL \'1 day\' WHERE id = $1', [user.userId, email]);
+    const to = [];
+    const send = async (row) => to.push(row.email);
+    await runHolidayMail({ now: NOW, send, limit: 1 });
+    await runHolidayMail({ now: NOW, send, limit: 1 });
+    expect(to.filter((e) => e === email)).toHaveLength(1);
+  });
+
+  test('due drops: first day, then morning and evening, rarer after silence, never at night', () => {
+    const { dueDrops } = require('../server/src/drops');
+    const now = new Date('2026-12-26T19:00:00Z');
+    const ago = (h) => new Date(now - h * 3600000);
+    const keys = (o) => dueDrops({ day: '2026-12-26', now, hour: 19, ...o }).map((d) => d.key);
+    expect(keys({ boughtAt: ago(1), lastUserAt: ago(0.1) })).toEqual(['first:photo', 'first:video']);
+    expect(keys({ boughtAt: ago(5), lastUserAt: ago(4) })).toEqual(['first:photo', 'first:video', 'first:quiet30', 'first:quiet3h']);
+    expect(keys({ boughtAt: ago(100), lastUserAt: ago(2) })).toContain('day:2026-12-26:pm');
+    expect(keys({ boughtAt: ago(100), lastUserAt: ago(2), hour: 10 })).toEqual(['day:2026-12-26:am']);
+    expect(keys({ boughtAt: ago(100), lastUserAt: ago(2), hour: 3 })).toEqual([]);
+    expect(keys({ boughtAt: ago(900), lastUserAt: ago(96) }).length).toBeLessThanOrEqual(1);
+  });
+
+  test('a drop from the library is never the same file twice', async () => {
+    const { drop, unseenMedia, currentGirl } = require('../server/src/drops');
+    const url = `https://cdn.test/images/${girl}/lib.jpg`;
+    await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, content_level) VALUES ($1, $2, 'image', 'x', 0)`, [girl, url]);
+    const her = await currentGirl(pool, user.userId);
+    const find = () => unseenMedia(pool, { userId: user.userId, avatarUrl: face, type: 'image', level: 1 });
+    const media = await find();
+    expect(media.media_url).toBe(url);
+    expect(await drop(pool, { user: { user_id: user.userId }, girl: her, key: 'day:x', media, text: 'hi', slot: 'daily_drop', push: false })).toBeTruthy();
+    expect(await find()).toBeNull();
+  });
+});
