@@ -357,6 +357,12 @@ function startScheduler() {
   setInterval(runStaleMedia, 10 * ONE_MINUTE);
   setTimeout(runStaleMedia, 3 * ONE_MINUTE);
 
+  // Anything shown in a chat that the media library does not have yet (#1525)
+  const runLibrary = () => require('./library').sweepLibrary(getPool())
+    .catch(err => console.error('[scheduler] library sweep error:', err.message));
+  setInterval(runLibrary, ONE_HOUR);
+  setTimeout(runLibrary, 2 * ONE_MINUTE);
+
   // Daily admin digest — checks hourly, sends at 9:00 UTC
   startDigestWorker();
 }

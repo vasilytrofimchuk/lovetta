@@ -20,6 +20,7 @@ const { logEvent } = require('./events');
 const { getEffectiveTextLevel, getEffectiveImageLevel } = require('./content-levels');
 const { getPool } = require('./db');
 const { uploadFromUrl } = require('./r2');
+const { addToLibrary } = require('./library');
 const { sendLowBalanceAlert } = require('./email');
 
 const https = require('https');
@@ -728,6 +729,11 @@ async function generateImage(prompt, opts = {}) {
     });
   }
 
+  await keepInLibrary({
+    companionId: opts.companionId, url: imageUrl, type: 'image', prompt, cost: costUsd,
+    level: await getEffectiveImageLevel(platform, opts.userId).catch(() => null),
+  });
+
   return { url: imageUrl, cost: costUsd, ...consumptionResult };
 }
 
@@ -913,7 +919,20 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     });
   }
 
+  await keepInLibrary({ companionId: opts.companionId, url: imageUrl, type: 'image', prompt: usedPrompt, cost: costUsd, level: imageLevel });
+
   return { url: imageUrl, cost: costUsd, softened: usedPrompt !== prompt, ...consumptionResult };
+}
+
+/** Every generation is kept for reuse the moment it exists; a failure here never loses the reply. */
+async function keepInLibrary({ companionId, url, type, prompt, cost, level }) {
+  if (!companionId || !url) return;
+  try {
+    const { extractTags } = require('./media-chat');
+    await addToLibrary(getPool(), { companionId, url, type, prompt, tags: extractTags(prompt || ''), cost, level });
+  } catch (err) {
+    console.error(`[library] ${type} not filed: ${url} — ${err.message}`);
+  }
 }
 
 // -- fal.ai (video generation) --------------------------------
@@ -1025,6 +1044,8 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
       metadata: { prompt: prompt.slice(0, 200) },
     });
   }
+
+  await keepInLibrary({ companionId: opts.companionId, url: videoUrl, type: 'video', prompt, cost: costUsd, level: imageLevel });
 
   return { url: videoUrl, cost: costUsd, ...consumptionResult };
 }

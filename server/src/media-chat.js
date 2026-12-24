@@ -8,6 +8,7 @@ const ai = require('./ai');
 const { getEffectiveImageLevel } = require('./content-levels');
 
 // Catalog rows made before content_level was recorded (v71) were mostly made at the web level.
+const { addToLibrary } = require('./library');
 const UNKNOWN_MEDIA_LEVEL = 2;
 
 // -- Tag vocabulary for reuse matching ----------------------------
@@ -285,11 +286,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     }
 
     // Save to catalog
-    await pool.query(
-      `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, cost_usd, content_level)
-       VALUES ($1, $2, 'image', $3, $4, $5, $6)`,
-      [companion.id, result.url, description, tags, result.cost, level]
-    );
+    await addToLibrary(pool, { companionId: companion.id, url: result.url, type: 'image', prompt: description, tags, cost: result.cost, level });
 
     console.log(`[media] generated new image: ${result.url} (tags: ${tags})`);
     return { url: result.url, type: 'image', reused: false, downgradedFromVideo, substitute: !!result.softened };
@@ -313,12 +310,8 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
       sourceImageUrl = imgResult.url;
 
       // Catalog the image too
-      const { rows } = await pool.query(
-        `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, cost_usd, content_level)
-         VALUES ($1, $2, 'image', $3, $4, $5, $6) RETURNING id`,
-        [companion.id, imgResult.url, description, tags, imgResult.cost, level]
-      );
-      sourceImage = { id: rows[0].id };
+      const id = await addToLibrary(pool, { companionId: companion.id, url: imgResult.url, type: 'image', prompt: description, tags, cost: imgResult.cost, level });
+      sourceImage = { id };
     }
 
     // Step 2: Generate video from image. When the video service turns the scene down (its own
@@ -341,11 +334,10 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
 
     if (!videoResult.url) throw new Error('Video generation returned no URL');
 
-    await pool.query(
-      `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, source_image_id, cost_usd, content_level)
-       VALUES ($1, $2, 'video', $3, $4, $5, $6, $7)`,
-      [companion.id, videoResult.url, description, tags, sourceImage?.id || null, videoResult.cost, level]
-    );
+    await addToLibrary(pool, {
+      companionId: companion.id, url: videoResult.url, type: 'video', prompt: description, tags,
+      sourceImageId: sourceImage?.id || null, cost: videoResult.cost, level,
+    });
 
     console.log(`[media] generated new video: ${videoResult.url} (tags: ${tags})`);
     return { url: videoResult.url, type: 'video', reused: false };

@@ -476,10 +476,10 @@ async function makeGiftPhoto(girl, { userId, platform }) {
   const ai = require('./ai');
   const { getEffectiveImageLevel } = require('./content-levels');
   const result = await ai.generateCharacterImage(girl.avatar_url, GIFT_PHOTO_SCENE, { userId, companionId: girl.id, platform });
-  await getPool().query(
-    `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, cost_usd, content_level)
-     VALUES ($1, $2, 'image', $3, $4, $5, $6)`,
-    [girl.id, result.url, GIFT_PHOTO_SCENE, ['dress', 'elegant'], result.cost || 0, await getEffectiveImageLevel(platform, userId)]);
+  await require('./library').addToLibrary(getPool(), {
+    companionId: girl.id, url: result.url, type: 'image', prompt: GIFT_PHOTO_SCENE, tags: ['dress', 'elegant'],
+    cost: result.cost || 0, level: await getEffectiveImageLevel(platform, userId),
+  });
   return result.url;
 }
 

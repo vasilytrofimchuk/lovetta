@@ -285,3 +285,29 @@ test('name scrubbing leaves ordinary words alone (#1519)', () => {
   expect(saidNames(['call me and tell me', 'my name is not important', 'Call me Tonight', 'My name is Gordon'])).toEqual(['Tonight', 'Gordon']);
   expect(scrub('rock and roll, Gordon', ['Gordon'])).toBe('rock and roll, [name]');
 });
+
+test.describe('Media library keeps everything (#1525)', () => {
+  let pool;
+  test.beforeAll(() => { pool = new Pool({ connectionString: DB_URL }); });
+  test.afterAll(async () => { await pool.end(); });
+
+  test('the sweep files what a chat or a gift showed, once, and ready-made clips stay out', async ({ request }) => {
+    const { sweepLibrary } = require('../server/src/library');
+    const user = await createTestUser(request);
+    const girl = await addCompanion(pool, user.userId);
+    const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [user.userId, girl]);
+    const photo = `https://cdn.test/images/${girl}/a.jpg`;
+    const clip = `https://cdn.test/videos/${girl}/b.mp4`;
+    await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, media_url, media_type)
+       VALUES ($1, 'assistant', '', $2, 'image'), ($1, 'assistant', '', $2, 'image'),
+              ($1, 'assistant', '', 'https://cdn.test/videos/templates/t.mp4', 'video')`, [conv.id, photo]);
+    await pool.query(
+      `INSERT INTO subscription_gifts (user_id, companion_id, status, attempts, video_url) VALUES ($1, $2, 'sent', 1, $3)`,
+      [user.userId, girl, clip]);
+    await sweepLibrary(pool);
+    await sweepLibrary(pool);
+    const { rows } = await pool.query('SELECT media_url, media_type FROM companion_media WHERE companion_id = $1 ORDER BY media_type', [girl]);
+    expect(rows).toEqual([{ media_url: photo, media_type: 'image' }, { media_url: clip, media_type: 'video' }]);
+  });
+});
