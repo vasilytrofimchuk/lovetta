@@ -1,57 +1,97 @@
 /**
- * Erasing a deleted account (#1511): his chats, what she remembers and his voiced replies.
- * Payment records (subscriptions, tips, billing events, costs) stay for accounting.
- *
- * Photos and videos are NEVER deleted (#1515, owner 24.12): companion_media is the shared library
- * sent again to others. Her row stays as its anchor, stripped of what he typed about her.
+ * A deleted account is made nameless, not destroyed (#1519, owner 24.12): his identity and contact
+ * channels go; the chats stay without names to fix bugs and improve the service; photos and videos
+ * are NEVER deleted — they are the library sent again to others.
  */
 
-const r2 = require('./r2');
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
+const LINK = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
+const HANDLE = /(^|[\s(])@[A-Za-z0-9_.]{3,}/g;
+const PHONE = /(?<![\p{L}\p{N}])\+?\d[\d ().-]{5,}\d(?![\p{L}\p{N}])/gu;
+const SAID_NAME = [/\bmy name(?: is|'s|’s)\s+(\p{Lu}[\p{L}'-]{2,})/giu, /\b(?:call me|i am called|i'm called)\s+(\p{Lu}[\p{L}'-]{2,})/giu,
+  /(?:меня зовут|мо[её] имя)\s+(\p{Lu}[\p{L}-]{2,})/giu, /\bme llamo\s+(\p{Lu}[\p{L}-]{2,})/giu, /\bich heiße\s+(\p{Lu}[\p{L}-]{2,})/giu];
+const NOT_NAMES = new Set(['baby', 'babe', 'daddy', 'honey', 'sir', 'master', 'later', 'your', 'the', 'what', 'when', 'tonight', 'tomorrow', 'back', 'please', 'crazy', 'mine', 'love', 'sweetie', 'darling']);
 
-const TABLES = ['content_reports', 'conversations', 'subscription_gifts', 'daily_moments', 'user_profile',
-  'user_preferences', 'support_chats', 'app_feedback', 'user_events', 'push_subscriptions', 'apns_subscriptions', 'fcm_subscriptions'];
-
-/** Her voiced replies to him (audio/<message>.mp3): said once, never reused. Read before the rows go. */
-async function voiceKeys(pool, userId, storage) {
-  const { rows } = await pool.query(
-    `SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1 AND m.role = 'assistant'`, [userId]);
-  const spoken = new Set(await storage.listKeys('audio/'));
-  return rows.map(({ id }) => `audio/${id}.mp3`).filter((k) => spoken.has(k));
+/** Names he gave in his own words. */
+function saidNames(texts) {
+  const names = new Set();
+  for (const t of texts) for (const re of SAID_NAME) for (const m of String(t || '').matchAll(re)) names.add(m[1]);
+  return [...names];
 }
 
-async function eraseUserData(pool, userId, storage = r2) {
-  // A storage outage must not stop the rows from going.
-  const keys = await voiceKeys(pool, userId, storage).catch((err) => { console.error('[erase] list files:', err.message); return []; });
-  // All rows or none: a half-erased account would lose the list of its files.
-  const client = await pool.connect();
+function scrub(text, names = []) {
+  if (!text) return text;
+  let out = String(text).replace(EMAIL, '[email]').replace(LINK, '[link]').replace(HANDLE, '$1[handle]')
+    .replace(PHONE, (m) => (m.replace(/\D/g, '').length >= 7 ? '[phone]' : m));
+  for (const name of names) {
+    const safe = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, 'giu'), '[name]');
+  }
+  return out;
+}
+
+async function namesOf(db, userId) {
+  const { rows: [u] } = await db.query(
+    `SELECT u.display_name, u.email, p.display_name AS profile_name FROM users u LEFT JOIN user_profile p ON p.user_id = u.id WHERE u.id = $1`, [userId]);
+  const { rows: said } = await db.query(
+    `SELECT m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1 AND m.role = 'user'`, [userId]);
+  const { rows: facts } = await db.query(
+    `SELECT cm.fact FROM companion_memories cm JOIN conversations c ON c.id = cm.conversation_id WHERE c.user_id = $1 AND cm.fact ILIKE '%name is%'`, [userId]);
+  const { rows: girls } = await db.query('SELECT name FROM user_companions WHERE user_id = $1', [userId]);
+  const hers = new Set(girls.map((g) => g.name.toLowerCase()));
+  const all = [u?.display_name, u?.profile_name, ...saidNames(said.map((r) => r.content)),
+    ...facts.map((f) => f.fact.match(/name is\s+(\p{Lu}[\p{L}'-]{2,})/iu)?.[1])]
+    .flatMap((n) => String(n || '').split(/\s+/));
+  return [...new Set(all.filter((n) => n.length >= 3 && !hers.has(n.toLowerCase()) && !NOT_NAMES.has(n.toLowerCase())))];
+}
+
+// table, text column, rows belonging to user $1
+const TEXTS = [
+  ['messages', 'content', 'conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)'],
+  ['messages', 'context_text', 'conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)'],
+  ['user_companions', 'personality', 'user_id = $1'],
+  ['user_companions', 'backstory', 'user_id = $1'],
+  ['content_reports', 'details', 'user_id = $1'],
+  ['app_feedback', 'feedback', 'user_id = $1'],
+  ['support_messages', 'content', 'chat_id IN (SELECT id FROM support_chats WHERE user_id = $1)'],
+];
+
+// Who he is and how to reach him, and notes made about him.
+const DROP = ['user_profile', 'user_preferences', 'companion_emails', 'push_subscriptions', 'apns_subscriptions', 'fcm_subscriptions', 'refresh_tokens'];
+
+/** All or nothing. Safe to run again. */
+async function anonymizeAccount(pool, userId) {
+  const db = await pool.connect();
   try {
-    await client.query('BEGIN');
-    for (const table of TABLES) await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
-    await client.query('DELETE FROM companion_emails WHERE user_id = $1', [userId]);
-    await client.query(`UPDATE user_companions SET personality = '', backstory = '', traits = '[]'::jsonb WHERE user_id = $1`, [userId]);
-    await client.query('COMMIT');
+    await db.query('BEGIN');
+    const names = await namesOf(db, userId);
+    for (const [table, column, where] of TEXTS) {
+      const { rows } = await db.query(`SELECT id, ${column} AS text FROM ${table} WHERE ${where} AND ${column} <> ''`, [userId]);
+      for (const row of rows) {
+        const clean = scrub(row.text, names);
+        if (clean !== row.text) await db.query(`UPDATE ${table} SET ${column} = $2 WHERE id = $1`, [row.id, clean]);
+      }
+    }
+    // Copies of the same words that nothing needs for bugs: her memory of him, summaries, report snapshots.
+    for (const table of ['companion_memories', 'conversation_summaries']) {
+      await db.query(`DELETE FROM ${table} WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)`, [userId]);
+    }
+    await db.query(`UPDATE content_reports SET context_messages = NULL WHERE user_id = $1`, [userId]);
+    for (const table of DROP) await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+    // No consent and no mail: background jobs never write to a deleted account.
+    await db.query(
+      `UPDATE users SET email = NULL, real_email = NULL, google_id = NULL, apple_id = NULL, password_hash = NULL, display_name = NULL,
+         avatar_url = NULL, verify_token = NULL, reset_token = NULL, ip_address = NULL, city = NULL, user_agent = NULL, ts_click_id = NULL,
+         marketing_unsubscribed = TRUE, email_disabled = TRUE, ai_named_consent_at = NULL, ai_consent_declined_at = NOW(),
+         deleted_at = COALESCE(deleted_at, NOW())
+       WHERE id = $1`, [userId]);
+    await db.query('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await db.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
-    client.release();
+    db.release();
   }
-  await storage.deleteKeys(keys).catch((err) => console.error('[erase] delete voice:', err.message, userId));
-  return keys.length;
 }
 
-/** Deleted accounts that still have chats: older deletions and any that failed half way. */
-async function eraseLeftovers(pool, storage = r2) {
-  const { rows } = await pool.query(
-    `SELECT id FROM users u WHERE deleted_at IS NOT NULL
-      AND EXISTS (SELECT 1 FROM conversations WHERE user_id = u.id)`);
-  let files = 0, done = 0;
-  for (const { id } of rows) {
-    try { files += await eraseUserData(pool, id, storage); done++; }
-    catch (err) { console.error('[erase]', id, err.message); }
-  }
-  if (rows.length) console.log(`[erase] ${done}/${rows.length} deleted accounts cleaned, ${files} files`);
-  return done;
-}
-
-module.exports = { eraseUserData, eraseLeftovers };
+module.exports = { anonymizeAccount, scrub, saidNames };
