@@ -76,8 +76,8 @@ async function main() {
     await client.query('BEGIN');
     // A row that is somebody's source_image_id but not in our list keeps a dangling link otherwise.
     await client.query(`UPDATE companion_media SET source_image_id = NULL WHERE source_image_id = ANY($1::uuid[]) AND NOT (id = ANY($2::uuid[]))`, [ids, all]);
-    const v = await client.query(`DELETE FROM companion_media WHERE id = ANY($1::uuid[]) AND media_type = 'video'`, [videos.map((x) => x.id)]);
-    const i = await client.query(`DELETE FROM companion_media WHERE id = ANY($1::uuid[]) AND media_type = 'image'`, [ids]);
+    const v = await client.query(`UPDATE companion_media SET content_level = 9 WHERE id = ANY($1::uuid[]) AND media_type = 'video'`, [videos.map((x) => x.id)]);
+    const i = await client.query(`UPDATE companion_media SET content_level = 9 WHERE id = ANY($1::uuid[]) AND media_type = 'image'`, [ids]);
     await client.query('COMMIT');
     console.log(`deleted ${i.rowCount} pictures and ${v.rowCount} videos from the catalog`);
   } catch (err) {

@@ -325,16 +325,10 @@ router.delete('/account', authenticate, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'Service unavailable' });
   try {
-    const { rowCount } = await pool.query(
-      `UPDATE users SET email = NULL, google_id = NULL, apple_id = NULL,
-       deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
-      [req.userId]
-    );
-    if (rowCount === 0) return res.status(404).json({ error: 'User not found' });
-    // His chats, her, what she remembers and the files go with the account (#1502, #1511).
-    await require('./erase').eraseUserData(pool, req.userId);
-    // Delete all refresh tokens
-    await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [req.userId]).catch(() => {});
+    const { rows: [live] } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL', [req.userId]);
+    if (!live) return res.status(404).json({ error: 'User not found' });
+    // Nameless, not destroyed: chats and pictures stay without him (#1519).
+    await require('./erase').anonymizeAccount(pool, req.userId);
     forgetUser(req.userId); // the old access token stops working now
     res.json({ ok: true });
   } catch (err) {

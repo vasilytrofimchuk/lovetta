@@ -262,43 +262,21 @@ test.describe('Money tracking (#809)', () => {
     expect(await granted()).toBe(false);
   });
 
-  test('deleting the account erases his chats and what she remembers (#1502)', async ({ request }) => {
+  test('deleting the account keeps the chat nameless and every photo (#1519)', async ({ request }) => {
     const user = await createTestUser(request, 'erase');
     const { rows: [c] } = await pool.query(`INSERT INTO user_companions (user_id, name, personality, age) VALUES ($1, 'Lily', 'warm', 24) RETURNING id`, [user.userId]);
     const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [user.userId, c.id]);
-    await pool.query(`INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'user', 'private words')`, [conv.id]);
+    await pool.query(`INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'user', 'My name is Gordon, mail me at gordon.x@gmail.com or +1 (555) 201-7788'), ($1, 'assistant', 'Goodnight, Gordon. Lily will miss you at 9.')`, [conv.id]);
+    await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt) VALUES ($1, 'https://cdn.test/images/misc/k.jpg', 'image', 'x')`, [c.id]);
 
     const res = await request.delete(`${BASE}/api/auth/account`, { headers: { Authorization: `Bearer ${user.accessToken}` } });
     expect(res.ok()).toBeTruthy();
-    const count = async (sql, id) => (await pool.query(sql, [id])).rows[0].n;
-    expect(await count('SELECT count(*)::int n FROM messages WHERE conversation_id = $1', conv.id)).toBe(0);
-    expect(await count(`SELECT count(*)::int n FROM user_companions WHERE user_id = $1 AND personality <> ''`, user.userId)).toBe(0);
-  });
-
-  test('leftovers of old deletions are erased their photos stay for others (#1511, #1515)', async ({ request }) => {
-    const { eraseLeftovers } = require('../server/src/erase');
-    const user = await createTestUser(request, 'leftover');
-    const other = await createTestUser(request, 'neighbour');
-    const girl = async (u) => (await pool.query(`INSERT INTO user_companions (user_id, name, personality, age) VALUES ($1, 'Lily', 'warm', 24) RETURNING id`, [u.userId])).rows[0].id;
-    const mine = await girl(user);
-    const theirs = await girl(other);
-    const own = `images/${mine}/a.jpg`, shared = 'images/misc/shared.jpg', template = 'videos/templates/8/t.mp4';
-    for (const [u, c, urls] of [[user, mine, [own, shared, template]], [other, theirs, [shared]]]) {
-      const { rows: [conv] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [u.userId, c]);
-      for (const key of urls) await pool.query(`INSERT INTO messages (conversation_id, role, content, media_url) VALUES ($1, 'assistant', 'x', $2)`, [conv.id, `https://cdn.test/${key}`]);
-    }
-    const { rows: [still] } = await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt) VALUES ($1, 'https://cdn.test/images/misc/s.jpg', 'image', 'x') RETURNING id`, [mine]);
-    await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, source_image_id) VALUES ($1, 'https://cdn.test/videos/misc/v.mp4', 'video', 'x', $2)`, [mine, still.id]);
-    await pool.query('UPDATE users SET deleted_at = NOW() WHERE id = $1', [user.userId]);
-    const deleted = [];
-    const storage = { keyOf: (u) => u && u.replace('https://cdn.test/', ''), listKeys: async () => [], deleteKeys: async (k) => deleted.push(...k) };
-
-    expect(await eraseLeftovers(pool, storage)).toBeGreaterThanOrEqual(1);
-    expect(deleted).toEqual([]);
-    expect((await pool.query('SELECT count(*)::int n FROM companion_media WHERE companion_id = $1', [mine])).rows[0].n).toBe(2);
-    const n = async (id) => (await pool.query('SELECT count(*)::int n FROM conversations WHERE user_id = $1', [id])).rows[0].n;
-    expect(await n(user.userId)).toBe(0);
-    expect(await n(other.userId)).toBe(1);
+    const { rows } = await pool.query('SELECT content FROM messages WHERE conversation_id = $1 ORDER BY role DESC', [conv.id]);
+    expect(rows.map((r) => r.content)).toEqual(['My name is [name], mail me at [email] or [phone]', 'Goodnight, [name]. Lily will miss you at 9.']);
+    expect((await pool.query('SELECT count(*)::int n FROM companion_media WHERE companion_id = $1', [c.id])).rows[0].n).toBe(1);
+    const { rows: [u] } = await pool.query('SELECT email, password_hash, ip_address, user_agent, deleted_at FROM users WHERE id = $1', [user.userId]);
+    expect([u.email, u.password_hash, u.ip_address, u.user_agent]).toEqual([null, null, null, null]);
+    expect(u.deleted_at).toBeTruthy();
   });
 });
 
