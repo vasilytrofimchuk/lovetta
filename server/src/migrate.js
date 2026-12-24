@@ -1666,6 +1666,14 @@ const MIGRATIONS = [
     sql: `ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_named_consent_at TIMESTAMPTZ;
           ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_consent_declined_at TIMESTAMPTZ;`,
   },
+  {
+    // #1525: the library outlives the girl it was made for — it used to be deleted with her.
+    name: 'v89_library_never_deleted',
+    sql: `ALTER TABLE companion_media ALTER COLUMN companion_id DROP NOT NULL;
+          ALTER TABLE companion_media DROP CONSTRAINT IF EXISTS companion_media_companion_id_fkey;
+          ALTER TABLE companion_media ADD CONSTRAINT companion_media_companion_id_fkey
+            FOREIGN KEY (companion_id) REFERENCES user_companions(id) ON DELETE SET NULL;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

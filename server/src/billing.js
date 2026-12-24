@@ -510,11 +510,10 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
             [result.url, messageId]
           );
           // Catalog the image for future reuse
-          await pool.query(
-            `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, cost_usd, content_level)
-             VALUES ($1, $2, 'image', $3, $4, $5, $6)`,
-            [companion.id, result.url, rewardPrompt.prompt, rewardPrompt.tags, result.cost || 0, level]
-          );
+          await require('./library').addToLibrary(pool, {
+            companionId: companion.id, url: result.url, type: 'image', prompt: rewardPrompt.prompt,
+            tags: rewardPrompt.tags, cost: result.cost || 0, level,
+          });
           console.log(`[billing] tip reward image ready for message ${messageId}: ${result.url}`);
         } else {
           await pool.query(
