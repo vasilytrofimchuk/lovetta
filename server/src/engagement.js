@@ -273,7 +273,8 @@ async function notify(pool, row, girl, text) {
   if (!row.notify_new_messages) return;
   const { rows: [reach] } = await pool.query(
     `SELECT EXISTS (SELECT 1 FROM apns_subscriptions WHERE user_id = u.id)
-         OR EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = u.id) AS has_push,
+         OR EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = u.id)
+         OR EXISTS (SELECT 1 FROM fcm_subscriptions WHERE user_id = u.id) AS has_push,
             COALESCE(u.real_email, u.email) AS email, u.email AS account_email, u.real_email, u.email_disabled,
             u.email_type, u.marketing_unsubscribed
        FROM users u WHERE u.id = $1`, [row.user_id]);

@@ -138,13 +138,15 @@ app.use('/api/support', supportApi);
 // -- Public app config (feature flags for frontend) --
 const { getMediaEnabled, getVideoEnabled, getAvatarFilterSettings } = require('./src/content-levels');
 app.get('/api/app-config', async (_req, res) => {
+  // The Android app asks for notifications only when the server can send them.
+  const androidPush = require('./src/push-fcm').fcmConfigured();
   try {
     const [mediaEnabled, videoEnabled, avatarFilters] = await Promise.all([
       getMediaEnabled(),
       getVideoEnabled(),
       getAvatarFilterSettings(),
     ]);
-    res.json({ mediaEnabled, videoEnabled, avatarAgeFilter: avatarFilters.ageFilter, avatarSkinFilter: avatarFilters.skinFilter });
+    res.json({ androidPush, mediaEnabled, videoEnabled, avatarAgeFilter: avatarFilters.ageFilter, avatarSkinFilter: avatarFilters.skinFilter });
   } catch (err) {
     console.error('[app-config] error:', err.message);
     res.json({ mediaEnabled: true, videoEnabled: false, avatarAgeFilter: false, avatarSkinFilter: false });

@@ -30,12 +30,19 @@ export function isAndroid() {
   return /lovetta-android/i.test(userAgent)
 }
 
-/**
- * Native push works only in the iOS app: the Android app has no Firebase project yet
- * (google-services.json), and PushNotifications.register() crashes the app without it.
- */
+/** Native notifications: the iOS app, and Android builds with Firebase. */
 export function hasNativePush() {
-  return isCapacitor() && !isAndroid()
+  if (!isCapacitor()) return false
+  return !isAndroid() || androidPushEnabled
+}
+
+// Android builds up to version 3 have no Firebase inside and crash on register(); newer ones say
+// «lovetta-fcm» in the user agent. The server also has to be able to send (app-config androidPush).
+let androidPushEnabled = false
+
+export function setAndroidPush(serverCanSend) {
+  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent || ''
+  androidPushEnabled = !!serverCanSend && /lovetta-fcm/i.test(userAgent)
 }
 
 /** Sign in with Apple: iOS app only (on Android it would be a web flow we do not support). */

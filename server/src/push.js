@@ -54,6 +54,14 @@ async function sendPushNotification(userId, { title, body, url }) {
     }
   }
 
+  // Android app (Firebase)
+  try {
+    const { sendFcmPushToUser } = require('./push-fcm');
+    await sendFcmPushToUser(userId, { title, body, url });
+  } catch (err) {
+    console.warn(`[push] FCM error for user ${userId}:`, err.message);
+  }
+
   // Native iOS push via APNs
   try {
     const { sendApnsPushToUser } = require('./push-apns');

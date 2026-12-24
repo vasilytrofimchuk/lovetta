@@ -134,3 +134,35 @@ test.describe('Reasons to come back (#1477)', () => {
     expect((await request.put(`${BASE}/api/user/timezone`, { headers: user.authHeaders, data: { timezone: 'Mars/Base' } })).status()).toBe(400);
   });
 });
+
+test.describe('Android push (#1477)', () => {
+  test('sends through Firebase only with a key, and forgets a dead device', async ({ request }) => {
+    const { generateKeyPairSync } = require('crypto');
+    const { sendFcmPushToUser, fcmConfigured } = require('../server/src/push-fcm');
+    const user = await createTestUser(request);
+    for (const token of ['alive', 'dead']) {
+      expect((await request.post(`${BASE}/api/user/push/subscribe-fcm`, { headers: user.authHeaders, data: { token: `${token}-${user.userId}` } })).ok()).toBe(true);
+    }
+    delete process.env.FCM_SERVICE_ACCOUNT_B64;
+    expect(fcmConfigured()).toBe(false);
+    expect((await (await request.get(`${BASE}/api/app-config`)).json()).androidPush).toBe(false);
+
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+    process.env.FCM_SERVICE_ACCOUNT_B64 = Buffer.from(JSON.stringify({ project_id: 'p', client_email: 'a@p.test', private_key: privateKey })).toString('base64');
+    const sent = [];
+    const fake = async (url, opts) => {
+      if (url.includes('oauth2')) return { ok: true, json: async () => ({ access_token: 't', expires_in: 3600 }) };
+      const { message } = JSON.parse(opts.body);
+      if (message.token.startsWith('dead')) return { ok: false, status: 404, text: async () => 'UNREGISTERED' };
+      sent.push(message);
+      return { ok: true };
+    };
+    expect(await sendFcmPushToUser(user.userId, { title: 'Lily', body: 'Good morning', url: '/my/chat/1' }, { request: fake })).toBe(1);
+    expect(sent[0]).toMatchObject({ notification: { title: 'Lily' }, data: { url: '/my/chat/1' } });
+    const pool = require('../server/src/db').getPool();
+    const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM fcm_subscriptions WHERE user_id = $1', [user.userId]);
+    expect(rows[0].n).toBe(1);
+    await pool.query('DELETE FROM users WHERE id = $1', [user.userId]);
+    delete process.env.FCM_SERVICE_ACCOUNT_B64;
+  });
+});
