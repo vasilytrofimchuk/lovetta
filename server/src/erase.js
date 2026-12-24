@@ -46,7 +46,22 @@ async function unreferenced(pool, keys) {
 async function eraseUserData(pool, userId, storage = r2) {
   // A storage outage must not stop the rows from going.
   const keys = await ownFileKeys(pool, userId, storage).catch((err) => { console.error('[erase] list files:', err.message); return []; });
-  for (const table of TABLES) await pool.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+  // All rows or none: a half-erased account would lose the list of its files.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // A video points at the picture it was made from, and that link blocks the delete.
+    await client.query(
+      `UPDATE companion_media SET source_image_id = NULL WHERE source_image_id IN
+        (SELECT m.id FROM companion_media m JOIN user_companions g ON g.id = m.companion_id WHERE g.user_id = $1)`, [userId]);
+    for (const table of TABLES) await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   const gone = await unreferenced(pool, keys);
   await storage.deleteKeys(gone).catch((err) => console.error('[erase] delete files:', err.message, userId));
   return gone.length;
@@ -57,10 +72,13 @@ async function eraseLeftovers(pool, storage = r2) {
   const { rows } = await pool.query(
     `SELECT id FROM users u WHERE deleted_at IS NOT NULL
       AND (EXISTS (SELECT 1 FROM conversations WHERE user_id = u.id) OR EXISTS (SELECT 1 FROM user_companions WHERE user_id = u.id))`);
-  let files = 0;
-  for (const { id } of rows) files += await eraseUserData(pool, id, storage);
-  if (rows.length) console.log(`[erase] ${rows.length} deleted accounts cleaned, ${files} files`);
-  return rows.length;
+  let files = 0, done = 0;
+  for (const { id } of rows) {
+    try { files += await eraseUserData(pool, id, storage); done++; }
+    catch (err) { console.error('[erase]', id, err.message); }
+  }
+  if (rows.length) console.log(`[erase] ${done}/${rows.length} deleted accounts cleaned, ${files} files`);
+  return done;
 }
 
 module.exports = { eraseUserData, eraseLeftovers, ownFileKeys };
