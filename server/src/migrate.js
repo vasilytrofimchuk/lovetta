@@ -1674,6 +1674,32 @@ const MIGRATIONS = [
           ALTER TABLE companion_media ADD CONSTRAINT companion_media_companion_id_fkey
             FOREIGN KEY (companion_id) REFERENCES user_companions(id) ON DELETE SET NULL;`,
   },
+  {
+    // #1529/#1530: holiday looks, what she sends unasked, and the end of the free tier (owner,
+    // 24.12: everyone pays). The holiday stays switched off until its pictures were looked at.
+    name: 'v90_holidays_and_drops',
+    sql: `ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS holiday TEXT;
+          ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS holiday_batch TEXT;
+          ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS holiday_scene SMALLINT;
+          ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS caption TEXT;
+          ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS labeled_at TIMESTAMPTZ;
+          CREATE INDEX IF NOT EXISTS idx_companion_media_holiday ON companion_media(holiday_batch);
+          CREATE TABLE IF NOT EXISTS media_drops (
+            id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            key         TEXT NOT NULL,
+            media_url   TEXT,
+            message_id  UUID,
+            created_at  TIMESTAMPTZ DEFAULT NOW(),
+            UNIQUE (user_id, key)
+          );
+          INSERT INTO app_settings (key, value) VALUES
+            ('holiday_prepare_enabled', 'false'), ('holiday_live', 'false'),
+            ('holiday_mail_live', 'false'), ('media_drops_enabled', 'false')
+          ON CONFLICT (key) DO NOTHING;
+          UPDATE app_settings SET value = to_jsonb('2000-01-01T00:00:00Z'::text), updated_at = NOW()
+           WHERE key = 'hard_paywall_cutover_at';`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

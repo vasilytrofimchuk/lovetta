@@ -533,6 +533,7 @@ router.get('/:companionId', authenticate, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
 
+  await require('./holidays').onVisit(req.userId);
   try {
     const companion = await verifyCompanionOwnership(pool, req.params.companionId, req.userId);
     if (!companion) return res.status(404).json({ error: 'Companion not found' });
@@ -904,14 +905,23 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         }
       } catch {}
 
+      // His first paid day (#1529): on the 4th, 9th and 16th message her reply brings a surprise.
+      let surprise = null;
+      if (!mediaPending && !mediaBlocked && !aiResult.crisis) {
+        surprise = await require('./drops').milestoneMedia(pool, {
+          userId: req.userId, conversationId: conversation.id, girl: companion, replyText: parsed.content, platform,
+        }).catch(err => { console.warn('[chat] surprise failed:', err.message); return null; });
+        if (surprise) await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
+      }
+
       res.write(`data: ${JSON.stringify({
         type: 'done',
         messageId: savedMsg.id,
         content: parsed.content,
         contextText: parsed.contextText,
         sceneText: parsed.sceneText,
-        mediaUrl: null,
-        mediaType: mediaPending ? effectiveMediaRequest.type : null,
+        mediaUrl: surprise?.url || null,
+        mediaType: surprise?.type || (mediaPending ? effectiveMediaRequest.type : null),
         mediaPending,
         shouldRequestTip: tipAsk,
         mediaBlocked,
