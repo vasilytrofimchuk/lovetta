@@ -21,6 +21,8 @@ const { getUserSubscription, isSubscriptionActive } = require('./billing');
 
 const { truncateNatural } = require('./text-trim');
 
+const { listMemories, forgetMemory } = require('./engagement');
+
 const router = Router();
 
 // custom_avatars.age is a range; the girl gets its middle.
@@ -431,6 +433,32 @@ router.patch('/:id', authenticate, async (req, res) => {
   } catch (err) {
     console.error('[companions] update error:', err.message);
     res.status(500).json({ error: 'Failed to update companion' });
+  }
+});
+
+// -- What she remembers about him (#1477) ---------------------
+router.get('/:id/memory', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.json({ memories: [] });
+  try {
+    res.json({ memories: await listMemories(pool, req.userId, req.params.id) });
+  } catch (err) {
+    console.error('[companions] memory error:', err.message);
+    res.status(500).json({ error: 'Failed to load memories' });
+  }
+});
+
+router.delete('/:id/memory/:factId', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  try {
+    if (!(await forgetMemory(pool, req.userId, req.params.id, req.params.factId))) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[companions] forget error:', err.message);
+    res.status(500).json({ error: 'Failed to forget' });
   }
 });
 

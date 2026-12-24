@@ -18,6 +18,7 @@ import {
   serializeRevenueCatError,
   waitForSubscriptionSync, syncIosSubscription, isUnlocked,
 } from '../lib/revenuecat'
+import { askForPush } from '../lib/pushState'
 
 const IOS_PURCHASE_ERROR_MESSAGE = 'Unable to start the iOS subscription. If using Xcode, select Lovetta.storekit in the App scheme. If using Apple sandbox, verify the sandbox Apple account, agreements, and product status in App Store Connect.'
 const ANDROID_PURCHASE_ERROR_MESSAGE = 'Unable to start the Google Play subscription. Check that you are signed in to Google Play and try again.'
@@ -191,6 +192,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         setLoadingMessage('Syncing subscription…')
         const synced = await waitForSubscriptionSync()
         onSuccess?.(synced)
+        askForPush({ reason: 'purchase' })
       } else {
         // Card checkout is off (2026-11-04): subscriptions are sold only in the iOS app.
         window.location.href = APP_STORE_URL

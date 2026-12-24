@@ -157,6 +157,17 @@ export default function useChat(companionId) {
     }
   }
 
+  /** Today's photo: her message appears at once, the picture follows. */
+  async function takeDailyPhoto() {
+    try {
+      const { data } = await api.post(`/api/chat/${companionId}/daily-photo`, {});
+      setMessages(prev => [...prev, data.message]);
+      startMediaPoll(data.message.id, 'image');
+    } catch (err) {
+      console.warn('[chat] daily photo:', err.response?.data?.reason || err.message);
+    }
+  }
+
   async function processSSE(url, body) {
     setStreaming(true);
     setStreamingText('');
@@ -415,6 +426,7 @@ export default function useChat(companionId) {
   const clearError = () => setError(null);
 
   return {
+    takeDailyPhoto,
     messages, companion, setCompanion, conversation, loading, streaming, streamingText,
     hasMore, error, shouldRequestTip, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,

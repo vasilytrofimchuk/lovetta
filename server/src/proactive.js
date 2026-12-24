@@ -477,6 +477,13 @@ async function runFreeUserReactivation(pool) {
       AND u.last_activity BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND c.last_user_at BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND COALESCE(up.proactive_messages, TRUE) = TRUE
+      -- paying users hear from her through the morning note (engagement.js), not twice (#1477)
+      AND NOT ($1 AND EXISTS (
+        SELECT 1 FROM subscriptions s
+        WHERE s.user_id = u.id AND s.payment_provider IN ('revenuecat', 'stripe')
+          AND s.status IN ('active', 'canceling', 'trialing')
+          AND (s.current_period_end IS NULL OR s.current_period_end > NOW())
+      ))
       AND msg.role = 'assistant'
       AND NOT EXISTS (
         SELECT 1 FROM reactivation_messages rm
@@ -490,7 +497,7 @@ async function runFreeUserReactivation(pool) {
       )])
     ORDER BY c.last_message_at DESC
     LIMIT 50
-  `);
+  `, [await isSettingEnabled(pool, 'morning_note_enabled', true)]);
 
   const mailPaused = rows.length ? await winbackMailPaused(pool) : false;
   let sent = 0;

@@ -226,6 +226,14 @@ async function processTouch(pool, t, { ignoreDaytime = false } = {}) {
   if (!pref || pref.deleted_at) return skip(pool, t.id, 'user_gone');
   if (pref.proactive_messages === false) return skip(pool, t.id, 'proactive_off');
 
+  if (t.kind === 'day2_checkin') {
+    const { rows } = await pool.query(
+      `SELECT 1 FROM daily_moments WHERE user_id = $1 AND kind = 'morning' AND created_at > NOW() - INTERVAL '24 hours'`,
+      [t.user_id]
+    );
+    if (rows.length) return skip(pool, t.id, 'morning_note');
+  }
+
   const hour = localHour(pref.timezone);
   if (!ignoreDaytime && (hour < 9 || hour >= 22)) {
     if (Date.now() - new Date(t.due_at).getTime() > STALE_AFTER_HOURS * 3600000) return skip(pool, t.id, 'stale');

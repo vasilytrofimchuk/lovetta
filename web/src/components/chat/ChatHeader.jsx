@@ -11,7 +11,7 @@ function getGradient(name) {
   return GRADIENT_COLORS[Math.abs(hash) % GRADIENT_COLORS.length];
 }
 
-export default function ChatHeader({ companion, onCompanionTap, autoAudio, onToggleAutoAudio }) {
+export default function ChatHeader({ companion, onCompanionTap, autoAudio, onToggleAutoAudio, relationship }) {
   const navigate = useNavigate();
   const [from, to] = getGradient(companion?.name || '');
 
@@ -41,7 +41,9 @@ export default function ChatHeader({ companion, onCompanionTap, autoAudio, onTog
           )}
           <div className="min-w-0 text-left">
             <div className="font-semibold text-brand-text truncate">{companion?.name || 'Loading...'}</div>
-            <div className="text-xs text-brand-success">online</div>
+            <div className="text-xs text-brand-success truncate">
+              online{relationship?.days > 0 && <span className="text-brand-muted"> · Day {relationship.days} · {relationship.name}</span>}
+            </div>
           </div>
         </button>
         <button

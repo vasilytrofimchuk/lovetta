@@ -333,6 +333,14 @@ function startScheduler() {
   setInterval(() => runRetentionTouches().catch(() => {}), THIRTY_MINUTES);
   setTimeout(() => runRetentionTouches().catch(() => {}), 3 * 60 * 1000);
 
+  // Morning note to paying users and the 30-day gift (#1477) — every 30 min
+  const { runMorningNotes, runAnniversaryGifts } = require('./engagement');
+  const runEngagement = () => runMorningNotes()
+    .then(() => runAnniversaryGifts())
+    .catch(err => console.error('[engagement]', err.message));
+  setInterval(runEngagement, THIRTY_MINUTES);
+  setTimeout(runEngagement, 4 * ONE_MINUTE);
+
   // Store payments the webhook may have missed (#1465) — hourly
   const runReconcile = () => require('./billing-guard').reconcileBilling()
     .catch(err => require('./billing-guard').alertBilling(`payment check failed: ${err.message}`));

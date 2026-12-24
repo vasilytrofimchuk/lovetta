@@ -11,6 +11,7 @@ const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { logEvent, EVENT_TYPES } = require('./events');
 const { detectPlatform } = require('./content-levels');
+const { validTimezone } = require('./engagement');
 
 const router = Router();
 
@@ -63,6 +64,20 @@ router.get('/vapid-key', (_req, res) => {
   const key = getVapidPublicKey();
   if (!key) return res.status(404).json({ error: 'Push not configured' });
   res.json({ publicKey: key });
+});
+
+// -- PUT /api/user/timezone -----------------------------------
+// Mornings and calendar days are his own; the sign-up guess by address is often wrong or empty.
+router.put('/timezone', authenticate, async (req, res) => {
+  const { timezone } = req.body || {};
+  if (!validTimezone(timezone)) return res.status(400).json({ error: 'Unknown timezone' });
+  try {
+    await getPool().query('UPDATE users SET timezone = $2 WHERE id = $1', [req.userId, timezone]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[user] timezone error:', err.message);
+    res.status(500).json({ error: 'Failed to save timezone' });
+  }
 });
 
 // -- GET /api/user/preferences --------------------------------

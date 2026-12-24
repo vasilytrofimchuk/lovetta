@@ -17,6 +17,7 @@ const { buildMemoryContext, buildUserContext, processMemory } = require('./memor
 const { getEffectiveTextLevel } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions } = require('./text-trim');
+const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
@@ -1175,6 +1176,77 @@ router.post('/:companionId/next', authenticate, async (req, res) => {
   }
 
   if (!aborted) res.end();
+});
+
+// -- Today: relationship, photo of the day, 30-day gift (#1477) --
+
+const DAILY_PHOTO_CAPTION = 'Your photo of the day, just for you.';
+
+async function dailyPhotoState(pool, userId, companion) {
+  const sub = await getUserSubscription(userId);
+  if (!isSubscriptionActive(sub) || !companion.avatar_url || !(await getMediaEnabled())) return { available: false, reason: 'unavailable', sub };
+  const { day } = engagement.localNow(await engagement.userTimezone(pool, userId));
+  const { rows } = await pool.query(`SELECT 1 FROM daily_moments WHERE user_id = $1 AND day = $2 AND kind = 'photo'`, [userId, day]);
+  if (rows.length) return { available: false, reason: 'taken', sub, day };
+  if (await checkMediaBlocked(userId, sub)) return { available: false, reason: 'limit', sub, day };
+  return { available: true, reason: null, sub, day };
+}
+
+router.get('/:companionId/today', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  try {
+    const companion = await verifyCompanionOwnership(pool, req.params.companionId, req.userId);
+    if (!companion) return res.status(404).json({ error: 'Companion not found' });
+    const conversation = await getOrCreateConversation(pool, req.userId, companion.id);
+    const [relation, photo, gift] = await Promise.all([
+      engagement.relationship(pool, conversation.id, await engagement.userTimezone(pool, req.userId)),
+      dailyPhotoState(pool, req.userId, companion),
+      engagement.giftCountdown(pool, req.userId),
+    ]);
+    res.json({ relationship: relation, dailyPhoto: { available: photo.available, reason: photo.reason }, gift });
+  } catch (err) {
+    console.error('[chat] today error:', err.message);
+    res.status(500).json({ error: 'Failed to load' });
+  }
+});
+
+router.post('/:companionId/daily-photo', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  try {
+    const companion = await verifyCompanionOwnership(pool, req.params.companionId, req.userId);
+    if (!companion) return res.status(404).json({ error: 'Companion not found' });
+    const state = await dailyPhotoState(pool, req.userId, companion);
+    if (!state.available) return res.status(409).json({ error: 'No photo right now', reason: state.reason });
+    const conversation = await getOrCreateConversation(pool, req.userId, companion.id);
+    const claim = await engagement.claimDay(pool, req.userId, state.day, 'photo', companion.id);
+    if (!claim) return res.status(409).json({ error: 'No photo right now', reason: 'taken' });
+
+    const { rows: lastUser } = await pool.query(
+      `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 1`, [conversation.id]);
+    const caption = await localizeLine(DAILY_PHOTO_CAPTION, lastUser[0]?.content);
+    const { rows: [msg] } = await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, media_type, media_pending)
+       VALUES ($1, 'assistant', $2, 'image', TRUE) RETURNING id, role, content, media_type, media_pending, created_at`,
+      [conversation.id, caption]);
+    await pool.query('UPDATE daily_moments SET message_id = $2 WHERE id = $1', [claim, msg.id]);
+    await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
+    logEvent(req.userId, 'daily_photo_taken', { companion_id: companion.id });
+    res.json({ message: msg });
+
+    generateMediaInBackground(pool, msg.id, companion, { type: 'image', description: engagement.dayScene(state.day) }, {
+      userId: req.userId, companionId: companion.id, platform: detectPlatform(req),
+    }).then(async () => {
+      // A photo that never came does not spend the day.
+      await pool.query(
+        `DELETE FROM daily_moments d WHERE d.id = $1
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = d.message_id AND m.media_url IS NULL)`, [claim]);
+    }).catch(err => console.warn('[chat] daily photo cleanup failed:', err.message));
+  } catch (err) {
+    console.error('[chat] daily photo error:', err.message);
+    if (!res.headersSent) res.status(500).json({ error: 'Failed to send a photo' });
+  }
 });
 
 // -- POST /api/chat/:companionId/request-media ----------------
