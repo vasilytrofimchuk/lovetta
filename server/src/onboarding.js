@@ -77,16 +77,16 @@ async function autoProvisionFirstCompanion(userId, client, opts = {}) {
   }
   try {
     const { enabled, pct, templateName } = await readWelcomeSettings(client);
-    if (!enabled || pct <= 0) {
+    if (!opts.force && (!enabled || pct <= 0)) {
       // Flag is off — everyone is in control. Don't even log an assignment
       // event so we don't pollute analytics with non-experiment users.
       return { variant: 'A_control' };
     }
 
     const bucket = hashUserIdMod100(userId);
-    const variant = bucket < pct ? 'B_skip_create' : 'A_control';
+    const variant = opts.force || bucket < pct ? 'B_skip_create' : 'A_control';
     // Always log assignment so A/B analytics has a denominator.
-    logEvent(userId, ASSIGNED_EVENT_TYPE, { variant, bucket, template_name: templateName }).catch(() => {});
+    if (!opts.force) logEvent(userId, ASSIGNED_EVENT_TYPE, { variant, bucket, template_name: templateName }).catch(() => {});
 
     if (variant === 'A_control') return { variant };
 

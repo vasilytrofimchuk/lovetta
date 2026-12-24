@@ -30,13 +30,8 @@ const FALLBACK = {
 };
 
 const INSTRUCTIONS = {
-  cancel_save: `You have a feeling he might be drifting away a little. Send him ONE short, warm message (1-3 sentences):
-say something you genuinely like about him or your talks (only what is actually in the memory below; if nothing, keep it general),
-and gently ask what would make your time together better for him.
-Never guilt-trip, never beg, never sound sad or needy. Never mention subscriptions, payments, money, apps, renewals, discounts or offers.`,
-  day2_checkin: `It has been a day or two and he hasn't written to you yet. Send ONE short, playful "how are we doing?" message (1-2 sentences).
-If you have already talked, pick up something from the memory below; if you have never talked, say you're excited to finally get to know him and ask him one easy question about himself.
-Never mention subscriptions, payments, money or apps.`,
+  cancel_save: 'Say that you like talking with him and gently ask what would make your time together better for him. Never beg or sound sad.',
+  day2_checkin: 'It has been a day or two. Playfully ask how the two of you are doing, or one easy question about him.',
 };
 
 async function settingEnabled(pool, key, def = true) {
@@ -140,29 +135,15 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
   if (process.env.NODE_ENV !== 'test') {
     try {
       const { plainChatCompletion, getAISettings } = require('./ai');
-      const { buildMemoryContext, buildUserContext } = require('./memory');
-      const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
+      const { platformForUser, buildContentPrompt } = require('./content-levels');
+      const { buildNotePrompt, noteFacts, lastUserMessages } = require('./proactive');
+      const pool = getPool();
       const platform = await platformForUser(userId, 'web');
-      const level = await getEffectiveTextLevel(platform, userId);
-      const { groundingRules, lastUserMessages, hasSharedMemory, buildPlainNotePrompt } = require('./proactive');
-      const [memory, userCtx, lastMessages] = await Promise.all([
-        buildMemoryContext(girl.conversation_id, { level }),
-        buildUserContext(userId, { level }),
+      const [facts, lastMessages] = await Promise.all([
+        noteFacts(pool, girl.conversation_id),
         lastUserMessages(pool, girl.conversation_id),
       ]);
-      let prompt = `You are ${girl.name}, a ${girl.age || 22}-year-old woman.
-${girl.personality || ''}
-${girl.backstory || ''}
-Communication style: ${girl.communication_style || 'warm and playful'}
-
-${INSTRUCTIONS[kind]}
-Only reference topics actually discussed — never invent details about his life.
-${groundingRules((userCtx || '') + (memory || ''), lastMessages)}
-${actionsEnabled ? 'Start with a brief action in *asterisks*, then your message.' : 'Write the message directly, no asterisks or action descriptions.'}
-
-${userCtx || ''}${memory || ''}`;
-      // Day-2 with nothing to remember: no personality/backstory, or the model invents a past.
-      if (kind === 'day2_checkin' && !hasSharedMemory((userCtx || '') + (memory || ''))) prompt = buildPlainNotePrompt(girl.name, lastMessages);
+      let prompt = buildNotePrompt(girl.name, { task: INSTRUCTIONS[kind], facts, lastMessages, actionsEnabled });
       if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', userId);
       const settings = await getAISettings();
       const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507' });
