@@ -8,6 +8,8 @@ const { getPool } = require('./db');
 const { resetTipCounter, invalidateThresholdCache } = require('./consumption');
 const { firePayPostback } = require('./trafficstars');
 const { logEvent } = require('./events');
+const { autoProvisionFirstCompanion } = require('./onboarding');
+const { alertBilling } = require('./billing-guard');
 const { enqueueTouch, cancelPendingTouches, CANCEL_TOUCH_DELAY_HOURS } = require('./retention');
 
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:3900').trim();
@@ -206,7 +208,8 @@ async function markRevenueCatEventProcessed(pool, eventId, eventType, event = {}
         event_id, event_type, user_id, store, product_id, plan, period_type, environment,
         price_usd, currency, price_local, takehome_pct, country, cancel_reason, renewal_number, event_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-      ON CONFLICT (event_id) DO NOTHING`,
+      ON CONFLICT (event_id) DO UPDATE SET processed_at = billing_events.processed_at
+        WHERE billing_events.applied_at IS NULL`,
     [
       `rc:${eventId}`, `revenuecat:${eventType}`, userId,
       storeLabel(event.store), productId ? storeProductId(productId) : null,
@@ -272,7 +275,14 @@ async function upsertRevenueCatSubscription(pool, {
       RETURNING *`,
     [userId, plan, status, subscriberId, expiresAt, store, product, purchasedAt, cancelledAt]
   );
+  // A new payer must never land on an empty home, whatever way he signed up (#1465).
+  await ensureCompanionForPayer(pool, userId);
   return rows[0] || null;
+}
+
+async function ensureCompanionForPayer(pool, userId) {
+  const { rows } = await pool.query('SELECT 1 FROM user_companions WHERE user_id = $1 LIMIT 1', [userId]);
+  if (!rows.length) await autoProvisionFirstCompanion(userId, pool, { force: true });
 }
 
 // -- Tip reward image prompts (varied scenes for reward images) ---
@@ -778,11 +788,14 @@ async function handleRevenueCatWebhook(body, authHeader) {
   if (!processed) {
     return { status: 'duplicate', type: rcType };
   }
+  // applied_at is set only after success: a crash, restart or error leaves the event open, so the
+  // store's retry runs it again instead of being dropped as a duplicate.
   try {
-    return await applyRevenueCatEvent(pool, event);
+    const result = await applyRevenueCatEvent(pool, event);
+    if (event.id) await pool.query('UPDATE billing_events SET applied_at = NOW() WHERE event_id = $1', [`rc:${event.id}`]);
+    return result;
   } catch (err) {
-    // Unmark it, so the store's retry is not dropped as a duplicate and the payment is not lost.
-    if (event.id) await pool.query('DELETE FROM billing_events WHERE event_id = $1', [`rc:${event.id}`]);
+    await alertBilling(`store event ${rcType} failed and will be retried: ${String(err.message).slice(0, 200)}`);
     throw err;
   }
 }
@@ -793,6 +806,14 @@ async function applyRevenueCatEvent(pool, event) {
   const productId = event.product_id;
   const subscriberId = event.subscriber_id || event.original_app_user_id;
   const isSandbox = event.environment === 'SANDBOX';
+
+  // A purchase moved to another account (restore there): read the new owner from the store service.
+  if (rcType === 'TRANSFER') {
+    for (const id of event.transferred_to || []) {
+      if (/^[0-9a-f-]{36}$/i.test(id)) await syncRevenueCatSubscription(id);
+    }
+    return { status: 'processed', type: rcType };
+  }
 
   if (!appUserId || appUserId.startsWith('$RCAnonymousID')) {
     console.warn('[revenuecat] Skipping anonymous user event:', rcType);

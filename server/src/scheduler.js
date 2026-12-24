@@ -333,6 +333,12 @@ function startScheduler() {
   setInterval(() => runRetentionTouches().catch(() => {}), THIRTY_MINUTES);
   setTimeout(() => runRetentionTouches().catch(() => {}), 3 * 60 * 1000);
 
+  // Store payments the webhook may have missed (#1465) — hourly
+  const runReconcile = () => require('./billing-guard').reconcileBilling()
+    .catch(err => require('./billing-guard').alertBilling(`payment check failed: ${err.message}`));
+  setInterval(runReconcile, ONE_HOUR);
+  setTimeout(runReconcile, 5 * ONE_MINUTE);
+
   // Online user snapshots — every 1 min
   setInterval(runOnlineSnapshot, ONE_MINUTE);
   setTimeout(runOnlineSnapshot, 15 * 1000);

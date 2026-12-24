@@ -1600,6 +1600,12 @@ const MIGRATIONS = [
     sql: `INSERT INTO app_settings (key, value) VALUES ('welcome_flow_B_variant_pct', '100')
           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;`,
   },
+  {
+    // #1465: an event counts as done only after it was applied.
+    name: 'v80_billing_events_applied_at',
+    sql: `ALTER TABLE billing_events ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ;
+          UPDATE billing_events SET applied_at = processed_at WHERE applied_at IS NULL;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

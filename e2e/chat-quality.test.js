@@ -229,12 +229,13 @@ test.describe('Win-back notes — personal, with a template fallback', () => {
   const row = { user_id: null, conversation_id: '00000000-0000-0000-0000-000000000000', companion_name: 'Lily', age: 24, show_actions: true, last_message_at: new Date(Date.now() - 3 * 86400000) };
   const pool = { query: async () => ({ rows: [] }) };
 
-  test('the prompt asks for his name, one remembered thing, and no explicit content', () => {
-    const p = proactive.buildReactivationPrompt(row, '\nWHAT YOU REMEMBER ABOUT THE USER:\n- User\'s name is Dan\n', { daysSilent: 3, noteNumber: 2, previousNotes: ['Miss you Dan'] });
-    expect(p).toContain('3 days');
-    expect(p).toContain('User\'s name is Dan');
-    expect(p).toContain('non-explicit');
-    expect(p).toContain('Miss you Dan');
+  test('the note prompt carries no backstory, only askable facts and his language (#1465)', () => {
+    const p = proactive.buildNotePrompt('Lily', { facts: ['User has two cats'], lastMessages: ['Ich vermisse dich'], previousNotes: ['Miss you'] });
+    expect(p).toContain('User has two cats');
+    expect(p).toContain('Ich vermisse dich');
+    expect(p).toContain('Miss you');
+    expect(p).toContain('Never describe anything that happened');
+    expect(proactive.buildNotePrompt('Lily')).toContain('You know nothing about him');
   });
 
   test('a generated note is cleaned into action + text', () => {
@@ -302,20 +303,4 @@ test('a repeated action alone is cut, not rewritten', () => {
   expect(needsRewrite({ tooSimilar: false, repeatedAction: action, content: '*leans closer*' })).toBe(true);
   expect(needsRewrite({ tooSimilar: true, repeatedAction: null, content: 'Hi' })).toBe(true);
   expect(needsRewrite({ tooSimilar: false, repeatedAction: null, content: 'Hi' })).toBe(false);
-});
-
-test('notes from her never invent a shared past and keep his language (#1455)', () => {
-  const proactive = require('../server/src/proactive');
-  const empty = proactive.groundingRules('', ['Ich vermisse dich']);
-  expect(empty).toContain('You remember nothing concrete');
-  expect(empty).toContain('Ich vermisse dich');
-  const known = proactive.groundingRules('\nWHAT YOU REMEMBER ABOUT THE USER:\n- User has a dog\n', []);
-  expect(known).not.toContain('You remember nothing concrete');
-});
-
-test('with nothing remembered the note prompt carries no personality to invent from (#1455)', () => {
-  const proactive = require('../server/src/proactive');
-  const p = proactive.buildPlainNotePrompt('Lily', ['Ich vermisse dich']);
-  expect(p).toContain('Ich vermisse dich');
-  expect(p).not.toContain('Communication style');
 });
