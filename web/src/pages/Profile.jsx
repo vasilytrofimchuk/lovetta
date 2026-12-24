@@ -6,6 +6,7 @@ import api from '../lib/api';
 import { APP_ICON_OPTIONS, getCurrentAppIcon, getSavedAppIcon, saveAppIcon, setCurrentAppIcon } from '../lib/app-icon';
 import { isAppStore, isCapacitor, isIOS, hasNativePush } from '../lib/platform';
 import { storeSubscriptionsUrl } from '../lib/appStore';
+import LeavingSheet from '../components/LeavingSheet';
 import { getAppPageHeight } from '../lib/layout';
 import RealEmailPrompt from '../components/RealEmailPrompt';
 import EmailProblemBanner from '../components/EmailProblemBanner';
@@ -47,6 +48,7 @@ export default function Profile() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const handleDeleteAccount = async () => {
     if (deleting) return;
@@ -435,7 +437,9 @@ export default function Profile() {
               {subscription.paymentProvider !== 'gift' && <button
                 onClick={() => {
                   if (subscription?.paymentProvider === 'revenuecat') {
-                    window.location.href = storeSubscriptionsUrl();
+                    // Auto-renew already off: nothing to hold him with, he may be turning it back on.
+                    if (subscription.status === 'canceling') window.location.href = storeSubscriptionsUrl();
+                    else setLeaving(true);
                   } else {
                     navigate('/pricing');
                   }
@@ -885,6 +889,8 @@ export default function Profile() {
         </button>
       </div>
       </div>
+
+      {leaving && <LeavingSheet subscription={subscription} onClose={() => setLeaving(false)} />}
 
       {/* Delete account confirmation modal */}
       {confirmDelete && (

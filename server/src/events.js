@@ -66,6 +66,11 @@ const EVENT_TYPES = {
   PURCHASE_SUCCEEDED: 'purchase_succeeded',
   RESTORE_TAPPED: 'restore_tapped',
   PAYWALL_VOICE_PLAYED: 'paywall_voice_played',
+  // The screen before the store's subscription page (#1478)
+  CANCEL_SCREEN_SHOWN: 'cancel_screen_shown',
+  CANCEL_REASON: 'cancel_reason',
+  CANCEL_SCREEN_KEPT: 'cancel_screen_kept',
+  CANCEL_SCREEN_CONTINUED: 'cancel_screen_continued',
   // Server-side, from the store webhook / retention scheduler
   SUBSCRIPTION_CANCELLED: 'subscription_cancelled',
   SUBSCRIPTION_UNCANCELLED: 'subscription_uncancelled',

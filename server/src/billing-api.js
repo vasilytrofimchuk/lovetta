@@ -47,6 +47,40 @@ router.get('/status', authenticate, async (req, res) => {
   }
 });
 
+// -- GET /api/billing/leaving-summary --------------------
+// What stays with her, shown before the store's subscription page (#1478): the girl he talks
+// to most, how long, how much was said and what she remembers. Facts only.
+router.get('/leaving-summary', authenticate, async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.json({ girl: null });
+  try {
+    const { rows: [girl] } = await pool.query(
+      `SELECT uc.name, uc.avatar_url, c.created_at AS since,
+              (SELECT COUNT(*)::int FROM messages m WHERE m.conversation_id = c.id) AS messages,
+              (SELECT COUNT(*)::int FROM companion_memories cm WHERE cm.conversation_id = c.id) AS memories
+         FROM conversations c
+         JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = TRUE
+        WHERE c.user_id = $1
+        ORDER BY (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) DESC, c.created_at
+        LIMIT 1`,
+      [req.userId]
+    );
+    if (!girl) return res.json({ girl: null });
+    res.json({
+      girl: {
+        name: girl.name,
+        avatarUrl: girl.avatar_url,
+        messages: girl.messages,
+        memories: girl.memories,
+        days: Math.max(1, Math.ceil((Date.now() - new Date(girl.since).getTime()) / 86400000)),
+      },
+    });
+  } catch (err) {
+    console.error('[billing] leaving-summary error:', err.message);
+    res.json({ girl: null });
+  }
+});
+
 // -- GET /api/billing/paywall-preview --------------------
 // What the paywall shows about HER (#809): the girl this user picked or was given — or, if they
 // have none yet, the welcome-flow girl — with her video loop, a voice demo and a first line

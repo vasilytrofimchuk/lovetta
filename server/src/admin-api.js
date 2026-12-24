@@ -5,6 +5,7 @@
 
 const { Router } = require('express');
 const { getPool } = require('./db');
+const { retentionStats } = require('./retention-stats');
 const { forgetUser } = require('./auth-middleware');
 const { getConsumptionSummary, getFishAudioUsage } = require('./consumption');
 const { getFishAudioBalance } = require('./ai');
@@ -791,7 +792,8 @@ router.get('/money', async (req, res) => {
               COUNT(*) FILTER (WHERE s.cancelled_at IS NOT NULL AND s.cancelled_at < s.purchased_at + INTERVAL '24 hours')::int AS cancelled_same_day
          FROM subscriptions s JOIN users u ON u.id = s.user_id
         WHERE s.payment_provider = 'revenuecat' AND s.purchased_at >= NOW() - make_interval(days => $1)
-          AND ${MONEY_TEST_FILTER}`,
+          AND ${MONEY_TEST_FILTER}
+          AND NOT EXISTS (SELECT 1 FROM billing_events b WHERE b.user_id = s.user_id AND b.environment = 'sandbox')`,
       [days]
     );
     const { rows: cancelEvents } = await pool.query(
@@ -799,6 +801,7 @@ router.get('/money', async (req, res) => {
               COUNT(*) FILTER (WHERE (metadata->>'same_day')::boolean)::int AS same_day,
               COUNT(*) FILTER (WHERE metadata->>'reason' = 'UNSUBSCRIBE')::int AS by_user
          FROM user_events WHERE event_type = 'subscription_cancelled'
+          AND COALESCE(metadata->>'sandbox', 'false') <> 'true'
           AND created_at >= NOW() - make_interval(days => $1)`,
       [days]
     );
@@ -839,8 +842,11 @@ router.get('/money', async (req, res) => {
       [days]
     );
 
+    const retention = await retentionStats(pool, days, MONEY_TEST_FILTER);
+
     res.json({
       days,
+      retention,
       funnel: total.rows[0],
       byPlatform: byPlatform.rows,
       byCountry: byCountry.rows,

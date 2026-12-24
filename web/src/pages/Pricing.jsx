@@ -1,4 +1,5 @@
-import { APP_STORE_URL, APP_STORE_SUBSCRIPTIONS_URL } from '../lib/appStore'
+import { APP_STORE_URL, storeSubscriptionsUrl } from '../lib/appStore'
+import LeavingSheet from '../components/LeavingSheet'
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
@@ -17,6 +18,7 @@ export default function Pricing() {
   const [subscription, setSubscription] = useState(null)
   const [loading, setLoading] = useState(null)
   const [subLoading, setSubLoading] = useState(true)
+  const [leaving, setLeaving] = useState(false)
   const onboarding = searchParams.get('onboarding') === '1'
 
   useEffect(() => {
@@ -49,17 +51,10 @@ export default function Pricing() {
     }
   }
 
-  const handlePortal = async () => {
-    if (subscription?.paymentProvider === 'revenuecat') {
-      window.location.href = 'https://apps.apple.com/account/subscriptions'
-      return
-    }
-    try {
-      // Subscriptions are managed in the App Store (card billing is off since 2026-11-04).
-      window.location.href = APP_STORE_SUBSCRIPTIONS_URL
-    } catch (err) {
-      toast(getErrorMessage(err))
-    }
+  // Subscriptions are managed in the store (card billing is off since 2026-11-04).
+  const handlePortal = () => {
+    if (subscription?.paymentProvider === 'revenuecat' && subscription.status !== 'canceling') setLeaving(true)
+    else window.location.href = storeSubscriptionsUrl()
   }
 
   const isActive = subscription?.hasSubscription
@@ -120,6 +115,7 @@ export default function Pricing() {
               Manage Subscription
             </button>
           </div>
+          {leaving && <LeavingSheet subscription={subscription} onClose={() => setLeaving(false)} />}
         </div>
         </div>
       </div>
