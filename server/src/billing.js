@@ -287,7 +287,7 @@ async function ensureCompanionForPayer(pool, userId) {
 }
 
 // Her first words right after he pays (#1476): once per person, fixed text so nothing is invented.
-const PAID_WELCOME = "You're here… I'm really glad you stayed. Tell me what to call you, and what you feel like tonight — a story, a photo, or just talking? And tomorrow I'll write to you first.";
+const PAID_WELCOME = "You're here… I'm really glad you stayed. What do you feel like tonight — a story, a photo, or just talking? And tomorrow I'll write to you first.";
 
 async function greetNewPayer(pool, userId) {
   try {
