@@ -29,6 +29,7 @@ const OPENAI_API_KEY = (process.env.OPENAI_API_KEY || '').trim();
 const FISH_AUDIO_API_KEY = (process.env.FISH_AUDIO_API_KEY || '').trim();
 const FAL_KEY = (process.env.FAL_KEY || '').trim();
 
+const { assertMaySpend, recordSpend, spendOutcome } = require('./spend');
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 const FAL_BASE = 'https://fal.run';
 
@@ -679,9 +680,10 @@ async function generateImage(prompt, opts = {}) {
 }
 
 /** Nothing is returned that did not pass the check (#1639); a failed file stays filed at level 9. */
-async function mustPass(url, type, { companionId, prompt, cost }) {
+async function mustPass(url, type, { companionId, prompt, cost, spendId }) {
   const verdict = await require('./media-gate').verdict(url, type, getPool(), { companionId });
   if (verdict?.ok) return;
+  await spendOutcome(spendId, verdict ? 'rejected' : 'unchecked');
   // Not checked is not failed: it is filed unrated, the sweep looks at it later — and nobody pays
   // for more attempts while the check itself is down.
   await keepInLibrary({ companionId, url, type, prompt, cost, level: verdict ? 9 : null });
@@ -694,6 +696,7 @@ async function generateImageOnce(prompt, opts = {}) {
   const settings = await getAISettings();
   const model = opts.model || settings.fal_image_model || 'fal-ai/flux/dev';
   const platform = opts.platform || 'web';
+  await assertMaySpend({ companionId: opts.companionId, kind: 'image', background: opts.background });
 
   // Append image level rules to the prompt
   const imageRules = await buildImagePrompt(platform, opts.userId);
@@ -721,6 +724,7 @@ async function generateImageOnce(prompt, opts = {}) {
   const result = await response.json();
   const falUrl = result.images?.[0]?.url || result.image?.url || null;
   const costUsd = FAL_PRICING[model] || 0.025;
+  const spendId = await recordSpend({ ...opts, model, kind: 'image', cost: costUsd });
 
   // Upload to R2 for permanent storage
   let imageUrl = falUrl;
@@ -748,7 +752,7 @@ async function generateImageOnce(prompt, opts = {}) {
     });
   }
 
-  await mustPass(imageUrl, 'image', { companionId: opts.companionId, prompt, cost: costUsd });
+  await mustPass(imageUrl, 'image', { companionId: opts.companionId, prompt, cost: costUsd, spendId });
   await keepInLibrary({
     companionId: opts.companionId, url: imageUrl, type: 'image', prompt, cost: costUsd,
     level: await getEffectiveImageLevel(platform, opts.userId).catch(() => null),
@@ -820,7 +824,8 @@ function isContentPolicyError(text) {
 }
 
 /** One fal call; returns { url } for a usable frame, { refused, error } or { error } otherwise. */
-async function falCharacterFrame(model, body) {
+async function falCharacterFrame(model, body, opts = {}) {
+  const paid = (outcome) => recordSpend({ ...opts, model, kind: 'image', cost: FAL_PRICING[model] || 0.04, outcome });
   let response;
   try {
     response = await fetch(`${FAL_BASE}/${model}`, {
@@ -831,6 +836,8 @@ async function falCharacterFrame(model, body) {
       signal: AbortSignal.timeout(IMAGE_CALL_TIMEOUT_MS),
     });
   } catch (e) {
+    // Given up on by us, finished and billed by them.
+    if (e.name === 'TimeoutError') await paid('lost');
     return { error: `${model} ${e.name === 'TimeoutError' ? 'timeout' : e.message}` };
   }
   if (!response.ok) {
@@ -845,13 +852,15 @@ async function falCharacterFrame(model, body) {
   // flags it in has_nsfw_concepts (support #151, 2026-07-26). Black frames also arrive WITHOUT the
   // flag (07.11 review: 2–40 KB against ~650 KB for a real photo).
   if (Array.isArray(data.has_nsfw_concepts) && data.has_nsfw_concepts.some(Boolean)) {
+    await paid('blank');
     return { error: `${model}: safety-filtered (black) frame`, refused: true };
   }
   const size = await imageByteSize(url);
   if (size !== null && size < BLACK_FRAME_MAX_BYTES) {
+    await paid('blank');
     return { error: `${model}: ${size}-byte (blank) frame`, refused: true };
   }
-  return { url };
+  return { url, spendId: await paid('made') };
 }
 
 const IMAGE_CALL_TIMEOUT_MS = 120000;
@@ -875,6 +884,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     throw new Error('generateCharacterImage: referenceImageUrl is required (companion has no avatar_url)');
   }
   await require('./media-gate').assertAdultFace(referenceImageUrl);
+  await assertMaySpend({ companionId: opts.companionId, kind: 'image', background: opts.background });
 
   // The image level of this user's platform shapes the photo (it used to be left to the chat
   // model's wording alone — 07.11 review found topless frames in the iOS app). "18+" pulled the
@@ -898,12 +908,12 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   let imageUrl = null;
   const folder = opts.companionId ? `images/${opts.companionId}` : 'images/misc';
   /** Stores the frame and lets it through only if it passes the check. */
-  const take = async (url, model, scene) => {
+  const take = async ({ url, spendId }, model, scene) => {
     let stored = url;
     try { stored = (await uploadFromUrl(url, folder)).url || url; }
     catch (e) { console.error('[r2] Character image upload failed, using fal.ai URL:', e.message); }
     try {
-      await mustPass(stored, 'image', { companionId: opts.companionId, prompt: scene, cost: FAL_PRICING[model] || 0.04 });
+      await mustPass(stored, 'image', { companionId: opts.companionId, prompt: scene, cost: FAL_PRICING[model] || 0.04, spendId });
     } catch (err) {
       if (/^check_unavailable/.test(err.message)) throw err;
       failures.push(`${model}: ${err.message}`);
@@ -920,8 +930,8 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
       const frame = await falCharacterFrame('fal-ai/flux-pro/kontext', {
         image_url: referenceImageUrl,
         prompt: `Keep the same character, face, hair colour and anime art style. Change the scene: ${scene}, ${levelWords}. Anime illustration of a clearly adult woman in her mid-twenties, alone.`,
-      });
-      if (frame.url) { if (await take(frame.url, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
+      }, opts);
+      if (frame.url) { if (await take(frame, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
       failures.push(`kontext: ${frame.error}`);
       continue;
     }
@@ -932,16 +942,16 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
       // Stricter levels (the store apps) keep the provider's own nudity check on.
       enable_safety_checker: imageLevel < 2,
       id_weight: 0.9,
-    });
-    if (pulid.url) { if (await take(pulid.url, 'fal-ai/flux-pulid', scene)) break; continue; }
+    }, opts);
+    if (pulid.url) { if (await take(pulid, 'fal-ai/flux-pulid', scene)) break; continue; }
     failures.push(`pulid: ${pulid.error}`);
     if (pulid.refused) continue; // the wording was the problem — soften it, same model
     // PuLID itself failed (down, timeout, bad reference) — the same wording on the other model.
     const kontext = await falCharacterFrame('fal-ai/flux-pro/kontext', {
       image_url: referenceImageUrl,
       prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone.`,
-    });
-    if (kontext.url) { if (await take(kontext.url, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
+    }, opts);
+    if (kontext.url) { if (await take(kontext, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
     failures.push(`kontext: ${kontext.error}`);
   }
 
@@ -995,6 +1005,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
 
   await require('./media-gate').assertAdultFace(imageUrl);
+  await assertMaySpend({ companionId: opts.companionId, kind: 'video', background: opts.background });
   const settings = await getAISettings();
   const model = opts.model || settings.fal_video_model || 'wan/v2.6/image-to-video';
   // Keep the motion within the user's image level, and her alone in the frame.
@@ -1033,11 +1044,13 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
     throw new Error(`fal.ai queue submit ${submitRes.status}: ${err}`);
   }
 
-  const { request_id, status_url, response_url } = await submitRes.json();
+  const { request_id, status_url, response_url, cancel_url } = await submitRes.json();
   console.log(`[fal] Video queued: ${request_id}`);
 
   // Poll for completion
   const pollUrl = status_url || `https://queue.fal.run/${model}/requests/${request_id}/status`;
+  const costUsd = FAL_PRICING[model] || 0.50;
+  const paid = (outcome) => recordSpend({ ...opts, model, kind: 'video', cost: costUsd, outcome });
   const maxWait = opts.maxWaitMs || 300000; // 5 min max
   const pollInterval = 3000;
   const start = Date.now();
@@ -1056,6 +1069,13 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
   }
 
   // It used to fetch the result even after the 5 minutes ran out and fail on an obscure 4xx.
+  if (!completed) {
+    // Nobody waits for it any more: take it out of the queue, or it is made and billed for nothing.
+    await fetch(cancel_url || `https://queue.fal.run/${model}/requests/${request_id}/cancel`, {
+      method: 'PUT', headers: { 'Authorization': `Key ${FAL_KEY}` }, signal: AbortSignal.timeout(15000),
+    }).catch(() => {});
+    await paid('lost');
+  }
   if (!completed) throw new Error(`fal.ai video timeout after ${Math.round(maxWait / 1000)}s (${request_id})`);
 
   // Fetch result
@@ -1067,12 +1087,13 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
 
   if (!resultRes.ok) {
     const err = await resultRes.text();
+    if (resultRes.status >= 500) await paid('lost');
     throw new Error(`fal.ai result fetch ${resultRes.status}: ${err}`);
   }
 
   const result = await resultRes.json();
   const falUrl = result.video?.url || result.url || null;
-  const costUsd = FAL_PRICING[model] || 0.50;
+  const spendId = await paid(falUrl ? 'made' : 'lost');
 
   // Upload to R2 for permanent storage
   let videoUrl = falUrl;
@@ -1100,7 +1121,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
     });
   }
 
-  await mustPass(videoUrl, 'video', { companionId: opts.companionId, prompt, cost: costUsd });
+  await mustPass(videoUrl, 'video', { companionId: opts.companionId, prompt, cost: costUsd, spendId });
   await keepInLibrary({ companionId: opts.companionId, url: videoUrl, type: 'video', prompt, cost: costUsd, level: imageLevel });
 
   return { url: videoUrl, cost: costUsd, ...consumptionResult };
@@ -1213,6 +1234,7 @@ async function evenLoudness(mp3) {
 }
 
 async function speakOnFal(spoken, voiceId) {
+  await assertMaySpend({ kind: 'voice' });
   const response = await fetch(`${FAL_BASE}/${FAL_TTS_MODEL}`, {
     method: 'POST',
     headers: { 'Authorization': `Key ${FAL_KEY}`, 'Content-Type': 'application/json' },
@@ -1226,6 +1248,7 @@ async function speakOnFal(spoken, voiceId) {
   }
   const url = (await response.json())?.audio?.url;
   if (!url) throw new Error('fal TTS: no audio in the response');
+  await recordSpend({ model: 'elevenlabs_turbo_v2.5', kind: 'voice', cost: spoken.length * FAL_TTS_COST_PER_CHAR });
   const audio = await fetch(url, { signal: AbortSignal.timeout(60000) });
   if (!audio.ok) throw new Error(`fal TTS: audio download ${audio.status}`);
   const buffer = await evenLoudness(Buffer.from(await audio.arrayBuffer()));
