@@ -69,6 +69,10 @@ async function drop(pool, { user, girl, key, media, text, slot, push = true }) {
      ON CONFLICT (user_id, key) DO NOTHING RETURNING id`, [user.user_id, key, media.media_url]);
   if (!claim) return null;
   try {
+    // Her line in the language he writes (#1665).
+    const { rows: said } = await pool.query(
+      `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 3`, [girl.conversation_id]);
+    text = await require('./media-chat').localizeLine(text, said.map((m) => m.content).join(' / '));
     const { rows: [msg] } = await pool.query(
       `INSERT INTO messages (id, conversation_id, role, content, media_url, media_type, is_proactive, proactive_slot, created_at)
        VALUES (gen_random_uuid(), $1, 'assistant', $2, $3, $4, TRUE, $5, clock_timestamp()) RETURNING id`,
