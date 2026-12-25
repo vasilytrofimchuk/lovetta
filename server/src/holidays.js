@@ -14,7 +14,7 @@ const HOLIDAYS = [
         caption: 'I dressed up for you 🎅 Happy holidays!' },
       { prompt: 'selfie in a cozy knitted Christmas sweater with a reindeer pattern, holding a mug of cocoa by the fireplace, snow outside the window',
         caption: 'Cocoa, fairy lights… the only thing missing is you ☕✨' },
-      { prompt: 'selfie at a New Year party in an elegant sparkly evening dress, holding a sparkler, golden bokeh lights',
+      { prompt: 'selfie at home on the last night of the year in an elegant sparkly evening dress, holding a sparkler, by herself in her own living room, plain wall with golden fairy lights behind her',
         caption: 'Making my New Year wish early… guess who is in it 🎆' },
     ],
   },
@@ -40,7 +40,7 @@ async function prepareFace(pool, holiday, { avatarUrl, companionId }, generate) 
     for (const scene of holiday.scenes) {
       const { rows: [have] } = await pool.query(
         `SELECT 1 FROM companion_media cm JOIN user_companions uc ON uc.id = cm.companion_id
-          WHERE uc.avatar_url = $1 AND cm.holiday = $2 AND cm.holiday_scene = $3 LIMIT 1`,
+          WHERE uc.avatar_url = $1 AND cm.holiday = $2 AND cm.holiday_scene = $3 AND COALESCE(cm.content_level, 0) < 9 LIMIT 1`,
         [avatarUrl, holiday.key, holiday.scenes.indexOf(scene)]);
       if (have) continue;
       const { rows: [spent] } = await pool.query(
@@ -82,7 +82,7 @@ async function prepareHoliday({ now = new Date(), generate, limit = 100 } = {}) 
              OR EXISTS (SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id
                          WHERE c.companion_id = uc.id AND m.role = 'user' AND m.created_at > NOW() - INTERVAL '30 days'))
         AND (SELECT COUNT(*) FROM companion_media cm JOIN user_companions x ON x.id = cm.companion_id
-              WHERE x.avatar_url = uc.avatar_url AND cm.holiday_batch = $2) < $3
+              WHERE x.avatar_url = uc.avatar_url AND cm.holiday_batch = $2 AND COALESCE(cm.content_level, 0) < 9) < $3
       ORDER BY uc.avatar_url, uc.created_at
       LIMIT $4`,
     [holiday.from, holiday.key, holiday.scenes.length, limit]);

@@ -24,6 +24,7 @@ const { truncateNatural } = require('./text-trim');
 const { listMemories, forgetMemory } = require('./engagement');
 const { requireAiConsent } = require('./ai-consent');
 
+const { withoutFailedVideos } = require('./media-gate');
 const router = Router();
 
 // custom_avatars.age is a range; the girl gets its middle.
@@ -67,7 +68,7 @@ router.get('/avatars', authenticate, async (req, res) => {
        LIMIT $${idx++} OFFSET $${idx}`,
       params
     );
-    res.json({ avatars: rows });
+    res.json({ avatars: await withoutFailedVideos(pool, rows) });
   } catch (err) {
     console.error('[companions] avatars error:', err.message);
     res.json({ avatars: [] });
@@ -93,7 +94,7 @@ router.get('/templates/preview', async (req, res) => {
     const { rows } = await pool.query(
       'SELECT name, tagline, avatar_url, video_url, age, style FROM companion_templates WHERE is_active = TRUE ORDER BY sort_order, id'
     );
-    res.json({ templates: rows });
+    res.json({ templates: await withoutFailedVideos(pool, rows) });
   } catch (err) {
     console.error('[companions] templates preview error:', err.message);
     res.json({ templates: [] });
@@ -109,7 +110,7 @@ router.get('/templates', authenticate, async (req, res) => {
     const { rows } = await pool.query(
       'SELECT * FROM companion_templates WHERE is_active = TRUE ORDER BY sort_order, id'
     );
-    res.json({ templates: rows });
+    res.json({ templates: await withoutFailedVideos(pool, rows) });
   } catch (err) {
     console.error('[companions] templates error:', err.message);
     res.status(500).json({ error: 'Failed to load templates' });
@@ -153,7 +154,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
         'SELECT * FROM companion_templates WHERE id = $1 AND is_active = TRUE', [templateId]
       );
       if (!templates.length) return res.status(404).json({ error: 'Template not found' });
-      const t = templates[0];
+      const [t] = await withoutFailedVideos(pool, templates);
       companionData = {
         template_id: t.id,
         name: name || t.name,

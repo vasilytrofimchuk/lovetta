@@ -57,6 +57,8 @@ async function record(pool, url, type, { ok, reasons, level, box }) {
   await pool.query(
     'UPDATE companion_media SET content_level = CASE WHEN $2 THEN GREATEST(COALESCE(content_level, 0), $3::int) ELSE 9 END WHERE media_url = $1 AND ($3::int IS NOT NULL OR NOT $2::boolean)',
     [url, ok, level]);
+  // A girl's own copy of the clip is what her chat and card play; the file itself stays filed.
+  if (!ok && type === 'video') await pool.query('UPDATE user_companions SET video_url = NULL WHERE video_url = $1', [url]);
   if (!ok) console.warn(`[media-check] held back (${reasons.join(',')}): ${url}`);
 }
 
@@ -68,6 +70,16 @@ async function firstPassed(pool, rows, tries = 4) {
     if (await passed(row.media_url, row.media_type || 'image', pool)) return row;
   }
   return null;
+}
+
+/** Characters and faces go out without a clip that failed the check: the still is shown instead. */
+async function withoutFailedVideos(pool, rows) {
+  const urls = rows.map((r) => r.video_url).filter(Boolean);
+  if (!urls.length) return rows;
+  const { rows: bad } = await pool.query('SELECT url FROM media_checks WHERE url = ANY($1) AND NOT ok', [urls]);
+  const failed = new Set(bad.map((b) => b.url));
+  for (const row of rows) if (failed.has(row.video_url)) row.video_url = null;
+  return rows;
 }
 
 /**
@@ -95,4 +107,4 @@ async function sweepChecks(pool = getPool(), { limit = 20 } = {}) {
   return rows.length;
 }
 
-module.exports = { verdict, passed, firstPassed, sweepChecks, useChecker };
+module.exports = { verdict, passed, firstPassed, withoutFailedVideos, sweepChecks, useChecker };

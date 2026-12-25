@@ -1724,6 +1724,11 @@ const MIGRATIONS = [
       INSERT INTO app_settings (key, value) VALUES ('media_check_backfill', 'false'::jsonb) ON CONFLICT (key) DO NOTHING;
     `,
   },
+  {
+    // #1639: the check read this anime face as a child. Nobody can pick it any more; the row stays.
+    name: 'v93_young_looking_face_off',
+    sql: `UPDATE companion_templates SET is_active = FALSE WHERE avatar_url LIKE '%/avatars/anime/f3acc5f3-%';`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
