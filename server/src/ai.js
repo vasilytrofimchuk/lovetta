@@ -1133,19 +1133,19 @@ const ELEVEN_VOICE_BY_FISH_ID = {
   '933563129e564b19a115bedd57b7406a': 'rBUHN6YO9PJUwGXk13Jt', // Aurora
   c2623f0c075b4492ac367989aee1576f: 'XrExE9yKIg1WjnnlVkGX', // Flame (had no ElevenLabs original; the confident one)
   '8126dcf7ccd949a2b4d83c328efb91a5': 'iCrDUkL56s3C8sCRl7wb', // Velour
-  b545c585f631496c914815291da4e893: 'FGY2WhTYpPnrIDTdsKH5', // Spark
+  b545c585f631496c914815291da4e893: '21m00Tcm4TlvDq8ikWAM', // Spark — replaces a voice heard as under 18 (#1672), never bring the old one back
   e3cd384158934cc9a01029cd7d278634: 'Xb7hH8MSUJpSbSDYk0k2', // Crystal
   b347db033a6549378b48d00acb0d06cd: 'pFZP5JQG7iQjIQuC4Bku', // Silk
   b1e436a2375f4cdfbefc432381e385f4: 'hpp4J3VqNfWAUOO0d1Us', // Pearl
-  '59e9dc1cb20c452584788a2690c80970': 'xctasy8XvGp2cVO9HL9k', // Fizz
+  '59e9dc1cb20c452584788a2690c80970': 'XB0fDUnXU5powFXDhCwa', // Fizz — replaces a voice heard as under 18 (#1672), never bring the old one back
   '13ea42e651954876a59109ba40c8cdb2': 'AyCt0WmAXUcPJR11zeeP', // Breeze
   '42e70f5bc7b34a9e84abbbd6ec5572d0': 'i4CzbCVWoqvD0P1QJCUL', // Dazzle
-  '8ef4a238714b45718ce04243307c57a7': 'jpICOesdLlRSc39O1UB5', // Honey
+  '8ef4a238714b45718ce04243307c57a7': 'pMsXgVXv3BLzUgSXRplE', // Honey — replaces a voice heard as under 18 (#1672), never bring the old one back
   '37ab9e84be5b42a18681adb35ab988d1': '6tHWtWy43FFxMeA73K4c', // Moon
   d60c136243984ec78a3be125b2f38faf: 'wNvqdMNs9MLd1PG6uWuY', // Mist
-  df5c6c19dca944918dcbd6f1368fd02f: 'z12gfZvqqjJ9oHFbB5i6', // Fairy
+  df5c6c19dca944918dcbd6f1368fd02f: 'rBUHN6YO9PJUwGXk13Jt', // Fairy — the old one sounded like a child (#1672), never bring it back
   '584afa907518428fac9b04c92ec8a563': 'ytfkKJNB1AXxIr8dKm5H', // Willow
-  '08b50a4cac844cea91a4b396bd1d10c3': 'OHY6EjdeHKeQymoihwfz', // Blossom
+  '08b50a4cac844cea91a4b396bd1d10c3': 'Xb7hH8MSUJpSbSDYk0k2', // Blossom — replaces a voice heard as under 18 (#1672), never bring the old one back
   '22550e2d849b44e18c7df57f61e666f9': 'nPpkc230TdYdntJKFNby', // Echo
 };
 
@@ -1192,6 +1192,26 @@ async function generateSpeechFal(text, voiceId, { softened = false } = {}) {
   }
 }
 
+/** The voices differ by 20 dB as they come (#1672): every line goes out equally loud. */
+async function evenLoudness(mp3) {
+  // Measured, then turned up or down as a whole. (ffmpeg's loudnorm nearly silenced lines this short.)
+  const run = (args) => new Promise((resolve) => {
+    const ffmpeg = require('child_process').spawn('ffmpeg', ['-nostdin', '-threads', '1', '-i', 'pipe:0', ...args], { timeout: 30000 });
+    const out = []; let log = '';
+    ffmpeg.on('error', () => resolve(null));
+    ffmpeg.stdin.on('error', () => {});
+    ffmpeg.stdout.on('data', (d) => out.push(d));
+    ffmpeg.stderr.on('data', (d) => { log += d; });
+    ffmpeg.on('close', (code) => resolve(code === 0 ? { out: Buffer.concat(out), log } : null));
+    ffmpeg.stdin.end(mp3);
+  });
+  const mean = Number((await run(['-af', 'volumedetect', '-f', 'null', '-']))?.log.match(/mean_volume: (-?[\d.]+) dB/)?.[1]);
+  if (!Number.isFinite(mean)) return mp3;
+  const gain = Math.min(30, -18 - mean);
+  const evened = await run(['-v', 'error', '-af', `volume=${gain.toFixed(1)}dB,alimiter=limit=0.89:level=false`, '-b:a', '128k', '-f', 'mp3', 'pipe:1']);
+  return evened?.out.length ? evened.out : mp3;
+}
+
 async function speakOnFal(spoken, voiceId) {
   const response = await fetch(`${FAL_BASE}/${FAL_TTS_MODEL}`, {
     method: 'POST',
@@ -1208,7 +1228,7 @@ async function speakOnFal(spoken, voiceId) {
   if (!url) throw new Error('fal TTS: no audio in the response');
   const audio = await fetch(url, { signal: AbortSignal.timeout(60000) });
   if (!audio.ok) throw new Error(`fal TTS: audio download ${audio.status}`);
-  const buffer = Buffer.from(await audio.arrayBuffer());
+  const buffer = await evenLoudness(Buffer.from(await audio.arrayBuffer()));
   return { buffer, costUsd: spoken.length * FAL_TTS_COST_PER_CHAR, credits: spoken.length, provider: 'fal', model: 'elevenlabs_turbo_v2.5' };
 }
 
@@ -1398,6 +1418,7 @@ async function transcribeSpeech(audioBuffer, fileName = 'audio.webm') {
 }
 
 module.exports = {
+  evenLoudness,
   streamChat,
   chatCompletion,
   plainChatCompletion,

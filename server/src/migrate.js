@@ -1775,6 +1775,12 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    // #1672: the welcome lines were still the recordings from before the voices moved engines.
+    name: 'v96_demo_audio_current_voices',
+    sql: `UPDATE companion_templates SET demo_audio_url = regexp_replace(demo_audio_url, '\\.mp3$', '-v2.mp3')
+           WHERE demo_audio_url LIKE '%/audio/demo/%' AND demo_audio_url NOT LIKE '%-v2.mp3';`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

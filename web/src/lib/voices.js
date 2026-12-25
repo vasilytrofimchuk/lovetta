@@ -22,5 +22,5 @@ export const VOICES = [
 ];
 
 export function voicePreviewUrl(voiceId) {
-  return `${R2}/audio/voice-preview-${voiceId}.mp3`;
+  return `${R2}/audio/voice-preview-${voiceId}.mp3?v=2`;
 }
