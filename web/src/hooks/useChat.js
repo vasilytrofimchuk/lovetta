@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import api, { authFetch, getResponseErrorMessage } from '../lib/api';
 import { isPaywallError } from '../lib/paywall';
+import { maybeAskForReview } from '../lib/review';
 
 const TIP_PROMO_MESSAGES = [
   "*smiles warmly* Hey... I love spending time with you. A little support would mean everything to me 💕",
@@ -88,6 +89,12 @@ export default function useChat(companionId) {
       setLoading(false);
     }
   }, [companionId]);
+
+  // She has just shown him a photo and they have been talking a while: a good moment to rate the app.
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (last?.role === 'assistant' && last.media_url) maybeAskForReview(messages.filter(m => m.role === 'user').length);
+  }, [messages]);
 
   const loadMore = useCallback(async () => {
     // One page at a time: the list asks again whenever messages change while a request is in flight.

@@ -261,12 +261,14 @@ const PAYERS_SQL = `
      AND COALESCE(up.proactive_messages, TRUE) = TRUE
      AND ($1::uuid IS NULL OR u.id = $1)`;
 
-async function notify(pool, row, girl, text) {
+async function notify(pool, row, girl, text, image) {
   const { sendPushNotification } = require('./push');
   sendPushNotification(row.user_id, {
     title: girl.name,
     body: text.slice(0, 100),
     url: `/my/chat/${girl.id}`,
+    // Only for the store apps, whose photo levels are fit for a lock screen.
+    image: platformOfDevice(row.device_type) !== 'web' ? image || undefined : undefined,
   }).catch(() => {});
 
   // A letter only when a notification cannot reach him.
@@ -350,7 +352,7 @@ async function morningFor(pool, row, { ignoreDaytime, now, complete, photo }) {
       }).catch(() => {});
     }
     logEvent(row.user_id, 'morning_note_sent', { companion_id: girl.id, source: note.source, photo: !!url, silent_days: silentDays });
-    await notify(pool, row, girl, note.content).catch(err => console.warn('[morning] notify failed:', err.message));
+    await notify(pool, row, girl, note.content, url).catch(err => console.warn('[morning] notify failed:', err.message));
     return { userId: row.user_id, messageId: msg.id, source: note.source, photo: !!url };
   } catch (err) {
     await pool.query('DELETE FROM daily_moments WHERE id = $1 AND message_id IS NULL', [claim]);
@@ -531,7 +533,7 @@ async function giftFor(pool, row, { photo, video, complete }) {
       [row.user_id, videoUrl, msg.id]);
     await pool.query('UPDATE conversations SET last_message_at = NOW(), last_proactive_at = NOW() WHERE id = $1', [row.conversation_id]);
     logEvent(row.user_id, 'anniversary_gift_sent', { companion_id: girl.id, video: !!videoUrl });
-    await notify(pool, row, girl, line).catch(() => {});
+    await notify(pool, row, girl, line, imageUrl).catch(() => {});
     return { userId: row.user_id, video: !!videoUrl };
   } catch (err) {
     await pool.query(`UPDATE subscription_gifts SET status = 'failed', updated_at = NOW() WHERE user_id = $1`, [row.user_id]);

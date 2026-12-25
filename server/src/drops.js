@@ -33,7 +33,7 @@ async function currentGirl(pool, userId) {
 /** A file of her face that he has not seen and that his store allows. Unrated files stay out. */
 async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null }) {
   const { rows: [media] } = await pool.query(
-    `SELECT cm.media_url, cm.media_type, cm.caption FROM companion_media cm
+    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
         AND ($5::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $5)
@@ -53,9 +53,9 @@ async function levelFor(user) {
   return getEffectiveImageLevel(platformOfDevice(user.device_type), user.user_id);
 }
 
-async function pushHer(userId, girl, text) {
+async function pushHer(userId, girl, text, image) {
   const { sendPushNotification } = require('./push');
-  await Promise.resolve(sendPushNotification(userId, { title: girl.name, body: text.slice(0, 100), url: `/my/chat/${girl.id}` })).catch(() => {});
+  await Promise.resolve(sendPushNotification(userId, { title: girl.name, body: text.slice(0, 100), url: `/my/chat/${girl.id}`, image })).catch(() => {});
 }
 
 /**
@@ -76,7 +76,7 @@ async function drop(pool, { user, girl, key, media, text, slot, push = true }) {
     await pool.query('UPDATE media_drops SET message_id = $2 WHERE id = $1', [claim.id, msg.id]);
     await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [girl.conversation_id]);
     logEvent(user.user_id, 'media_drop', { key, type: media.media_type, companion_id: girl.id });
-    if (push) await pushHer(user.user_id, girl, text);
+    if (push) await pushHer(user.user_id, girl, text, media.media_type === 'image' && media.content_level <= 1 ? media.media_url : undefined);
     return msg.id;
   } catch (err) {
     await pool.query('DELETE FROM media_drops WHERE id = $1', [claim.id]);

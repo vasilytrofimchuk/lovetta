@@ -157,8 +157,8 @@ test.describe('Android push (#1477)', () => {
       sent.push(message);
       return { ok: true };
     };
-    expect(await sendFcmPushToUser(user.userId, { title: 'Lily', body: 'Good morning', url: '/my/chat/1' }, { request: fake })).toBe(1);
-    expect(sent[0]).toMatchObject({ notification: { title: 'Lily' }, data: { url: '/my/chat/1' } });
+    expect(await sendFcmPushToUser(user.userId, { title: 'Lily', body: 'Good morning', url: '/my/chat/1', image: 'https://cdn.test/a.jpg' }, { request: fake })).toBe(1);
+    expect(sent[0]).toMatchObject({ notification: { title: 'Lily', image: 'https://cdn.test/a.jpg' }, data: { url: '/my/chat/1' } });
     const pool = require('../server/src/db').getPool();
     const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM fcm_subscriptions WHERE user_id = $1', [user.userId]);
     expect(rows[0].n).toBe(1);

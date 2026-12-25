@@ -22,7 +22,7 @@ if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
  * Sends both web push (VAPID) and native iOS push (APNs).
  * Removes expired/invalid subscriptions automatically.
  */
-async function sendPushNotification(userId, { title, body, url }) {
+async function sendPushNotification(userId, { title, body, url, image }) {
   const pool = getPool();
   if (!pool) return;
 
@@ -57,7 +57,7 @@ async function sendPushNotification(userId, { title, body, url }) {
   // Android app (Firebase)
   try {
     const { sendFcmPushToUser } = require('./push-fcm');
-    await sendFcmPushToUser(userId, { title, body, url });
+    await sendFcmPushToUser(userId, { title, body, url, image });
   } catch (err) {
     console.warn(`[push] FCM error for user ${userId}:`, err.message);
   }
@@ -65,7 +65,7 @@ async function sendPushNotification(userId, { title, body, url }) {
   // Native iOS push via APNs
   try {
     const { sendApnsPushToUser } = require('./push-apns');
-    await sendApnsPushToUser(userId, { title, body, data: { url } });
+    await sendApnsPushToUser(userId, { title, body, data: { url, ...(image ? { image } : {}) } });
   } catch (err) {
     // APNs not configured or failed — non-fatal
     if (!err.message?.includes('not configured')) {
