@@ -72,6 +72,13 @@ async function firstPassed(pool, rows, tries = 4) {
   return null;
 }
 
+/** Nothing is ever generated from a face the check read as a child's. */
+async function assertAdultFace(url, pool = getPool()) {
+  if (!pool || !url) return;
+  const { rows } = await pool.query("SELECT 1 FROM media_checks WHERE url = $1 AND NOT ok AND reasons && ARRAY['looks_young']", [url]);
+  if (rows.length) throw new Error('content_policy: the reference face reads as a minor');
+}
+
 /** Characters and faces go out without a clip that failed the check: the still is shown instead. */
 async function withoutFailedVideos(pool, rows) {
   const urls = rows.map((r) => r.video_url).filter(Boolean);
@@ -107,4 +114,4 @@ async function sweepChecks(pool = getPool(), { limit = 20 } = {}) {
   return rows.length;
 }
 
-module.exports = { verdict, passed, firstPassed, withoutFailedVideos, sweepChecks, useChecker };
+module.exports = { verdict, passed, firstPassed, withoutFailedVideos, assertAdultFace, sweepChecks, useChecker };

@@ -77,6 +77,7 @@ async function prepareHoliday({ now = new Date(), generate, limit = 100 } = {}) 
     `SELECT DISTINCT ON (uc.avatar_url) uc.avatar_url, uc.id AS companion_id
        FROM user_companions uc JOIN users u ON u.id = uc.user_id AND u.deleted_at IS NULL
       WHERE uc.is_active AND uc.avatar_url LIKE 'http%'
+        AND NOT EXISTS (SELECT 1 FROM media_checks k WHERE k.url = uc.avatar_url AND 'looks_young' = ANY(k.reasons))
         AND (u.last_activity >= $1::date
              OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.status IN ('active','canceling','trialing') AND s.current_period_end > NOW())
              OR EXISTS (SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id
