@@ -25,6 +25,9 @@ async function settingOn(pool, key) {
   return rows[0]?.value === true || rows[0]?.value === 'true';
 }
 
+// Tries per face and scene (each is up to three paid generations).
+const MAX_ATTEMPTS = 2;
+
 const dayOf = (timezone, now) => require('./engagement').localNow(timezone, now).day;
 const holidayOn = (day) => HOLIDAYS.find((h) => day >= h.from && day <= h.to) || null;
 
@@ -43,6 +46,11 @@ async function prepareFace(pool, holiday, { avatarUrl, companionId }, generate) 
           WHERE uc.avatar_url = $1 AND cm.holiday = $2 AND cm.holiday_scene = $3 AND COALESCE(cm.content_level, 0) < 9 LIMIT 1`,
         [avatarUrl, holiday.key, holiday.scenes.indexOf(scene)]);
       if (have) continue;
+      const index = holiday.scenes.indexOf(scene);
+      const { rows: [failed] } = await pool.query(
+        'SELECT 1 FROM holiday_failures WHERE avatar_url = $1 AND holiday = $2 AND scene = $3 AND attempts >= $4',
+        [avatarUrl, holiday.key, index, MAX_ATTEMPTS]);
+      if (failed) continue;
       const { rows: [spent] } = await pool.query(
         'SELECT COALESCE(SUM(cost_usd), 0)::float AS usd FROM companion_media WHERE holiday_batch = $1', [holiday.key]);
       if (spent.usd >= holiday.budgetUsd) { console.warn(`[holiday] ${holiday.key}: budget reached ($${spent.usd.toFixed(2)})`); break; }
@@ -60,6 +68,13 @@ async function prepareFace(pool, holiday, { avatarUrl, companionId }, generate) 
         if (!result.softened) made++;
       } catch (err) {
         console.warn(`[holiday] picture failed for ${companionId}: ${err.message.slice(0, 200)}`);
+        // A refused picture was paid for; an outage was not and does not count.
+        if (/check_failed|content_policy|safety-filtered/.test(err.message)) {
+          await pool.query(
+            `INSERT INTO holiday_failures (avatar_url, holiday, scene) VALUES ($1, $2, $3)
+             ON CONFLICT (avatar_url, holiday, scene) DO UPDATE SET attempts = holiday_failures.attempts + 1, updated_at = NOW()`,
+            [avatarUrl, holiday.key, index]);
+        }
       }
     }
   } finally {

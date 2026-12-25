@@ -34,6 +34,15 @@ test.describe.serial('Holidays and drops', () => {
     expect(calls).toEqual(['playstore', 'playstore', 'playstore']);
   });
 
+  test('a face that keeps failing the check is not paid for again (#1666)', async () => {
+    const { HOLIDAYS, prepareFace } = require('../server/src/holidays');
+    const bad = `${face}?refused=${Date.now()}`;
+    let calls = 0;
+    const refuse = async () => { calls++; throw new Error('image generation failed — check_failed: other_face'); };
+    for (let i = 0; i < 5; i++) await prepareFace(pool, HOLIDAYS[0], { avatarUrl: bad, companionId: girl }, refuse);
+    expect(calls).toBe(2 * HOLIDAYS[0].scenes.length);
+  });
+
   test('a visit brings one holiday photo, once, and only when switched on', async ({ request }) => {
     const { deliverHoliday } = require('../server/src/holidays');
     expect(await deliverHoliday(user.userId, { now: NOW })).toBeNull();
