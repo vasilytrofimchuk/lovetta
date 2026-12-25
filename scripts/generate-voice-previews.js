@@ -26,9 +26,9 @@ const VOICES = [
   { id: '8ef4a238714b45718ce04243307c57a7', label: 'Honey', phrase: "You're so sweet, I can't stop smiling right now!" },
   { id: '37ab9e84be5b42a18681adb35ab988d1', label: 'Moon', phrase: "Close your eyes. Let me take all your stress away." },
   { id: 'd60c136243984ec78a3be125b2f38faf', label: 'Mist', phrase: "I felt something the moment you walked in." },
-  { id: 'df5c6c19dca944918dcbd6f1368fd02f', label: 'Fairy', phrase: "Make a wish! I promise I'll make it come true." },
+  { id: 'df5c6c19dca944918dcbd6f1368fd02f', label: 'Fairy', phrase: "Tell me what you are wishing for tonight." },
   { id: '584afa907518428fac9b04c92ec8a563', label: 'Willow', phrase: "Let me tell you a secret nobody else knows." },
-  { id: '08b50a4cac844cea91a4b396bd1d10c3', label: 'Blossom', phrase: "Yay, you're here! I missed you so much!" },
+  { id: '08b50a4cac844cea91a4b396bd1d10c3', label: 'Blossom', phrase: "There you are. I missed you so much today." },
   { id: '22550e2d849b44e18c7df57f61e666f9', label: 'Echo', phrase: "So, how was your day? Tell me the real version." },
 ];
 

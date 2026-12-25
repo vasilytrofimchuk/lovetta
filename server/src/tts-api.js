@@ -29,6 +29,10 @@ function getAudioExtension(contentType = '') {
   return 'webm';
 }
 
+// Fairy, Spark, Fizz, Honey, Blossom (#1672)
+const REVOICED = new Set(['df5c6c19dca944918dcbd6f1368fd02f', 'b545c585f631496c914815291da4e893', '59e9dc1cb20c452584788a2690c80970',
+  '8ef4a238714b45718ce04243307c57a7', '08b50a4cac844cea91a4b396bd1d10c3']);
+
 // In-flight TTS requests: messageId → Promise<audioUrl>
 // Prevents duplicate concurrent fish.audio calls for the same message
 const ttsInFlight = new Map();
@@ -100,7 +104,10 @@ router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
 
     // Check R2 cache
     const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
-    const cachedUrl = `${R2_PUBLIC_URL}/audio/${messageId}.mp3`;
+    // Lines these voices recorded before #1672 sound under 18: they are made again under a new name.
+    const { rows: [voiced] } = await pool.query('SELECT voice_id FROM user_companions WHERE id = $1', [msg.companion_id]);
+    const audioName = REVOICED.has(voiced?.voice_id) ? `${messageId}-v2` : messageId;
+    const cachedUrl = `${R2_PUBLIC_URL}/audio/${audioName}.mp3`;
 
     try {
       const headRes = await fetch(cachedUrl, { method: 'HEAD' });
@@ -140,7 +147,7 @@ router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
       const { buffer, costUsd, credits, provider, model } = await generateSpeech(ttsText, voiceId);
 
       const { url: audioUrl } = await uploadBuffer(buffer, 'audio', {
-        filename: messageId,
+        filename: audioName,
         extension: '.mp3',
         contentType: 'audio/mpeg',
       });
