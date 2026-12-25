@@ -1,3 +1,4 @@
+import SupportBanner from './SupportBanner'
 import { useEffect, useState } from 'react'
 import { openHerChat } from '../lib/herChat'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -95,6 +96,12 @@ export default function PaywallGate({ children }) {
       fullScreen
       dismissible={false}
       footer={footer}
+      // The paywall covers home, so a message from the team has to show here too
+      header={(
+        <div className="px-5 empty:hidden" style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}>
+          <SupportBanner className="" />
+        </div>
+      )}
       onSuccess={async () => { await openHerChat(navigate); load() }}
       surface="hard_gate"
       companionId={companionId || null}

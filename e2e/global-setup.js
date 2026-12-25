@@ -68,6 +68,7 @@ module.exports = async function globalSetup() {
       PORT: String(port),
       NODE_ENV: 'test',
       ADMIN_TOKEN: 'test-admin-token',
+      TRACKER_TOKEN: 'test-tracker-token', // the tracker's calls in (support-open)
       JWT_SECRET: 'test-jwt-secret-000',
       JWT_REFRESH_SECRET: 'test-refresh-secret-000',
       SITE_URL: `http://localhost:${port}`,

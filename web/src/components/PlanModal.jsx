@@ -55,8 +55,9 @@ function openLink(url) {
  *   footer      — optional node rendered under the actions (PaywallGate uses it
  *                 for the support / sign-out escape hatches App Store review
  *                 requires to stay reachable behind a paywall)
+ *   header      — optional node above everything (PaywallGate: a message from the team)
  */
-export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = false, dismissible = true, footer = null, surface = 'plan_modal', companionId = null }) {
+export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = false, dismissible = true, footer = null, header = null, surface = 'plan_modal', companionId = null }) {
   const pageHeight = getAppPageHeight()
   const { user } = useAuth()
   const toast = useToast()
@@ -458,6 +459,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
       <div className="app-scroll-region h-full overflow-y-auto">
         <div className="min-h-full flex flex-col">
+          {header}
           {content}
         </div>
       </div>

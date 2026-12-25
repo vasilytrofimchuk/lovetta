@@ -1,3 +1,4 @@
+import SupportBanner from './SupportBanner'
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
@@ -47,6 +48,7 @@ export default function AiConsentGate({ children }) {
         <div className="max-w-md mx-auto pb-4">
           <h2 className="text-xl font-bold text-brand-text text-center mb-4">Before you chat: AI data sharing</h2>
           <AiConsentText />
+          <SupportBanner className="mt-4" />
         </div>
       </div>
       <div className="app-page-gutter pt-2" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 16px)' }}>

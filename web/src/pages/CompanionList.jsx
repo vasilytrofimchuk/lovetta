@@ -1,3 +1,4 @@
+import SupportBanner from '../components/SupportBanner'
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -145,6 +146,8 @@ export default function CompanionList() {
         className="app-scroll-region flex-1 min-h-0 overflow-y-auto app-page-gutter py-4"
         style={{ overscrollBehaviorY: 'none' }}
       >
+        <SupportBanner />
+
         {/* Subscription banner */}
         {!loading && subscription && !subscription.hasSubscription && (
           <div className="mb-4 bg-brand-card border border-brand-border rounded-xl p-4">
