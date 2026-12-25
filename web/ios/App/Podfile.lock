@@ -5,7 +5,7 @@ PODS:
   - AppAuth/Core (1.7.6)
   - AppAuth/ExternalUserAgent (1.7.6):
     - AppAuth/Core
-  - Capacitor (8.2.0):
+  - Capacitor (8.7.2):
     - CapacitorCordova
   - CapacitorApp (8.0.1):
     - Capacitor
@@ -15,7 +15,7 @@ PODS:
     - Capacitor
   - CapacitorCommunityInAppReview (8.0.0):
     - Capacitor
-  - CapacitorCordova (8.2.0)
+  - CapacitorCordova (8.7.2)
   - CapacitorFilesystem (8.1.2):
     - Capacitor
     - IONFilesystemLib (~> 1.1.1)
@@ -101,12 +101,12 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AppAuth: 58e37c546bb9bf2073c1392ccba8cef35ff283cb
-  Capacitor: 49a454e1cdbd520bc106a220adca7913536a4933
+  Capacitor: 756f613756c20a647389107138cfcfa797224cb0
   CapacitorApp: 942306cd1acf7774a00e89a3986af3a67c8cad7a
   CapacitorBrowser: 76847841b74c11ccac0a1afae18cf06e3bd59044
   CapacitorCommunityAppleSignIn: 271cb2860576fd2961508bbfa7a82117d93eadca
   CapacitorCommunityInAppReview: 4492bdd34aad4d27ed87949376022cc93b294ea1
-  CapacitorCordova: a9ac88d84a1f5280f33b349fe50fce1902683ac0
+  CapacitorCordova: 2fb63c8d99489b99c7ffd547d8ed2274a3ea47e1
   CapacitorFilesystem: 2db285a1ac6e475cc27cae2e1bea999000f9e2be
   CapacitorKeyboard: 867eb4b3c901d9bb5c3d0c93b546185d52484e19
   CapacitorPushNotifications: 5a1de4191a9fdbeacc84907313eede0bd59d2eb0
