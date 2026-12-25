@@ -330,6 +330,12 @@ test('talk about moving or dancing is not a video request; no unasked clip burst
   for (const t of ['send another sexy video', 'More sexy videos please?', 'do a sexy dance for me', 'show me your moves', 'walk for me']) {
     expect(detectMediaIntent(t), t).toBe('video');
   }
+  for (const t of ['no more videos please', 'I love your videos, thanks', 'stop sending me videos', 'that video was so hot', "I don't want any more clips"]) {
+    expect(detectMediaIntent(t), t).toBeNull();
+  }
+  for (const t of ['I love your videos, send me another video', "I'd love your video", "don't stop sending videos", 'no, I want a video', 'where is the video?']) {
+    expect(detectMediaIntent(t), t).toBe('video');
+  }
   const after = [{ role: 'assistant', media_type: 'video' }, { role: 'user', content: 'ok' }];
   expect(isUnaskedVideoRepeat('Okay baby I won’t', after)).toBe(true);
   expect(isUnaskedVideoRepeat('one more', after)).toBe(false);

@@ -757,15 +757,16 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         const type = requestedMediaType === 'video' && !videoEnabled ? 'image' : requestedMediaType;
         effectiveMediaRequest = { type, description: fallbackMediaDescription(type, trimmedContent) };
       }
-      if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
-        effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
-      }
       // She promised a photo right now ("uploading it now") without the tag — make it real (#809).
       const promisedType = mediaEnabled && !effectiveMediaRequest ? detectMediaPromise(cleanText) : null;
       if (promisedType) {
         const type = promisedType === 'video' && !videoEnabled ? 'image' : promisedType;
         effectiveMediaRequest = { type, description: fallbackMediaDescription(type, cleanText) };
         console.log(`[chat] reply promised a ${type} without a tag — sending one`);
+      }
+      // After the promise check: "sending you a video now" without a tag counts too.
+      if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
+        effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       if (aiResult.crisis) effectiveMediaRequest = null; // no photo or scene on a crisis reply
       if (effectiveMediaRequest) {

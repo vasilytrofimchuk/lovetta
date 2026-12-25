@@ -38,8 +38,17 @@ function detectLanguage(text) {
   return 'en';
 }
 
+// "no more videos please" and "I love your videos, thanks" name a video without asking for one (#1543).
+// Only that phrase is taken out, so "love your pics, send me another video" stays a request.
+const MEDIA_WORD = '(?:videos?|clips?|reels?|photos?|pics?|pictures?|images?|selfies?)';
+const MEDIA_NOT_ASKING_RES = [
+  new RegExp(`(?<!\\b(?:don['’]?t|do not|never) )\\b(?:no more|no|stop(?: sending)?|(?:don['’]?t|do not)(?: want| need| send)(?: me)?|without)\\s+(?:(?:the|those|these|any|more|your|a|an|another)\\s+){0,2}(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
+  new RegExp(`(?<!(?:would|['’]d) )\\b(?:love[ds]?|like[ds]?|enjoy(?:ed|ing)?|thanks?(?: you)? for)\\s+(?:your|the|that|this|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
+  new RegExp(`\\b(?:that|the|your|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\s+(?:was|were|(?:is|are)\\s+(?:so\\s+|very\\s+|really\\s+)?(?:hot|sexy|amazing|beautiful|great|nice|good|cute|lovely|gorgeous))\\b`, 'gi'),
+];
+
 function detectMediaIntent(text) {
-  const value = text || '';
+  const value = MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || '');
   if (!MEDIA_IMAGE_RE.test(value) && !MEDIA_VIDEO_RE.test(value)) return null;
   return MEDIA_VIDEO_RE.test(value) ? 'video' : 'image';
 }
