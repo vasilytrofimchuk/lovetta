@@ -867,6 +867,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     console.warn(`[ai] generateCharacterImage: missing referenceImageUrl (companionId=${opts.companionId || 'n/a'})`);
     throw new Error('generateCharacterImage: referenceImageUrl is required (companion has no avatar_url)');
   }
+  await require('./media-gate').assertAdultFace(referenceImageUrl);
 
   // The image level of this user's platform shapes the photo (it used to be left to the chat
   // model's wording alone — 07.11 review found topless frames in the iOS app). "18+" pulled the
@@ -974,6 +975,7 @@ async function keepInLibrary({ companionId, url, type, prompt, cost, level }) {
 async function generateVideo(imageUrl, prompt, opts = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
 
+  await require('./media-gate').assertAdultFace(imageUrl);
   const settings = await getAISettings();
   const model = opts.model || settings.fal_video_model || 'wan/v2.6/image-to-video';
   // Keep the motion within the user's image level, and her alone in the frame.

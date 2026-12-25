@@ -121,4 +121,11 @@ test.describe.serial('Media check', () => {
     expect((await pool.query('SELECT video_url FROM user_companions WHERE id = $1', [girl])).rows[0].video_url).toBeNull();
     expect(await gate.withoutFailedVideos(pool, [{ video_url: clip }, { video_url: url('other') }])).toEqual([{ video_url: null }, { video_url: url('other') }]);
   });
+
+  test('nothing is generated from a face that reads as a child', async () => {
+    gate.useChecker(async () => ({ ok: false, reasons: ['looks_young'], level: 0, box: null }));
+    await gate.verdict(url('young'), 'image', pool);
+    await expect(gate.assertAdultFace(url('young'), pool)).rejects.toThrow(/content_policy/);
+    await gate.assertAdultFace(url('other-face'), pool);
+  });
 });
