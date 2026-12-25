@@ -108,7 +108,7 @@ test.describe('Wizard back button navigation', () => {
     await signupViaUI(page);
     await page.click('text=Get Started');
     await page.click('text=Surprise Me');
-    await page.waitForSelector('button:has-text("Awaken")', { timeout: 5000 });
+    await page.waitForSelector('button:text-matches("^Awaken")', { timeout: 5000 });
 
     // Surprise Me sets isTemplate=true, so back should go to templates
     await page.getByRole('button', { name: 'Back', exact: true }).click();
