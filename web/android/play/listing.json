@@ -6,7 +6,7 @@
   "fullDescriptionFile": "full-description.txt",
   "icon": "icon-512.png",
   "featureGraphic": "feature-graphic-1024x500.png",
-  "phoneScreenshots": ["screenshots/play1.png", "screenshots/play2.png", "screenshots/play3.png", "screenshots/play4.png"],
+  "phoneScreenshots": ["screenshots/play1.png", "screenshots/play2.png", "screenshots/play3.png", "screenshots/play4.png", "screenshots/play5.png"],
   "contactEmail": "hello@lovetta.ai",
   "contactWebsite": "https://lovetta.ai"
 }

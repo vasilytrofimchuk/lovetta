@@ -1700,6 +1700,14 @@ const MIGRATIONS = [
           UPDATE app_settings SET value = to_jsonb('2000-01-01T00:00:00Z'::text), updated_at = NOW()
            WHERE key = 'hard_paywall_cutover_at';`,
   },
+  {
+    // One avatar picture was a solid black file; its poster is now a frame of its own video (#1587).
+    name: 'v91_black_avatar_poster',
+    sql: `
+      UPDATE custom_avatars SET image_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/poster-avatar-10.jpg' WHERE image_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/0de421d8-a44c-4148-9d20-d930ce08ae94.jpg';
+      UPDATE user_companions SET avatar_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/poster-avatar-10.jpg' WHERE avatar_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/0de421d8-a44c-4148-9d20-d930ce08ae94.jpg';
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
