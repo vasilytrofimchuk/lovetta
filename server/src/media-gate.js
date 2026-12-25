@@ -27,14 +27,15 @@ function broken(err) {
  * The verdict on a file, asked once and kept. Null when it could not be checked — the caller must
  * treat that as «do not show».
  */
-async function verdict(url, type = 'image', pool = getPool()) {
+async function verdict(url, type = 'image', pool = getPool(), { companionId = null } = {}) {
   if (!url) return null;
   if (off() || !/^https?:\/\//.test(url)) return { ok: true, reasons: [], level: null };
   const { rows: [known] } = await pool.query('SELECT ok, reasons, level FROM media_checks WHERE url = $1', [url]);
   if (known) return known;
+  const reference = await portraitOf(pool, url, companionId);
   let result = null;
   for (let attempt = 0; attempt < 2 && !result; attempt++) {
-    try { result = await checker(url, type); } catch (err) {
+    try { result = await checker(url, type, { reference }); } catch (err) {
       // A file that is not there is an answer, not an outage: keep it so the sweep moves on.
       if (/download (404|410)/.test(err.message)) result = { ok: false, reasons: ['missing'], level: 9, box: null };
       else if (attempt) broken(err);
@@ -45,6 +46,16 @@ async function verdict(url, type = 'image', pool = getPool()) {
   errors = 0;
   await record(pool, url, type, result);
   return result;
+}
+
+/** Her portrait, to see that the file still shows her; null for a portrait itself or a file of nobody. */
+async function portraitOf(pool, url, companionId) {
+  const { rows: [girl] } = await pool.query(
+    /^[0-9a-f-]{36}$/i.test(companionId || '')
+      ? 'SELECT avatar_url FROM user_companions WHERE id = $2::uuid AND $1::text IS NOT NULL'
+      : 'SELECT uc.avatar_url FROM companion_media cm JOIN user_companions uc ON uc.id = cm.companion_id WHERE cm.media_url = $1 AND $2::text IS NULL LIMIT 1',
+    [url, /^[0-9a-f-]{36}$/i.test(companionId || '') ? companionId : null]);
+  return girl?.avatar_url && girl.avatar_url !== url && /^https?:/.test(girl.avatar_url) ? girl.avatar_url : null;
 }
 
 async function record(pool, url, type, { ok, reasons, level, box }) {

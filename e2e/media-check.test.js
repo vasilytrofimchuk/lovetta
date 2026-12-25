@@ -128,4 +128,15 @@ test.describe.serial('Media check', () => {
     await expect(gate.assertAdultFace(url('young'), pool)).rejects.toThrow(/content_policy/);
     await gate.assertAdultFace(url('other-face'), pool);
   });
+
+  test('somebody else\'s face or body is a defect, and her portrait goes to the check', async () => {
+    expect(reasons(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":0,"same_face":false,"same_figure":false}'))).toEqual(['other_face', 'other_figure']);
+    let got;
+    gate.useChecker(async (u, type, opts) => { got = opts.reference; return good; });
+    await file(url('hers'));
+    await gate.verdict(url('hers'), 'image', pool);
+    expect(got).toBe(url('face'));
+    await gate.verdict(url('new-hers'), 'image', pool, { companionId: girl });
+    expect(got).toBe(url('face'));
+  });
 });
