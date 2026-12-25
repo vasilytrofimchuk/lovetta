@@ -363,6 +363,18 @@ function startScheduler() {
   setInterval(runLibrary, ONE_HOUR);
   setTimeout(runLibrary, 2 * ONE_MINUTE);
 
+  // Every file gets its check, also the ones nobody has picked yet (#1639)
+  let checking = false;
+  const runChecks = () => {
+    if (checking) return;
+    checking = true;
+    require('./media-gate').sweepChecks(getPool())
+      .catch(err => console.error('[scheduler] media check error:', err.message))
+      .finally(() => { checking = false; });
+  };
+  setInterval(runChecks, ONE_MINUTE);
+  setTimeout(runChecks, ONE_MINUTE);
+
   // Holiday looks and what she sends unasked (#1529, #1530) — each does nothing until switched on
   const every = (label, ms, run, first) => {
     const safe = () => run().catch(err => console.error(`[scheduler] ${label}:`, err.message));

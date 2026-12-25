@@ -122,7 +122,7 @@ async function sendEmail({ from, to, subject, html, text, headers, transactional
         await markEmailUndeliverable(to, 'suppressed').catch(() => {});
         return {};
       }
-      return { failed: true };
+      return { failed: true, limit: /daily-limit/.test(err) };
     }
 
     return await res.json();

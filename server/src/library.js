@@ -15,12 +15,20 @@ async function addToLibrary(pool, { companionId, url, type, prompt = '', tags = 
         source_image_id = COALESCE($5, source_image_id)
       WHERE media_url = $1 RETURNING id`,
     [url, prompt || '', tags, level, sourceImageId]);
-  if (known) return known.id;
+  if (known) return ruled(pool, url, known.id);
   const { rows: [added] } = await pool.query(
     `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, cost_usd, content_level, source_image_id)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
     [companionId, url, type, prompt || '', tags, cost || 0, level, sourceImageId]);
-  return added.id;
+  return ruled(pool, url, added.id);
+}
+
+/** What the check saw outranks what the caller assumed about the file (#1639). */
+async function ruled(pool, url, id) {
+  await pool.query(
+    `UPDATE companion_media m SET content_level = CASE WHEN k.ok THEN GREATEST(COALESCE(m.content_level, 0), COALESCE(k.level, 0)) ELSE 9 END
+       FROM media_checks k WHERE m.id = $1 AND k.url = $2 AND (k.level IS NOT NULL OR NOT k.ok)`, [id, url]);
+  return id;
 }
 
 // Her own files live under images/<companionId>/ and videos/<companionId>/; the ready-made avatar

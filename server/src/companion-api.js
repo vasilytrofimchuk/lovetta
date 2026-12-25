@@ -62,6 +62,7 @@ router.get('/avatars', authenticate, async (req, res) => {
     const { rows } = await pool.query(
       `SELECT id, image_url, video_url, hair, skin, style, age FROM custom_avatars
        WHERE ${conditions.join(' AND ')}
+         AND NOT EXISTS (SELECT 1 FROM media_checks k WHERE k.url = custom_avatars.image_url AND NOT k.ok)
        ORDER BY sort_order, id
        LIMIT $${idx++} OFFSET $${idx}`,
       params

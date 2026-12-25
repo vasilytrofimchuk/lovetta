@@ -671,6 +671,24 @@ function estimateChatCost(inputTokens, outputTokens, usageCost) {
  * @param {object} opts - { userId, companionId, model?, imageSize?, numImages?, platform? }
  */
 async function generateImage(prompt, opts = {}) {
+  try { return await generateImageOnce(prompt, opts); }
+  catch (err) {
+    if (!/^check_failed/.test(err.message)) throw err;
+    return generateImageOnce(prompt, opts);
+  }
+}
+
+/** Nothing is returned that did not pass the check (#1639); a failed file stays filed at level 9. */
+async function mustPass(url, type, { companionId, prompt, cost }) {
+  const verdict = await require('./media-gate').verdict(url, type);
+  if (verdict?.ok) return;
+  // Not checked is not failed: it is filed unrated, the sweep looks at it later — and nobody pays
+  // for more attempts while the check itself is down.
+  await keepInLibrary({ companionId, url, type, prompt, cost, level: verdict ? 9 : null });
+  throw new Error(verdict ? `check_failed: ${verdict.reasons.join(',')}` : 'check_unavailable: the file could not be checked');
+}
+
+async function generateImageOnce(prompt, opts = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
 
   const settings = await getAISettings();
@@ -730,6 +748,7 @@ async function generateImage(prompt, opts = {}) {
     });
   }
 
+  await mustPass(imageUrl, 'image', { companionId: opts.companionId, prompt, cost: costUsd });
   await keepInLibrary({
     companionId: opts.companionId, url: imageUrl, type: 'image', prompt, cost: costUsd,
     level: await getEffectiveImageLevel(platform, opts.userId).catch(() => null),
@@ -868,6 +887,23 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   let falUrl = null;
   let usedModel = null;
   let usedPrompt = prompt;
+  let imageUrl = null;
+  const folder = opts.companionId ? `images/${opts.companionId}` : 'images/misc';
+  /** Stores the frame and lets it through only if it passes the check. */
+  const take = async (url, model, scene) => {
+    let stored = url;
+    try { stored = (await uploadFromUrl(url, folder)).url || url; }
+    catch (e) { console.error('[r2] Character image upload failed, using fal.ai URL:', e.message); }
+    try {
+      await mustPass(stored, 'image', { companionId: opts.companionId, prompt: scene, cost: FAL_PRICING[model] || 0.04 });
+    } catch (err) {
+      if (/^check_unavailable/.test(err.message)) throw err;
+      failures.push(`${model}: ${err.message}`);
+      return false;
+    }
+    falUrl = url; imageUrl = stored; usedModel = model; usedPrompt = scene;
+    return true;
+  };
   for (const scene of ladder) {
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
@@ -877,7 +913,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
       enable_safety_checker: imageLevel < 2,
       id_weight: 0.9,
     });
-    if (pulid.url) { falUrl = pulid.url; usedModel = 'fal-ai/flux-pulid'; usedPrompt = scene; break; }
+    if (pulid.url) { if (await take(pulid.url, 'fal-ai/flux-pulid', scene)) break; continue; }
     failures.push(`pulid: ${pulid.error}`);
     if (pulid.refused) continue; // the wording was the problem — soften it, same model
     // PuLID itself failed (down, timeout, bad reference) — the same wording on the other model.
@@ -885,7 +921,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
       image_url: referenceImageUrl,
       prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone.`,
     });
-    if (kontext.url) { falUrl = kontext.url; usedModel = 'fal-ai/flux-pro/kontext'; usedPrompt = scene; break; }
+    if (kontext.url) { if (await take(kontext.url, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
     failures.push(`kontext: ${kontext.error}`);
   }
 
@@ -896,15 +932,6 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   }
   if (usedPrompt !== prompt) console.warn(`[ai] photo sent with a softer scene after: ${failures.join(' | ').slice(0, 300)}`);
   const costUsd = FAL_PRICING[usedModel] || 0.04;
-
-  let imageUrl = falUrl;
-  try {
-    const folder = opts.companionId ? `images/${opts.companionId}` : 'images/misc';
-    const { url } = await uploadFromUrl(falUrl, folder);
-    imageUrl = url;
-  } catch (e) {
-    console.error('[r2] Character image upload failed, using fal.ai URL:', e.message);
-  }
 
   let consumptionResult = { shouldRequestTip: false };
   if (opts.userId) {
@@ -1052,6 +1079,7 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
     });
   }
 
+  await mustPass(videoUrl, 'video', { companionId: opts.companionId, prompt, cost: costUsd });
   await keepInLibrary({ companionId: opts.companionId, url: videoUrl, type: 'video', prompt, cost: costUsd, level: imageLevel });
 
   return { url: videoUrl, cost: costUsd, ...consumptionResult };

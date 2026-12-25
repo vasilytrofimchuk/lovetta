@@ -76,7 +76,7 @@ async function generateVideoWithRetries(pool, imageUrl, description, opts, until
     } catch (err) {
       console.warn(`[media] video attempt ${i + 1} (${attempt.name}) failed: ${String(err.message).slice(0, 200)}`);
       if (i === 0) raise('video-generation', `Видео не получилось с первой попытки (${failureKind(err)}). Пробуем другими способами; причина в журнале lovetta, строки «[media] video attempt».`, 'video generation is failing');
-      if (MINOR_REFUSAL_RE.test(String(err.message))) break;
+      if (MINOR_REFUSAL_RE.test(String(err.message)) || /^check_unavailable/.test(err.message)) break;
     }
   }
   return null;

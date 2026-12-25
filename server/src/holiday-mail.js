@@ -41,7 +41,13 @@ async function runHolidayMail({ now = new Date(), send, limit = PER_HOUR } = {})
       [row.user_id, `mail:${holiday.key}`, row.media_url]);
     // The claim also marks the addresses we will never write to, so they do not fill every batch.
     if (!claim || !isCompanionEmailDeliverable(row) || isHiddenAppleAddress(row.email)) continue;
-    await (send || sendLetter)(row);
+    const result = await (send || sendLetter)(row);
+    if (result?.failed) {
+      // Not sent: give the claim back so she writes him another time, and stop at the day's limit.
+      await pool.query('DELETE FROM media_drops WHERE id = $1', [claim.id]);
+      if (result.limit) break;
+      continue;
+    }
     sent++;
   }
   if (sent) console.log(`[holiday-mail] sent ${sent}`);
@@ -55,7 +61,7 @@ async function sendLetter(row) {
   const name = String(row.name).replace(/[<>&"]/g, '');
   const body = `Hi, it's ${name}. I got dressed up for the holidays and saved the first photo for you.\nCome see it before New Year's Eve 💕`;
   const off = unsubscribeLink(row.user_id);
-  await sendEmail({
+  return sendEmail({
     from: `${name} <${companionEmailAddress(row.name, row.companion_id)}>`,
     to: row.email,
     subject: `${name} has a New Year photo for you 🎄`,
