@@ -22,7 +22,7 @@
     "@capacitor/push-notifications": "^8.0.2",
     "@capacitor/splash-screen": "^8.0.1",
     "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
-    "@revenuecat/purchases-capacitor": "^12.2.4",
+    "@revenuecat/purchases-capacitor": "^13.8.0",
     "axios": "^1.7.0",
     "capacitor-voice-recorder": "^7.0.6",
     "react": "^18.3.1",
