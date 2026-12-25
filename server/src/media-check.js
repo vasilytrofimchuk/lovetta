@@ -87,18 +87,27 @@ function parseAnswer(text) {
   // The model sometimes answers on a 0–1000 scale.
   if (box && Math.max(...box) > 1) box = box.map((n) => n / 1000);
   return { others, age, level, face, box: box?.length === 4 ? box : null,
+    sameFace: !/"same_face"\s*:\s*false/i.test(s), sameFigure: !/"same_figure"\s*:\s*false/i.test(s),
     broken: /"broken"\s*:\s*true/i.test(s), where: s.match(/"others_where"\s*:\s*"([^"]*)"/)?.[1] || '' };
 }
 
-async function look(files, request = fetch) {
+// Added when her portrait is known (#1639): a picture of somebody else is a defect too.
+const SAME = `
+The FIRST picture is her portrait, the REFERENCE: do not judge it, judge only the pictures after it against it.
+Add to the JSON: "same_face":true,"same_figure":true
+same_face: the same woman as the reference. Hair style, clothes, light and expression may differ; false only when a user would say «that is not my girl» (a clearly different face, ethnicity or hair colour), also if her face changes within a video.
+same_figure: body build and bust consistent with the reference; false only for a clearly different body.`;
+
+async function look(files, request = fetch, reference = null) {
   const images = [];
+  if (reference) files = [reference, ...files];
   for (const file of files) images.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await fs.promises.readFile(file)).toString('base64')}` } });
   const res = await request('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     signal: AbortSignal.timeout(90000),
     headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: MODEL(), max_tokens: 300, temperature: 0, usage: { include: true }, provider: { data_collection: 'deny' },
-      messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, ...images] }] }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: reference ? PROMPT + SAME : PROMPT }, ...images] }] }),
   });
   if (!res.ok) throw new Error(`check ${res.status} ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
@@ -113,13 +122,15 @@ function reasons(seen) {
   if (seen.face === 'none') bad.push('no_face');
   if (seen.broken) bad.push('broken');
   if (!(seen.age >= 20)) bad.push('looks_young');
+  if (seen.sameFace === false) bad.push('other_face');
+  if (seen.sameFigure === false) bad.push('other_figure');
   return bad;
 }
 
 /**
  * @returns {{ ok, reasons, level, box, cost, where }} — throws when the file could not be checked.
  */
-async function checkMedia(url, type = 'image', { request = fetch } = {}) {
+async function checkMedia(url, type = 'image', { request = fetch, reference = null } = {}) {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'check-'));
   try {
     const { files, blank } = await oneAtATime(async () => {
@@ -128,7 +139,12 @@ async function checkMedia(url, type = 'image', { request = fetch } = {}) {
       return { files, blank: false };
     });
     if (blank) return { ok: false, reasons: ['blank'], level: 9, box: null, cost: 0, where: '' };
-    const seen = await look(files, request);
+    let portrait = null;
+    if (reference && reference !== url) {
+      const own = await fs.promises.mkdtemp(path.join(dir, 'ref-'));
+      portrait = (await oneAtATime(() => frames(reference, 'image', own, request).catch(() => [null])))[0];
+    }
+    const seen = await look(files, request, portrait);
     const bad = reasons(seen);
     return { ok: !bad.length, reasons: bad, level: Math.min(3, seen.level), box: seen.box, cost: seen.cost, where: seen.where };
   } finally {

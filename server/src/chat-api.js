@@ -531,7 +531,7 @@ async function getOrCreateConversation(pool, userId, companionId) {
 // -- GET /api/chat/:companionId ------------------------------
 // A file that failed the check for something nobody should see is not shown again (#1639); the row stays.
 const SHOWN_MEDIA = `CASE WHEN EXISTS (SELECT 1 FROM media_checks k WHERE k.url = messages.media_url AND NOT k.ok
-    AND k.reasons && ARRAY['blank','other_people','broken','looks_young']) THEN NULL ELSE messages.media_url END`;
+    AND k.reasons && ARRAY['blank','other_people','broken','looks_young','other_face','other_figure']) THEN NULL ELSE messages.media_url END`;
 
 router.get('/:companionId', authenticate, async (req, res) => {
   const pool = getPool();

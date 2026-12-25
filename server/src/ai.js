@@ -680,7 +680,7 @@ async function generateImage(prompt, opts = {}) {
 
 /** Nothing is returned that did not pass the check (#1639); a failed file stays filed at level 9. */
 async function mustPass(url, type, { companionId, prompt, cost }) {
-  const verdict = await require('./media-gate').verdict(url, type);
+  const verdict = await require('./media-gate').verdict(url, type, getPool(), { companionId });
   if (verdict?.ok) return;
   // Not checked is not failed: it is filed unrated, the sweep looks at it later — and nobody pays
   // for more attempts while the check itself is down.
