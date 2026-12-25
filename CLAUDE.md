@@ -320,3 +320,13 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 раздел «Email AND SMS Testing — Always Use KeyID» (подраздел «Проверка регистрации и писем — как именно») в `~/.claude/CLAUDE.md`), не на почтах владельца. Ограничения боевого шлюза:
 регистрация не больше 3 в час и 10 в сутки с одного IP (`conativer+…` исключены, но их письма не отправляются); проверка формы
 адреса — `server/src/email-check.js` (`checkEmailShape`), домена — `email-domain.js`; их можно гонять без отправки.
+
+## Где искать задетых (трекер #1579)
+Баг задел людей, которые в поддержку не писали: найди их и после починки `board.sh affected N lovetta <userId,…> "что видели, на каком языке"`
+(порядок — tracker `docs/support-open.md`). `userId` — `users.id` (UUID).
+- **База:** `ssh tracker-box`, общий Postgres, база `lovetta`. Люди — `users` (удалённые `deleted_at IS NOT NULL` и тестовые `conativer+…` не в счёт);
+  платящие — `subscriptions`, события оплат — `billing_events` (`applied_at IS NULL` — не обработано).
+- **Журналы:** `ssh tracker-box 'docker logs lovetta --since 168h 2>&1 | grep -i error'` (после выкладки журнал контейнера начинается заново).
+- **Переписка:** `messages` → `conversations.user_id` (`role = 'user'`); жалобы — `content_reports`, `app_feedback`, путь по экранам — `user_events`.
+- **Поддержка:** `support_chats` / `support_messages`; написать первым — `POST /api/support-open` (плашка `support-banner` на главном).
+- **Язык:** `user_profile.preferred_language`, `messages.language`, иначе по сообщениям.

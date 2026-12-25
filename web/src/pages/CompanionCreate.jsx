@@ -270,8 +270,8 @@ export default function CompanionCreate() {
         {/* Step: Choose path */}
         {step === 'choose' && (
           <div className="space-y-3">
-            <button onClick={selectSurprise}
-              className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left">
+            <button onClick={selectSurprise} disabled={!templates.length}
+              className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left disabled:opacity-50">
               <div className="text-2xl mb-2">💫</div>
               <div className="font-semibold text-brand-text">Surprise Me</div>
               <div className="text-sm text-brand-text-secondary mt-1">Let fate decide who comes to life</div>

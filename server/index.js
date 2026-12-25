@@ -180,6 +180,7 @@ app.get('/api/unsubscribe', unsubscribe);
 app.post('/api/unsubscribe', unsubscribe);
 
 // -- Support reply webhook (from tracker) --
+app.post('/api/support-open', require('./src/support-open').supportOpen);
 app.post('/api/support-reply-webhook', async (req, res) => {
   const token = (req.get('X-Tracker-Token') || '').trim();
   if (!token || token !== (process.env.TRACKER_TOKEN || '').trim()) return res.status(401).json({ error: 'Unauthorized' });
@@ -188,10 +189,13 @@ app.post('/api/support-reply-webhook', async (req, res) => {
   try {
     const { chatId, content, sourceId } = req.body;
     if (!chatId || !content) return res.status(400).json({ error: 'chatId and content required' });
-    const { rows: chats } = await pool.query('SELECT id FROM support_chats WHERE id = $1', [parseInt(chatId, 10)]);
+    const { rows: chats } = await pool.query('SELECT id, user_id FROM support_chats WHERE id = $1', [parseInt(chatId, 10)]);
     if (!chats.length) return res.status(404).json({ error: 'Chat not found' });
     await pool.query(`INSERT INTO support_messages (chat_id, content, sender_type) VALUES ($1, $2, 'admin')`, [parseInt(chatId, 10), content.trim()]);
     await pool.query(`UPDATE support_chats SET status = 'waiting', unread_by_admin = 0, unread_by_user = unread_by_user + 1, updated_at = NOW() WHERE id = $1`, [parseInt(chatId, 10)]);
+    // Brings them back where they allowed notifications; a failure never loses the message
+    require('./src/push').sendPushNotification(chats[0].user_id, { title: 'Lovetta team', body: content.trim().slice(0, 140), url: '/my/support' })
+      .catch((e) => console.warn('[support-webhook] push:', e.message));
     res.json({ ok: true });
   } catch (err) { console.error('[support-webhook] error:', err.message); res.status(500).json({ error: err.message }); }
 });
