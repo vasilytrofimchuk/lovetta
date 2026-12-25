@@ -1,11 +1,13 @@
 /**
  * The New Year letter (#1530): her holiday picture to those who are not paying now, a small batch
  * an hour, the most recently seen first. Only confirmed addresses that did not opt out.
+ * The bulk route has a daily limit shared by all apps, so the batch stays small enough to leave room
+ * for welcome and "come back" letters; a refused letter gives its claim back and ends the batch (#1664).
  */
 const { getPool } = require('./db');
 const { holidayOn, settingOn } = require('./holidays');
 
-const PER_HOUR = 60;
+const PER_HOUR = 8;
 
 async function runHolidayMail({ now = new Date(), send, limit = PER_HOUR } = {}) {
   const pool = getPool();

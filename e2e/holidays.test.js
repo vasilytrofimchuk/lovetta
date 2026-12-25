@@ -61,6 +61,16 @@ test.describe.serial('Holidays and drops', () => {
     expect(to.filter((e) => e === email)).toHaveLength(1);
   });
 
+  test('a letter the mail route refused is sent on a later pass (#1664)', async () => {
+    const { runHolidayMail } = require('../server/src/holiday-mail');
+    await set('holiday_mail_live', true);
+    await pool.query(`DELETE FROM media_drops WHERE user_id = $1 AND key LIKE 'mail:%'`, [user.userId]);
+    await pool.query(`UPDATE users SET email = $2, email_verified = TRUE, last_activity = NOW() + INTERVAL '2 days' WHERE id = $1`,
+      [user.userId, `holiday.retry.${Date.now()}@gmail.com`]);
+    expect(await runHolidayMail({ now: NOW, send: async () => ({ failed: true }), limit: 1 })).toBe(0);
+    expect(await runHolidayMail({ now: NOW, send: async () => ({}), limit: 1 })).toBe(1);
+  });
+
   test('due drops: first day, then morning and evening, rarer after silence, never at night', () => {
     const { dueDrops } = require('../server/src/drops');
     const now = new Date('2026-12-26T19:00:00Z');
