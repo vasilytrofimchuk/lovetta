@@ -328,7 +328,9 @@ async function updateSceneState(pool, { conversationId, analysis, userMessage, a
          scene_state = EXCLUDED.scene_state,
          last_user_intent = EXCLUDED.last_user_intent,
          last_updated_at = NOW()`,
-      [conversationId, analysis.language, !!nextState.active, JSON.stringify(nextState), analysis.tags[0] || null]
+      [conversationId, analysis.language, !!nextState.active,
+        // A cut emoji (half a surrogate pair) makes the database refuse the whole row.
+        JSON.stringify(nextState, (k, v) => (typeof v === 'string' ? v.toWellFormed().replace(/\u0000/g, '') : v)), analysis.tags[0] || null]
     );
   } catch (err) {
     console.warn('[chat-intelligence] scene state update failed:', err.message);

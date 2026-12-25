@@ -1708,6 +1708,22 @@ const MIGRATIONS = [
       UPDATE user_companions SET avatar_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/poster-avatar-10.jpg' WHERE avatar_url = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/0de421d8-a44c-4148-9d20-d930ce08ae94.jpg';
     `,
   },
+  {
+    // One verdict per picture or video (#1639): nothing is shown that did not pass.
+    name: 'v92_media_checks',
+    sql: `
+      CREATE TABLE IF NOT EXISTS media_checks (
+        url TEXT PRIMARY KEY,
+        media_type TEXT NOT NULL,
+        ok BOOLEAN NOT NULL,
+        reasons TEXT[] NOT NULL DEFAULT '{}',
+        level INTEGER,
+        face_box REAL[],
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO app_settings (key, value) VALUES ('media_check_backfill', 'false'::jsonb) ON CONFLICT (key) DO NOTHING;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

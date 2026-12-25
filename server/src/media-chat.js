@@ -3,6 +3,7 @@
  * Handles [SEND_IMAGE: ...] and [SEND_VIDEO: ...] tags from LLM output.
  */
 
+const gate = require('./media-gate');
 const { getPool } = require('./db');
 const ai = require('./ai');
 const { getEffectiveImageLevel } = require('./content-levels');
@@ -167,9 +168,9 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
     params
   );
 
-  // At least 2 tags in common, and everything specific he asked for.
-  return rows.find((r) => parseInt(r.overlap) >= 2
-    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))) || null;
+  // At least 2 tags in common, and everything specific he asked for — and it passes the check.
+  return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
+    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))));
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
@@ -193,10 +194,10 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0) {
        AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $2
      ${userExclude}
      ORDER BY cm.created_at DESC
-     LIMIT 1`,
+     LIMIT 8`,
     params
   );
-  return rows[0] || null;
+  return gate.firstPassed(pool, rows);
 }
 
 // -- Rate limiting ------------------------------------------------
@@ -223,7 +224,7 @@ const VIDEO_BUDGET_MS = 13 * 60 * 1000;
 /** A ready photo of her he has not seen, else her portrait; null when she has neither. */
 async function findSparePhoto(pool, companion, userId, level) {
   return await findAnyGalleryImage(pool, companion.id, userId, level)
-    || (/^https?:\/\//.test(companion.avatar_url || '') ? { media_url: companion.avatar_url } : null);
+    || (/^https?:\/\//.test(companion.avatar_url || '') && await gate.passed(companion.avatar_url, 'image', pool) ? { media_url: companion.avatar_url } : null);
 }
 
 /**

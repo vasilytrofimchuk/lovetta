@@ -189,3 +189,8 @@ input:-webkit-autofill:focus {
   -webkit-text-fill-color: #f0e6ff;
   transition: background-color 5000s ease-in-out 0s;
 }
+
+/* A cropped portrait keeps her face: faces sit in the upper part of the frame (#1639). */
+@layer components {
+  :where(img, video).object-cover { object-position: 50% 22%; }
+}

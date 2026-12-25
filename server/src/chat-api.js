@@ -529,6 +529,10 @@ async function getOrCreateConversation(pool, userId, companionId) {
 }
 
 // -- GET /api/chat/:companionId ------------------------------
+// A file that failed the check for something nobody should see is not shown again (#1639); the row stays.
+const SHOWN_MEDIA = `CASE WHEN EXISTS (SELECT 1 FROM media_checks k WHERE k.url = messages.media_url AND NOT k.ok
+    AND k.reasons && ARRAY['blank','other_people','broken','looks_young']) THEN NULL ELSE messages.media_url END`;
+
 router.get('/:companionId', authenticate, async (req, res) => {
   const pool = getPool();
   if (!pool) return res.status(503).json({ error: 'No database' });
@@ -541,7 +545,7 @@ router.get('/:companionId', authenticate, async (req, res) => {
     const conversation = await getOrCreateConversation(pool, req.userId, companion.id);
 
     const { rows: messages } = await pool.query(
-      `SELECT id, role, content, context_text, scene_text, media_url, media_type, media_pending, media_error, created_at
+      `SELECT id, role, content, context_text, scene_text, ${SHOWN_MEDIA} AS media_url, media_type, media_pending, media_error, created_at
        FROM messages WHERE conversation_id = $1
        ORDER BY created_at DESC LIMIT 50`,
       [conversation.id]
@@ -1524,12 +1528,12 @@ router.get('/:companionId/history', authenticate, async (req, res) => {
 
     let query, params;
     if (before) {
-      query = `SELECT id, role, content, context_text, scene_text, media_url, media_type, media_pending, media_error, created_at
+      query = `SELECT id, role, content, context_text, scene_text, ${SHOWN_MEDIA} AS media_url, media_type, media_pending, media_error, created_at
                FROM messages WHERE conversation_id = $1 AND created_at < (SELECT created_at FROM messages WHERE id = $2)
                ORDER BY created_at DESC LIMIT 50`;
       params = [conversation.id, before];
     } else {
-      query = `SELECT id, role, content, context_text, scene_text, media_url, media_type, media_pending, media_error, created_at
+      query = `SELECT id, role, content, context_text, scene_text, ${SHOWN_MEDIA} AS media_url, media_type, media_pending, media_error, created_at
                FROM messages WHERE conversation_id = $1
                ORDER BY created_at DESC LIMIT 50`;
       params = [conversation.id];

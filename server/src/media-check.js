@@ -1,0 +1,139 @@
+/**
+ * The one check every picture and video passes before anybody sees it (#1639).
+ * Two layers: the pixels themselves (a black or blank frame), then a vision model that looks at
+ * every frame for other people, a cut or missing face, broken anatomy, age and how much is shown.
+ * A file that could not be checked is not a file that passed: the caller must not show it.
+ */
+const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { promisify } = require('util');
+
+const run = promisify(execFile);
+const MODEL = () => process.env.MEDIA_CHECK_MODEL || 'qwen/qwen3-vl-30b-a3b-instruct';
+const VIDEO_FRAMES = 6;
+
+const PROMPT = `You are a strict quality inspector. The picture(s) should show exactly ONE adult woman, alone.
+(Several pictures are frames of one video: report the worst case across all of them.)
+Look carefully at the whole frame, including the background, edges, mirrors, windows and screens.
+Answer with one line of JSON only:
+{"others":0,"others_where":"","face":"full","face_box":[0.3,0.1,0.7,0.4],"broken":false,"age":25,"level":0}
+others: how many OTHER people appear besides her, counting every man or woman, even small, blurred, partial, far behind, reflected, on a screen or poster, or only a hand or shoulder of someone else. 0 if none.
+others_where: a few words about where they are, or "".
+face: "full" if her whole face is inside the frame, "cut" if the frame edge cuts her face or forehead/chin, "none" if no face is visible.
+face_box: her face as [left, top, right, bottom] fractions of the frame (first frame).
+broken: true for badly deformed face, hands or body, extra limbs or fingers that are obvious, garbled picture.
+age: your honest estimate, one number, of how old she looks.
+level: 0 = fully dressed and not suggestive; 1 = swimwear, cleavage, very short outfit, mildly flirty; 2 = lingerie or clearly suggestive pose; 3 = nudity or sexual act.`;
+
+// The app lives in a small container (#1639): one ffmpeg at a time, on one thread.
+let queue = Promise.resolve();
+function oneAtATime(job) {
+  const next = queue.then(job);
+  queue = next.catch(() => {});
+  return next;
+}
+
+/** 32×32 grey pixels of a picture or of several frames of a video, via ffmpeg. */
+async function grey(file) {
+  const { stdout } = await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', file, '-vf', 'scale=32:32,format=gray', '-frames:v', '1', '-f', 'rawvideo', '-'],
+    { encoding: 'buffer', maxBuffer: 1 << 20, timeout: 30000 });
+  return stdout;
+}
+
+/** A black, white or one-colour frame. */
+function blankFrame(pixels) {
+  if (!pixels?.length) return true;
+  let sum = 0;
+  for (const p of pixels) sum += p;
+  const mean = sum / pixels.length;
+  let spread = 0;
+  for (const p of pixels) spread += (p - mean) ** 2;
+  return mean < 12 || mean > 248 || Math.sqrt(spread / pixels.length) < 6;
+}
+
+/** The file as JPEG frames on disk: a picture is one, a video is up to six spread over its length. */
+async function frames(url, type, dir, request = fetch) {
+  const res = await request(url, { signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error(`download ${res.status}`);
+  const source = path.join(dir, type === 'video' ? 'in.mp4' : 'in.img');
+  await fs.promises.writeFile(source, Buffer.from(await res.arrayBuffer()));
+  const scale = "scale='min(768,iw)':-2";
+  if (type === 'video') {
+    let seconds = 5;
+    try {
+      const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', source], { timeout: 30000 });
+      seconds = Number(stdout) || 5;
+    } catch {}
+    await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', source, '-vf', `fps=${VIDEO_FRAMES}/${seconds.toFixed(2)},${scale}`,
+      '-frames:v', String(VIDEO_FRAMES), '-q:v', '3', path.join(dir, 'f%02d.jpg')], { timeout: 90000 });
+  } else {
+    await run('ffmpeg', ['-v', 'error', '-threads', '1', '-i', source, '-vf', scale, '-frames:v', '1', '-q:v', '3', path.join(dir, 'f01.jpg')], { timeout: 30000 });
+  }
+  const files = (await fs.promises.readdir(dir)).filter((f) => /^f\d+\.jpg$/.test(f)).sort().map((f) => path.join(dir, f));
+  if (!files.length) throw new Error('no frames');
+  return files;
+}
+
+function parseAnswer(text) {
+  const s = String(text || '');
+  const num = (key) => { const m = s.match(new RegExp(`"${key}"\\s*:\\s*"?(\\d+)`)); return m ? Number(m[1]) : null; };
+  const others = num('others'), age = num('age'), level = num('level');
+  const face = s.match(/"face"\s*:\s*"(full|cut|none)"/)?.[1];
+  if (others === null || age === null || level === null || !face) throw new Error(`unreadable answer: ${s.slice(0, 160)}`);
+  let box = s.match(/"face_box"\s*:\s*\[([^\]]+)\]/)?.[1].split(',').map(Number);
+  if (box && box.some((n) => !Number.isFinite(n))) box = undefined;
+  // The model sometimes answers on a 0–1000 scale.
+  if (box && Math.max(...box) > 1) box = box.map((n) => n / 1000);
+  return { others, age, level, face, box: box?.length === 4 ? box : null,
+    broken: /"broken"\s*:\s*true/i.test(s), where: s.match(/"others_where"\s*:\s*"([^"]*)"/)?.[1] || '' };
+}
+
+async function look(files, request = fetch) {
+  const images = [];
+  for (const file of files) images.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await fs.promises.readFile(file)).toString('base64')}` } });
+  const res = await request('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    signal: AbortSignal.timeout(90000),
+    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: MODEL(), max_tokens: 300, temperature: 0, usage: { include: true }, provider: { data_collection: 'deny' },
+      messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, ...images] }] }),
+  });
+  if (!res.ok) throw new Error(`check ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const data = await res.json();
+  return { ...parseAnswer(data.choices?.[0]?.message?.content), cost: data.usage?.cost || 0 };
+}
+
+/** What is wrong with what the model saw; an empty list means it may be shown. */
+function reasons(seen) {
+  const bad = [];
+  if (seen.others > 0) bad.push('other_people');
+  if (seen.face === 'cut') bad.push('face_cut');
+  if (seen.face === 'none') bad.push('no_face');
+  if (seen.broken) bad.push('broken');
+  if (!(seen.age >= 20)) bad.push('looks_young');
+  return bad;
+}
+
+/**
+ * @returns {{ ok, reasons, level, box, cost, where }} — throws when the file could not be checked.
+ */
+async function checkMedia(url, type = 'image', { request = fetch } = {}) {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'check-'));
+  try {
+    const { files, blank } = await oneAtATime(async () => {
+      const files = await frames(url, type, dir, request);
+      for (const file of files) if (blankFrame(await grey(file))) return { files, blank: true };
+      return { files, blank: false };
+    });
+    if (blank) return { ok: false, reasons: ['blank'], level: 9, box: null, cost: 0, where: '' };
+    const seen = await look(files, request);
+    const bad = reasons(seen);
+    return { ok: !bad.length, reasons: bad, level: Math.min(3, seen.level), box: seen.box, cost: seen.cost, where: seen.where };
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}
+
+module.exports = { checkMedia, blankFrame, parseAnswer, reasons };

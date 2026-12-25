@@ -463,9 +463,11 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
      ORDER BY RANDOM()`,
     [companionId, level]
   );
-  const reusableUrls = unseenCatalog
-    .map(r => r.media_url)
-    .filter(url => !seenUrls.has(url));
+  const reusableUrls = [];
+  for (const { media_url: url } of unseenCatalog) {
+    if (reusableUrls.length >= count) break;
+    if (!seenUrls.has(url) && await require('./media-gate').passed(url, 'image', pool)) reusableUrls.push(url);
+  }
 
   // Use reusable images first, generate new for the rest
   const reusedCount = Math.min(reusableUrls.length, count);

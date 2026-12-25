@@ -32,7 +32,7 @@ async function currentGirl(pool, userId) {
 
 /** A file of her face that he has not seen and that his store allows. Unrated files stay out. */
 async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null }) {
-  const { rows: [media] } = await pool.query(
+  const { rows } = await pool.query(
     `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
@@ -42,9 +42,9 @@ async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], ho
         AND NOT EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                          WHERE c.user_id = $4 AND m.media_url = cm.media_url)
       ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($6::text[]))) DESC, random()
-      LIMIT 1`,
+      LIMIT 8`,
     [avatarUrl, type, level, userId, holiday, tags]);
-  return media || null;
+  return require('./media-gate').firstPassed(pool, rows);
 }
 
 async function levelFor(user) {
