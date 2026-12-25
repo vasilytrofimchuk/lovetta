@@ -291,10 +291,10 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
                 loop
                 muted
                 playsInline
-                className="absolute inset-0 w-full h-full object-cover object-top"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_30%]"
               />
             ) : girl.avatarUrl ? (
-              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-top" />
+              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-[50%_30%]" />
             ) : null}
             <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent" />
             {girl.voiceUrl && (
