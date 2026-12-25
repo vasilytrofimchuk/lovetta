@@ -212,8 +212,12 @@ async function checkRateLimit(pool, companionId, type) {
      AND created_at > NOW() - INTERVAL '24 hours'`,
     [companionId, type]
   );
+  // A clip that never arrived was paid for as well (#1731), and leaves no file to count.
+  const { rows: [lost] } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM generation_spend
+      WHERE companion_id = $1 AND kind = $2 AND outcome = 'lost' AND created_at > NOW() - INTERVAL '24 hours'`, [companionId, type]);
 
-  return parseInt(rows[0].cnt) < limit;
+  return parseInt(rows[0].cnt) + lost.n < limit;
 }
 
 // -- Main orchestrator --------------------------------------------

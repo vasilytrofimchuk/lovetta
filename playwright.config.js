@@ -18,11 +18,23 @@ module.exports = defineConfig({
     {
       name: 'default',
       testMatch: '**/*.test.js',
-      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/],
+      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/, /spend\.test\.js$/],
+    },
+    {
+      // Fills the day's spending limit, so it runs before the others, never beside them (#1731).
+      name: 'spend',
+      testMatch: ['spend.test.js'],
+    },
+    {
+      // Its sweep judges every file in the library, also those of the holiday tests beside it.
+      name: 'media',
+      dependencies: ['spend'],
+      testMatch: ['media-check.test.js'],
     },
     {
       name: 'api',
-      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'media-check.test.js'],
+      dependencies: ['media'],
+      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js'],
     },
     {
       name: 'ai',

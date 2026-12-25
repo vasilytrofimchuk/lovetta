@@ -65,6 +65,20 @@ function actionsToAudioTags(content) {
   }).replace(/\s+/g, ' ').trim();
 }
 
+// The app asks again every 2 seconds for 20: a line that failed twice is left alone for an hour,
+// or each of those asks would be paid for (#1731).
+const ttsFailures = new Map();
+const TTS_MAX_FAILURES = 2;
+function ttsGivenUp(messageId) {
+  const f = ttsFailures.get(messageId);
+  if (f && Date.now() - f.at > 3600000) { ttsFailures.delete(messageId); return false; }
+  return !!f && f.n >= TTS_MAX_FAILURES;
+}
+function ttsFailed(messageId) {
+  if (ttsFailures.size > 5000) ttsFailures.clear();
+  ttsFailures.set(messageId, { n: (ttsFailures.get(messageId)?.n || 0) + 1, at: Date.now() });
+}
+
 // POST /api/chat/tts — generate audio for a message
 router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
   const pool = getPool();
@@ -131,6 +145,9 @@ router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
       }
     }
 
+    // 403 is what stops the app from asking again.
+    if (ttsGivenUp(messageId)) return res.status(403).json({ error: 'No voice for this message right now', code: 'tts_failed' });
+
     // Start generation and register the promise for dedup
     const generatePromise = (async () => {
       // Get companion voice
@@ -168,7 +185,11 @@ router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
     ttsInFlight.set(messageId, generatePromise);
     try {
       const audioUrl = await generatePromise;
+      ttsFailures.delete(messageId);
       res.json({ audioUrl });
+    } catch (err) {
+      ttsFailed(messageId);
+      throw err;
     } finally {
       ttsInFlight.delete(messageId);
     }

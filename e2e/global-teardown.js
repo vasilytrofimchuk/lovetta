@@ -42,6 +42,7 @@ module.exports = async function globalTeardown() {
       DROP TABLE IF EXISTS leads CASCADE;
       DROP TABLE IF EXISTS media_checks CASCADE;
       DROP TABLE IF EXISTS holiday_failures CASCADE;
+      DROP TABLE IF EXISTS generation_spend CASCADE;
       DROP TABLE IF EXISTS media_drops CASCADE;
       DROP TABLE IF EXISTS online_snapshots CASCADE;
       DROP TABLE IF EXISTS push_subscriptions CASCADE;
