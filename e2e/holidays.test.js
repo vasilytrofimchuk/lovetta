@@ -84,6 +84,20 @@ test.describe.serial('Holidays and drops', () => {
     expect(keys({ boughtAt: ago(900), lastUserAt: ago(96) }).length).toBeLessThanOrEqual(1);
   });
 
+  test('her line comes in the language he writes (#1665)', async () => {
+    const { drop, currentGirl } = require('../server/src/drops');
+    const ai = require('../server/src/ai');
+    const real = ai.plainChatCompletion;
+    ai.plainChatCompletion = async () => ({ content: 'Pst, ich habe ein Geheimnis.' });
+    try {
+      await pool.query(`INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'user', 'Ich streichel über deinen Bauch, und du?')`, [conv]);
+      const media = { media_url: `https://cdn.test/images/${girl}/de.jpg`, media_type: 'image', content_level: 0 };
+      const id = await drop(pool, { user: { user_id: user.userId }, girl: await currentGirl(pool, user.userId), key: 'de:1', media, text: 'Shh, I have a secret.', slot: 'daily_drop', push: false });
+      const { rows: [msg] } = await pool.query('SELECT content FROM messages WHERE id = $1', [id]);
+      expect(msg.content).toBe('Pst, ich habe ein Geheimnis.');
+    } finally { ai.plainChatCompletion = real; }
+  });
+
   test('a drop from the library is never the same file twice', async () => {
     const { drop, unseenMedia, currentGirl } = require('../server/src/drops');
     const url = `https://cdn.test/images/${girl}/lib.jpg`;

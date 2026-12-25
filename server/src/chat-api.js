@@ -271,6 +271,16 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
     });
 }
 
+/**
+ * For turns where the last "user" line is ours in English (the photo button, she writes first): without
+ * this she answers a German in English (#1665). Empty when he has not written yet.
+ */
+function replyLanguageNote(recentMessages) {
+  const said = recentMessages.filter(m => m.role === 'user' && m.content).slice(-3).map(m => m.content).join(' / ').slice(-300);
+  if (!said) return '';
+  return `\n\nThe last line of this request is a note from the app, not his words. Write your reply in the language of what he himself wrote earlier: «${said}»`;
+}
+
 /** What the player last wrote before this reply — the language her own lines should be in. */
 async function lastUserText(pool, messageId) {
   const { rows } = await pool.query(
@@ -1015,7 +1025,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       buildSceneContext(pool, conversation.id, { level: nextLevel }),
     ]);
     let systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
-      buildAdaptivePrompt({ analysis: nextAnalysis, recentMessages });
+      buildAdaptivePrompt({ analysis: nextAnalysis, recentMessages }) + replyLanguageNote(recentMessages);
 
     // Discovery mode vs normal mode based on memory state
     const hasMemory = !!(memoryContext || userContext);
@@ -1360,7 +1370,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       buildSceneContext(pool, conversation.id, { level }),
     ]);
     const systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
-      buildAdaptivePrompt({ analysis: mediaAnalysis, recentMessages });
+      buildAdaptivePrompt({ analysis: mediaAnalysis, recentMessages }) + replyLanguageNote(recentMessages);
 
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);
 
