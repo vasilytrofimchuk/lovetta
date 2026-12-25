@@ -856,6 +856,13 @@ async function falCharacterFrame(model, body) {
 
 const IMAGE_CALL_TIMEOUT_MS = 120000;
 
+async function isDrawnCompanion(companionId) {
+  const pool = require('./db').getPool();
+  if (!pool || !companionId) return false;
+  const { rows } = await pool.query('SELECT style FROM user_companions WHERE id = $1', [companionId]);
+  return rows[0]?.style === 'anime';
+}
+
 async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   if (!FAL_KEY) throw new Error('FAL_KEY not configured');
   if (!referenceImageUrl || typeof referenceImageUrl !== 'string' || !referenceImageUrl.trim()) {
@@ -905,7 +912,19 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     falUrl = url; imageUrl = stored; usedModel = model; usedPrompt = scene;
     return true;
   };
+  // A drawn girl stays drawn: PuLID paints a photo of some other woman, which the check then
+  // refuses (25.12: 148 refusals to 15 photos), so her portrait goes to the model that keeps the art.
+  const drawn = await isDrawnCompanion(opts.companionId);
   for (const scene of ladder) {
+    if (drawn) {
+      const frame = await falCharacterFrame('fal-ai/flux-pro/kontext', {
+        image_url: referenceImageUrl,
+        prompt: `Keep the same character, face, hair colour and anime art style. Change the scene: ${scene}, ${levelWords}. Anime illustration of a clearly adult woman in her mid-twenties, alone.`,
+      });
+      if (frame.url) { if (await take(frame.url, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
+      failures.push(`kontext: ${frame.error}`);
+      continue;
+    }
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
       prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties`,
