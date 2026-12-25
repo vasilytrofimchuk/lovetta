@@ -1761,6 +1761,20 @@ const MIGRATIONS = [
       INSERT INTO media_checks (url, media_type, ok, level) VALUES ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/c7ef53b4-0007-4381-844f-1036397131a8.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/909374a7-67b7-4efc-a696-15932b9c6b2b.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/11f5b095-980a-4ecb-ab8e-8f9b17af4646.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b2259c5d-6549-4192-974d-0ab08f4b2391.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/3971f002-c966-47c5-9115-8ec9ba505ad5.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/07ad8f8f-47b8-4550-ba88-03d450b8c960.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/1fe37a47-788b-494f-b335-0c6fab470a56.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/d3fb787c-c222-4b64-acd8-b848b83ce1d4.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/ad554f48-7a52-4600-80c1-29ef075e926f.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b31cfde7-904b-40e9-acd0-840d1280a7d1.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/8b45dce3-8ac9-440a-9d55-42b66655cf60.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4aea4df3-f287-41cb-8b56-c86eee8cbedd.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b20d0e9f-9c9d-4bd1-a90d-4c03b83c7e2d.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/84e4fc4d-9fe6-4785-9150-5f477b191ae6.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/a6087b77-2104-4256-93e4-ad127ae3728b.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4e78b550-2959-4850-9e2d-e071703a8297.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/553e8f0c-fced-4fc2-b572-91cdb6003cac.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/13a09187-d1f4-4ebe-b173-64832332b9e7.jpg', 'image', TRUE, 0) ON CONFLICT (url) DO NOTHING;
     `,
   },
+  {
+    // A face and scene that keep failing the check are not paid for again and again (#1666).
+    name: 'v95_holiday_failures',
+    sql: `
+      CREATE TABLE IF NOT EXISTS holiday_failures (
+        avatar_url TEXT NOT NULL,
+        holiday    TEXT NOT NULL,
+        scene      INTEGER NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 1,
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        PRIMARY KEY (avatar_url, holiday, scene)
+      );
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
