@@ -82,4 +82,34 @@ test.describe.serial('Media check', () => {
       expect(shown).not.toContain(url('man'));
     }
   });
+
+  test('a new photo that fails is retried with a softer scene; a check that is down stops the spending', async () => {
+    const realFetch = global.fetch;
+    const aiPath = require.resolve('../server/src/ai');
+    const keep = { FAL_KEY: process.env.FAL_KEY };
+    process.env.FAL_KEY = 'test-fal';
+    delete require.cache[aiPath];
+    const ai = require(aiPath);
+    let made = 0;
+    global.fetch = async (u, init) => (String(u).startsWith('https://fal.run/')
+      ? new Response(JSON.stringify({ images: [{ url: url(`new-${++made}`) }] }))
+      : new Response('', { headers: { 'content-length': '500000' }, status: init?.method === 'HEAD' ? 200 : 404 }));
+    try {
+      gate.useChecker(async (u) => (u.endsWith('new-1.jpg') ? man : good));
+      const photo = await ai.generateCharacterImage(url('face'), 'at the beach', { companionId: girl });
+      expect(photo.url).toBe(url('new-2'));
+      expect(await level(url('new-1'))).toBe(9);
+      expect(await level(url('new-2'))).toBeLessThan(9);
+
+      made = 10;
+      gate.useChecker(async () => { throw new Error('check 502'); });
+      await expect(ai.generateCharacterImage(url('face'), 'at the beach', { companionId: girl })).rejects.toThrow(/check_unavailable/);
+      expect(made).toBe(11); // one paid attempt, not the whole ladder
+      expect(await level(url('new-11'))).not.toBe(9);
+    } finally {
+      global.fetch = realFetch;
+      process.env.FAL_KEY = keep.FAL_KEY || '';
+      delete require.cache[aiPath];
+    }
+  });
 });
