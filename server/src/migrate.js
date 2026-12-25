@@ -1729,6 +1729,38 @@ const MIGRATIONS = [
     name: 'v93_young_looking_face_off',
     sql: `UPDATE companion_templates SET is_active = FALSE WHERE avatar_url LIKE '%/avatars/anime/f3acc5f3-%';`,
   },
+  {
+    // #1639: faces that read as a child's or had passers-by, redrawn (same woman, adult, alone). The old
+    // files stay; their clips no longer go with the new face.
+    name: 'v94_adult_faces',
+    sql: `
+      CREATE TEMP TABLE face_swap (old TEXT, new TEXT);
+      INSERT INTO face_swap VALUES
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/3b9b72ea-aae7-46d0-b896-f286019f8d21.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/c7ef53b4-0007-4381-844f-1036397131a8.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/3ebf8d37-0b72-46b1-b0c5-1fbfcd229122.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/909374a7-67b7-4efc-a696-15932b9c6b2b.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/7e81de2d-1f50-41a3-8564-820e1d971da8.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/11f5b095-980a-4ecb-ab8e-8f9b17af4646.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/8cc825e4-843b-4de7-b0ab-4f2acffcc006.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b2259c5d-6549-4192-974d-0ab08f4b2391.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/91de6f92-5d82-4b1f-b99f-1f4ed51bdc6d.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/3971f002-c966-47c5-9115-8ec9ba505ad5.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/94b792fb-265f-4832-b374-411d2cbcc326.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/07ad8f8f-47b8-4550-ba88-03d450b8c960.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/eb827240-5aad-4ff7-9824-4fcb2e0db2f3.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/1fe37a47-788b-494f-b335-0c6fab470a56.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/03ebd213-a7b8-457b-ab70-bf8dcfd7db7f.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/d3fb787c-c222-4b64-acd8-b848b83ce1d4.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/b5130012-835e-4373-a74f-05c8beb5bc0d.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/ad554f48-7a52-4600-80c1-29ef075e926f.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/bd068b08-3ce1-4065-a502-6a3132c91926.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b31cfde7-904b-40e9-acd0-840d1280a7d1.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/cb8991af-4a6b-4e76-b89c-bdac8d4d9287.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/8b45dce3-8ac9-440a-9d55-42b66655cf60.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/eca98ad7-0c90-4c61-8674-23332f38782a.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4aea4df3-f287-41cb-8b56-c86eee8cbedd.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/poster-avatar-10.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b20d0e9f-9c9d-4bd1-a90d-4c03b83c7e2d.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/anime/6eca50ae-a125-4309-816c-d799794d8843.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/84e4fc4d-9fe6-4785-9150-5f477b191ae6.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/anime/f3acc5f3-a839-401e-8faf-fdca12f9f93d.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/a6087b77-2104-4256-93e4-ad127ae3728b.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/efa7dca9-5f5f-432b-87d0-769478fcab19.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4e78b550-2959-4850-9e2d-e071703a8297.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/0b01e9d3-9adb-4e7f-a8d9-fb26a37d79e2.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/553e8f0c-fced-4fc2-b572-91cdb6003cac.jpg'),
+        ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/custom/6666fce3-8632-4031-9278-8b22fe76fea7.jpg', 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/13a09187-d1f4-4ebe-b173-64832332b9e7.jpg');
+      UPDATE custom_avatars a SET image_url = s.new, video_url = NULL FROM face_swap s WHERE a.image_url = s.old;
+      UPDATE companion_templates t SET avatar_url = s.new, video_url = NULL, is_active = TRUE FROM face_swap s WHERE t.avatar_url = s.old;
+      UPDATE user_companions u SET avatar_url = s.new, video_url = NULL FROM face_swap s WHERE u.avatar_url = s.old;
+      DROP TABLE face_swap;
+      INSERT INTO media_checks (url, media_type, ok, level) VALUES ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/c7ef53b4-0007-4381-844f-1036397131a8.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/909374a7-67b7-4efc-a696-15932b9c6b2b.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/11f5b095-980a-4ecb-ab8e-8f9b17af4646.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b2259c5d-6549-4192-974d-0ab08f4b2391.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/3971f002-c966-47c5-9115-8ec9ba505ad5.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/07ad8f8f-47b8-4550-ba88-03d450b8c960.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/1fe37a47-788b-494f-b335-0c6fab470a56.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/d3fb787c-c222-4b64-acd8-b848b83ce1d4.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/ad554f48-7a52-4600-80c1-29ef075e926f.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b31cfde7-904b-40e9-acd0-840d1280a7d1.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/8b45dce3-8ac9-440a-9d55-42b66655cf60.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4aea4df3-f287-41cb-8b56-c86eee8cbedd.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/b20d0e9f-9c9d-4bd1-a90d-4c03b83c7e2d.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/84e4fc4d-9fe6-4785-9150-5f477b191ae6.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/a6087b77-2104-4256-93e4-ad127ae3728b.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/4e78b550-2959-4850-9e2d-e071703a8297.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/553e8f0c-fced-4fc2-b572-91cdb6003cac.jpg', 'image', TRUE, 0), ('https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/avatars/adult/13a09187-d1f4-4ebe-b173-64832332b9e7.jpg', 'image', TRUE, 0) ON CONFLICT (url) DO NOTHING;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
