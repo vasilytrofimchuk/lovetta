@@ -1781,6 +1781,27 @@ const MIGRATIONS = [
     sql: `UPDATE companion_templates SET demo_audio_url = regexp_replace(demo_audio_url, '\\.mp3$', '-v2.mp3')
            WHERE demo_audio_url LIKE '%/audio/demo/%' AND demo_audio_url NOT LIKE '%-v2.mp3';`,
   },
+  {
+    // Every paid generation, shown or not: the spending limits read this (#1731).
+    name: 'v97_generation_spend',
+    sql: `
+      CREATE TABLE IF NOT EXISTS generation_spend (
+        id           BIGSERIAL PRIMARY KEY,
+        user_id      UUID,
+        companion_id UUID,
+        model        TEXT NOT NULL,
+        kind         TEXT NOT NULL,
+        cost_usd     NUMERIC(10,6) NOT NULL DEFAULT 0,
+        outcome      TEXT NOT NULL DEFAULT 'made',
+        background   BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_generation_spend_created ON generation_spend(created_at);
+      INSERT INTO app_settings (key, value) VALUES
+        ('generation_daily_limit_usd', '"15"'), ('generation_background_limit_usd', '"3"')
+      ON CONFLICT (key) DO NOTHING;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

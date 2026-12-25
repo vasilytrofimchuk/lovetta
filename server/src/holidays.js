@@ -52,12 +52,15 @@ async function prepareFace(pool, holiday, { avatarUrl, companionId }, generate) 
         [avatarUrl, holiday.key, index, MAX_ATTEMPTS]);
       if (failed) continue;
       const { rows: [spent] } = await pool.query(
-        'SELECT COALESCE(SUM(cost_usd), 0)::float AS usd FROM companion_media WHERE holiday_batch = $1', [holiday.key]);
+        // Refused pictures are paid for too (#1731): they are only in the spending log.
+        `SELECT (SELECT COALESCE(SUM(cost_usd), 0) FROM companion_media WHERE holiday_batch = $1)::float
+              + (SELECT COALESCE(SUM(cost_usd), 0) FROM generation_spend WHERE background AND outcome <> 'made' AND created_at >= $2::date)::float AS usd`,
+        [holiday.key, holiday.from]);
       if (spent.usd >= holiday.budgetUsd) { console.warn(`[holiday] ${holiday.key}: budget reached ($${spent.usd.toFixed(2)})`); break; }
       const make = generate || require('./ai').generateCharacterImage;
       try {
         // The store level: the strictest wording and the provider's own safety check.
-        const result = await make(avatarUrl, scene.prompt, { companionId, platform: 'playstore' });
+        const result = await make(avatarUrl, scene.prompt, { companionId, platform: 'playstore', background: true });
         await require('./library').addToLibrary(pool, {
           companionId, url: result.url, type: 'image', prompt: scene.prompt, cost: result.cost || 0, level: 0,
         });
@@ -68,6 +71,8 @@ async function prepareFace(pool, holiday, { avatarUrl, companionId }, generate) 
         if (!result.softened) made++;
       } catch (err) {
         console.warn(`[holiday] picture failed for ${companionId}: ${err.message.slice(0, 200)}`);
+        // A limit, or a check that does not answer: the other faces would only burn money as well.
+        if (/^(spend_limit|check_unavailable)/.test(err.message) && !/this girl/.test(err.message)) throw err;
         // A refused picture was paid for; an outage was not and does not count.
         if (/check_failed|content_policy|safety-filtered/.test(err.message)) {
           await pool.query(
@@ -104,7 +109,12 @@ async function prepareHoliday({ now = new Date(), generate, limit = 100 } = {}) 
     [holiday.from, holiday.key, holiday.scenes.length, limit]);
   let made = 0;
   for (const row of rows) {
-    made += await prepareFace(pool, holiday, { avatarUrl: row.avatar_url, companionId: row.companion_id }, generate);
+    try {
+      made += await prepareFace(pool, holiday, { avatarUrl: row.avatar_url, companionId: row.companion_id }, generate);
+    } catch (err) {
+      console.warn(`[holiday] stopped for now: ${err.message}`);
+      break;
+    }
   }
   if (made) console.log(`[holiday] made ${made} picture(s)`);
   return made;
