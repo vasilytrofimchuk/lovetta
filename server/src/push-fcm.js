@@ -43,7 +43,7 @@ async function accessToken(sa, request = fetch) {
 }
 
 /** Send to every Android device of the user; a token Firebase no longer knows is dropped. */
-async function sendFcmPushToUser(userId, { title, body, url }, { request = fetch } = {}) {
+async function sendFcmPushToUser(userId, { title, body, url, image }, { request = fetch } = {}) {
   const sa = serviceAccount();
   const pool = getPool();
   if (!sa || !pool) return 0;
@@ -57,7 +57,7 @@ async function sendFcmPushToUser(userId, { title, body, url }, { request = fetch
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: {
         token: device,
-        notification: { title, body },
+        notification: { title, body, ...(image ? { image } : {}) },
         data: url ? { url } : {},
         android: { priority: 'high' },
       } }),

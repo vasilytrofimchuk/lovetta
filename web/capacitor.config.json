@@ -53,6 +53,7 @@
   },
   "packageClassList": [
     "SignInWithApple",
+    "InAppReviewPlugin",
     "CAPBrowserPlugin",
     "KeyboardPlugin",
     "PushNotificationsPlugin",

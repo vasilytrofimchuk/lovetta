@@ -41,6 +41,8 @@ function buildNotification({ title, body, data = {} }) {
   notification.badge = 1;
   notification.topic = (process.env.APNS_BUNDLE_ID || 'ai.lovetta.app').trim();
   notification.payload = data;
+  // Her photo in the notification: the app's extension downloads it (older builds ignore both).
+  if (data.image) notification.mutableContent = 1;
   return notification;
 }
 
