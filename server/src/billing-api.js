@@ -129,6 +129,7 @@ router.get('/paywall-preview', authenticate, async (req, res) => {
     // In a holiday week the screen shows the picture she dressed up for (#1530).
     const festive = await require('./holidays').holidayPicture(pool, girl.avatar_url).catch(() => null);
     if (festive) girl = { ...girl, avatar_url: festive.media_url, video_url: null };
+    if (girl) await require('./media-gate').withoutFailedVideos(pool, [girl]);
     const you = name ? `, ${name}` : '';
     const line = festive
       ? { context: 'twirls in her holiday outfit', text: `I got dressed up for the holidays${you}… and I saved the first photo for you.` }

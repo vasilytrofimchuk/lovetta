@@ -104,7 +104,7 @@ async function autoProvisionFirstCompanion(userId, client, opts = {}) {
       console.warn(`[onboarding] template "${templateName}" not found — degrading to A_control`);
       return { variant: 'A_control', error: true };
     }
-    const t = templateRows[0];
+    const [t] = await require('./media-gate').withoutFailedVideos(client, templateRows);
     if (!t.opener_line) {
       console.warn(`[onboarding] template "${t.name}" has no opener_line — degrading to A_control`);
       return { variant: 'A_control', error: true };

@@ -112,4 +112,13 @@ test.describe.serial('Media check', () => {
       delete require.cache[aiPath];
     }
   });
+
+  test('a clip that failed is not played on the girl or in the picker', async () => {
+    const clip = url('clip').replace('.jpg', '.mp4');
+    await pool.query('UPDATE user_companions SET video_url = $2 WHERE id = $1', [girl, clip]);
+    gate.useChecker(async () => man);
+    expect(await gate.passed(clip, 'video', pool)).toBe(false);
+    expect((await pool.query('SELECT video_url FROM user_companions WHERE id = $1', [girl])).rows[0].video_url).toBeNull();
+    expect(await gate.withoutFailedVideos(pool, [{ video_url: clip }, { video_url: url('other') }])).toEqual([{ video_url: null }, { video_url: url('other') }]);
+  });
 });
