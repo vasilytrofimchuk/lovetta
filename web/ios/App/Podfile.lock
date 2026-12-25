@@ -5,7 +5,7 @@ PODS:
   - AppAuth/Core (1.7.6)
   - AppAuth/ExternalUserAgent (1.7.6):
     - AppAuth/Core
-  - Capacitor (8.2.0):
+  - Capacitor (8.7.2):
     - CapacitorCordova
   - CapacitorApp (8.0.1):
     - Capacitor
@@ -13,7 +13,9 @@ PODS:
     - Capacitor
   - CapacitorCommunityAppleSignIn (7.1.0):
     - Capacitor
-  - CapacitorCordova (8.2.0)
+  - CapacitorCommunityInAppReview (8.0.0):
+    - Capacitor
+  - CapacitorCordova (8.7.2)
   - CapacitorFilesystem (8.1.2):
     - Capacitor
     - IONFilesystemLib (~> 1.1.1)
@@ -37,18 +39,19 @@ PODS:
     - GTMSessionFetcher/Core (< 3.0, >= 1.5)
   - GTMSessionFetcher/Core (2.3.0)
   - IONFilesystemLib (1.1.2)
-  - PurchasesHybridCommon (17.47.0):
-    - RevenueCat (= 5.63.0)
-  - RevenueCat (5.63.0)
-  - RevenuecatPurchasesCapacitor (12.2.4):
+  - PurchasesHybridCommon (19.17.0):
+    - RevenueCat (= 5.99.0)
+  - RevenueCat (5.99.0)
+  - RevenuecatPurchasesCapacitor (13.8.0):
     - Capacitor
-    - PurchasesHybridCommon (= 17.47.0)
+    - PurchasesHybridCommon (= 19.17.0)
 
 DEPENDENCIES:
   - "Capacitor (from `../../../node_modules/@capacitor/ios`)"
   - "CapacitorApp (from `../../../node_modules/@capacitor/app`)"
   - "CapacitorBrowser (from `../../../node_modules/@capacitor/browser`)"
   - "CapacitorCommunityAppleSignIn (from `../../../node_modules/@capacitor-community/apple-sign-in`)"
+  - "CapacitorCommunityInAppReview (from `../../../node_modules/@capacitor-community/in-app-review`)"
   - "CapacitorCordova (from `../../../node_modules/@capacitor/ios`)"
   - "CapacitorFilesystem (from `../../../node_modules/@capacitor/filesystem`)"
   - "CapacitorKeyboard (from `../../../node_modules/@capacitor/keyboard`)"
@@ -77,6 +80,8 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/@capacitor/browser"
   CapacitorCommunityAppleSignIn:
     :path: "../../../node_modules/@capacitor-community/apple-sign-in"
+  CapacitorCommunityInAppReview:
+    :path: "../../../node_modules/@capacitor-community/in-app-review"
   CapacitorCordova:
     :path: "../../../node_modules/@capacitor/ios"
   CapacitorFilesystem:
@@ -95,26 +100,27 @@ EXTERNAL SOURCES:
     :path: "../../../node_modules/@revenuecat/purchases-capacitor"
 
 SPEC CHECKSUMS:
-  AppAuth: d4f13a8fe0baf391b2108511793e4b479691fb73
-  Capacitor: 49a454e1cdbd520bc106a220adca7913536a4933
+  AppAuth: 58e37c546bb9bf2073c1392ccba8cef35ff283cb
+  Capacitor: 756f613756c20a647389107138cfcfa797224cb0
   CapacitorApp: 942306cd1acf7774a00e89a3986af3a67c8cad7a
   CapacitorBrowser: 76847841b74c11ccac0a1afae18cf06e3bd59044
   CapacitorCommunityAppleSignIn: 271cb2860576fd2961508bbfa7a82117d93eadca
-  CapacitorCordova: a9ac88d84a1f5280f33b349fe50fce1902683ac0
+  CapacitorCommunityInAppReview: 4492bdd34aad4d27ed87949376022cc93b294ea1
+  CapacitorCordova: 2fb63c8d99489b99c7ffd547d8ed2274a3ea47e1
   CapacitorFilesystem: 2db285a1ac6e475cc27cae2e1bea999000f9e2be
   CapacitorKeyboard: 867eb4b3c901d9bb5c3d0c93b546185d52484e19
   CapacitorPushNotifications: 5a1de4191a9fdbeacc84907313eede0bd59d2eb0
   CapacitorSplashScreen: 4b46c72298db552b3c57ce021ef028b6dc7f1fa7
   CapacitorVoiceRecorder: 9158861be982f32d411769723a4d813d6ce46135
   CodetrixStudioCapacitorGoogleAuth: 9dcfabfb7dd804ad6231a1513bc6e81e620cbec6
-  GoogleSignIn: 5651ce3a61e56ca864160e79b484cd9ed3f49b7a
-  GTMAppAuth: 0ff230db599948a9ad7470ca667337803b3fc4dd
+  GoogleSignIn: 1b228430d3ec773375d543ecff3e25b991d8a498
+  GTMAppAuth: d0586bbaa51de0378f81c62533ccc856c9f9b28f
   GTMSessionFetcher: 3a63d75eecd6aa32c2fc79f578064e1214dfdec2
   IONFilesystemLib: 21a63377696b2d8fab5632ecfb7d2ac67bddb68a
-  PurchasesHybridCommon: 7794f8a04e50265d595b695d49b8fc212e138d1f
-  RevenueCat: c7310bad19cb96a1551c68045303e1faaa1942a5
-  RevenuecatPurchasesCapacitor: 6b652e6e001224841fbfb9a97322c46f14d32504
+  PurchasesHybridCommon: 46a92170257b674766b5ed5366be53c9d1603bbd
+  RevenueCat: 8e91d216b71708bb2c97be0aa86f47bfdb450655
+  RevenuecatPurchasesCapacitor: 0c32a4767ec985f60f271c84d651f233309a9704
 
-PODFILE CHECKSUM: c28fa8539ef4e3f2a44ab3e44a7e45dddc9a19f6
+PODFILE CHECKSUM: 4ad0a8a3a256d3167cc6f1ff3825263b0e861d28
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0
