@@ -1,0 +1,152 @@
+/** The «taste before the paywall» test (tracker #1772): three messages, selfies among the replies, then the paywall. */
+process.env.OPENROUTER_API_KEY = '';
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-000';
+process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'test-refresh-secret-000';
+
+const express = require('express');
+const { test, expect } = require('@playwright/test');
+const { createTestUser } = require('./helpers');
+const { getPool } = require('../server/src/db');
+const ai = require('../server/src/ai');
+const taste = require('../server/src/taste');
+const { autoProvisionFirstCompanion } = require('../server/src/onboarding');
+const { pValue, report } = require('../scripts/taste-report');
+
+test.describe.configure({ mode: 'serial' });
+
+test.describe('Three messages before the paywall', () => {
+  let pool, server, base, realChat, cutover, reply, prompts;
+  const set = (key, value) => pool.query(
+    'INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET value = $2::jsonb', [key, JSON.stringify(value)]);
+
+  test.beforeAll(async () => {
+    pool = getPool();
+    realChat = ai.chatCompletion;
+    ai.chatCompletion = async (system) => { prompts.push(system); if (reply instanceof Error) throw reply; return { content: 'Hey you, how was your day?', ...reply }; };
+    process.env.PAYWALL_ENFORCE = '1'; // without it everyone counts as subscribed in tests
+    cutover = (await pool.query("SELECT value FROM app_settings WHERE key = 'hard_paywall_cutover_at'")).rows[0].value;
+    const app = express();
+    app.use(express.json());
+    app.use('/api/chat', require('../server/src/chat-api'));
+    app.use('/api/billing', require('../server/src/billing-api'));
+    await new Promise((r) => { server = app.listen(0, r); });
+    base = `http://127.0.0.1:${server.address().port}`;
+    await set('hard_paywall_enabled', true);
+    await set('hard_paywall_cutover_at', '2000-01-01T00:00:00Z');
+  });
+  test.beforeEach(() => { reply = {}; prompts = []; });
+  test.afterAll(async () => {
+    ai.chatCompletion = realChat;
+    delete process.env.PAYWALL_ENFORCE;
+    await set('hard_paywall_cutover_at', cutover);
+    await set('hard_paywall_enabled', false);
+    await set('taste_enabled', false);
+    await set('taste_pct', 50);
+    server.close();
+  });
+
+  /** A new person with Lily and `files` of her photos in the library. */
+  async function newcomer(request, { mode = true, pct = 100, levels = [0, 0, 0, 0] } = {}) {
+    await set('taste_enabled', false); // the server gives her at sign-up by itself
+    const user = await createTestUser(request);
+    await set('taste_enabled', mode);
+    await set('taste_pct', pct);
+    const girl = await autoProvisionFirstCompanion(user.userId, pool, { force: true });
+    expect(girl.companionId).toBeTruthy();
+    await pool.query("UPDATE user_companions SET avatar_url = $2 WHERE id = $1", [girl.companionId, `https://x.test/${girl.companionId}.jpg`]);
+    for (const [i, level] of levels.entries()) {
+      await pool.query(
+        `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, content_level) VALUES ($1, $2, 'image', '', $3, $4)`,
+        [girl.companionId, `https://x.test/${girl.companionId}-${level}-${i}.jpg`, i ? ['beach'] : ['selfie'], level]);
+    }
+    return { ...user, girl: girl.companionId };
+  }
+  async function say(u, content, { path = 'message', agent = 'Mozilla/5.0 (iPhone) Capacitor lovetta-ios' } = {}) {
+    const r = await fetch(`${base}/api/chat/${u.girl}/${path}`, { method: 'POST', headers: { ...u.authHeaders, 'User-Agent': agent }, body: JSON.stringify({ content }) });
+    const events = (await r.text()).split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+    return { done: events.find((e) => e.type === 'done'), error: events.find((e) => e.type === 'error') };
+  }
+  const status = async (u) => (await fetch(`${base}/api/billing/status`, { headers: u.authHeaders })).json();
+
+  test('three replies with selfies on the first and the third, then the paywall', async ({ request }) => {
+    const u = await newcomer(request);
+    expect((await status(u)).taste).toEqual({ companionId: u.girl, left: 3 });
+    const one = await say(u, 'hi');
+    expect(one.done).toMatchObject({ mediaType: 'image', mediaPending: false, tasteLeft: 2, shouldRequestTip: false });
+    expect(one.done.mediaUrl, 'a selfie before any other photo').toContain('-0-0.jpg');
+    expect(prompts[0]).toContain('selfie of you is attached');
+    const two = await say(u, 'good, and you?');
+    expect(two.done).toMatchObject({ mediaUrl: null, tasteLeft: 1 });
+    const three = await say(u, 'tell me more');
+    expect(three.done.tasteLeft).toBe(0);
+    expect(three.done.mediaUrl).toBeTruthy();
+    expect(three.done.mediaUrl, 'never the same twice').not.toBe(one.done.mediaUrl);
+    const four = await say(u, 'and?');
+    expect(four.done).toBeUndefined();
+    expect(four.error.code).toBe('subscription_required');
+    expect((await status(u)).taste).toEqual({ companionId: u.girl, left: 0 });
+    const chat = await (await fetch(`${base}/api/chat/${u.girl}`, { headers: u.authHeaders })).json();
+    expect(chat.taste.left).toBe(0);
+    expect(chat.messages.filter((m) => m.media_type === 'image' && m.media_url)).toHaveLength(2);
+  });
+
+  test('a photo he asks for comes at once and nothing is generated', async ({ request }) => {
+    const u = await newcomer(request);
+    reply = { content: 'Here you go [IMAGE: me on the beach]' };
+    await say(u, 'hello');
+    const asked = await say(u, 'send me a photo');
+    expect(asked.done.mediaUrl).toBeTruthy();
+    expect(asked.done.mediaPending).toBe(false);
+  });
+
+  test('Android gets only level 0, a crisis reply no selfie at all, the next one brings it', async ({ request }) => {
+    const u = await newcomer(request, { levels: [1, 1, 0] });
+    const android = 'Mozilla/5.0 (Linux; Android 14) Capacitor lovetta-android';
+    reply = { crisis: true };
+    expect((await say(u, 'hi', { agent: android })).done.mediaUrl).toBeNull();
+    reply = {};
+    expect((await say(u, 'thanks', { agent: android })).done.mediaUrl).toContain('-0-2.jpg');
+  });
+
+  test('a failed reply gives the message back; other paid features stay closed', async ({ request }) => {
+    const u = await newcomer(request);
+    reply = new Error('down');
+    expect((await say(u, 'hi')).error).toBeTruthy();
+    expect((await status(u)).taste.left).toBe(3);
+    reply = {};
+    for (const path of ['next', 'request-media']) {
+      const { done, error } = await say(u, '', { path });
+      expect(done, path).toBeUndefined();
+      expect(['subscription_required', 'media_disabled']).toContain(error.code);
+    }
+    expect((await status(u)).taste.left).toBe(3);
+  });
+
+  test('two messages at once cannot go past three', async ({ request }) => {
+    const u = await newcomer(request);
+    const all = await Promise.all([1, 2, 3, 4, 5].map((n) => say(u, `hi ${n}`)));
+    expect(all.filter((r) => r.done)).toHaveLength(3);
+  });
+
+  test('the other half, and everyone when it is off, meet the paywall as before', async ({ request }) => {
+    const control = await newcomer(request, { pct: 0 });
+    expect((await status(control)).taste).toBeNull();
+    expect((await say(control, 'hi')).error.code).toBe('subscription_required');
+    const off = await newcomer(request, { mode: false });
+    expect((await pool.query('SELECT 1 FROM taste_test WHERE user_id = $1', [off.userId])).rowCount).toBe(0);
+    expect((await say(off, 'hi')).error.code).toBe('subscription_required');
+    // «test» is for our own accounts only
+    const own = await newcomer(request, { mode: 'test' });
+    expect((await status(own)).taste.left).toBe(3);
+    await pool.query("UPDATE users SET email = 'someone' || id || '@gmail.com' WHERE id = $1", [own.userId]);
+    expect((await status(own)).taste).toBeNull();
+    const r = await report(pool);
+    expect(r.taste.people).toBe(1);
+  });
+
+  test('the report tells chance from difference', () => {
+    expect(pValue(9, 1000, 11, 1000)).toBeGreaterThan(0.5);
+    expect(pValue(100, 1000, 150, 1000)).toBeLessThan(0.01);
+  });
+});

@@ -99,7 +99,7 @@ function PlayButton({ messageId }) {
   );
 }
 
-export default function MessageBubble({ message }) {
+export default function MessageBubble({ message, voice = true }) {
   const isUser = message.role === 'user';
 
   // Parse leading scene and context action
@@ -170,7 +170,7 @@ export default function MessageBubble({ message }) {
             </div>
 
             {/* Play audio button (assistant only) */}
-            {!isUser && <PlayButton messageId={message.id} />}
+            {!isUser && voice && <PlayButton messageId={message.id} />}
           </>
         )}
       </div>

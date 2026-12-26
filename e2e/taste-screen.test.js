@@ -1,0 +1,70 @@
+/** The «taste» half on the phone: her chat first, selfies in it, then the plans (tracker #1772). Stubbed answers. */
+const { test, expect } = require('@playwright/test');
+const { BASE, createTestUser } = require('./helpers');
+const { insideTheApp } = require('./native-app');
+
+test.use({ viewport: { width: 390, height: 844 } });
+const PHOTO = '/assets/brand/logo.png';
+const plans = (page) => page.getByRole('button', { name: 'Restore Purchases' });
+
+async function openApp(page, request, { taste, left = 3 }) {
+  const user = await createTestUser(request);
+  await insideTheApp(page, { 'lovetta-token': user.accessToken, 'lovetta-refresh-token': user.refreshToken });
+  const headers = user.authHeaders;
+  const { templates } = await (await request.get(`${BASE}/api/companions/templates`, { headers })).json();
+  const { companion } = await (await request.post(`${BASE}/api/companions`, { headers, data: { templateId: templates[0].id } })).json();
+  const his = { left };
+  const state = () => (taste ? { companionId: companion.id, left: his.left } : null);
+  const opener = { id: 'a0', role: 'assistant', content: 'Hi, I was waiting for you', created_at: new Date().toISOString() };
+  await page.route('**/api/billing/status', (r) => r.fulfill({ json: { hasSubscription: false, freeTierAvailable: false, taste: state() } }));
+  await page.route('**/api/user/ai-consent', (r) => r.fulfill({ json: { granted: true } }));
+  await page.route('**/api/billing/ios/sync', (r) => r.fulfill({ json: { hasSubscription: false } }));
+  await page.route(`**/api/chat/${companion.id}`, (r) => r.fulfill({ json: { companion, conversation: { id: 'c' }, messages: [opener], taste: state() } }));
+  await page.route(`**/api/chat/${companion.id}/message`, (r) => {
+    const event = his.left ? { type: 'done', messageId: `m${his.left}`, content: `reply ${his.left}`, mediaUrl: his.left === 2 ? null : PHOTO, mediaType: his.left === 2 ? null : 'image', tasteLeft: --his.left }
+      : { type: 'error', code: 'subscription_required', reason: 'hard_paywall' };
+    r.fulfill({ status: 200, contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'chunk', text: event.content || '' })}\n\ndata: ${JSON.stringify(event)}\n\n` });
+  });
+  his.paid = [];
+  page.on('request', (q) => { if (/request-media|\/next|\/tts|\/stt|daily-photo/.test(q.url())) his.paid.push(q.url()); });
+  await page.goto(`${BASE}/my/`);
+  return { girl: companion.id, paid: his.paid };
+}
+async function write(page, text) {
+  await expect(page.locator('textarea')).toBeEnabled();
+  await page.locator('textarea').fill(text);
+  await page.keyboard.press('Enter');
+}
+
+test('her chat opens first; after the third reply the plans open and stay', async ({ page, request }) => {
+  test.setTimeout(45000);
+  const { girl, paid } = await openApp(page, request, { taste: true });
+  await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
+  await page.waitForTimeout(2000);
+  for (const n of [3, 2, 1]) {
+    await write(page, `message ${n}`);
+    await expect(page.getByText(`reply ${n}`)).toBeVisible();
+  }
+  for (const name of ['Play audio', 'Voice input', 'Enable auto-play audio']) await expect(page.getByRole('button', { name })).toHaveCount(0);
+  await expect(page.locator(`img[src*="logo.png"]`)).toHaveCount(2);
+  await expect(plans(page), 'time to look at the selfie').toBeHidden();
+  await expect(plans(page)).toBeVisible({ timeout: 12000 });
+  expect(paid, 'nothing paid is asked for by itself').toEqual([]);
+  await page.reload();
+  await expect(plans(page)).toBeVisible();
+  await expect(page.locator('textarea')).toHaveCount(0);
+});
+
+test('«back» from her chat shows the plans with the account links', async ({ page, request }) => {
+  await openApp(page, request, { taste: true });
+  await expect(page.locator('textarea')).toBeVisible();
+  await page.locator('header button, button[aria-label*="ack"]').first().click();
+  await expect(plans(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
+test('the other half meets the plans at once', async ({ page, request }) => {
+  await openApp(page, request, { taste: false });
+  await expect(plans(page)).toBeVisible();
+  await expect(page.locator('textarea')).toHaveCount(0);
+});

@@ -28,7 +28,7 @@ export default function ChatPage() {
     hasMore, error, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,
     lastAssistantMessageId, setLastAssistantMessageId,
-    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError, takeDailyPhoto,
+    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError, takeDailyPhoto, tasteLeft,
   } = useChat(companionId);
   const [showSheet, setShowSheet] = useState(false);
   const [today, setToday] = useState(null);
@@ -36,6 +36,8 @@ export default function ChatPage() {
   const [showReport, setShowReport] = useState(false);
   const [showPlanFromLimit, setShowPlanFromLimit] = useState(false);
   const [scrollTrigger, setScrollTrigger] = useState(0);
+  const [planSurface, setPlanSurface] = useState('chat_limit');
+  const inTaste = tasteLeft !== null; // three messages with her before the paywall; voice and «next» belong to the subscription (#1772)
   const [tipSent, setTipSent] = useState(null); // { amount }
 
   // Welcome flow B: when ?firstSession=1, the user landed here directly from signup.
@@ -84,7 +86,7 @@ export default function ChatPage() {
   }, [companionId]);
 
   useEffect(() => {
-    if (!autoAudioRef.current || !lastAssistantMessageId) return;
+    if (!autoAudioRef.current || !lastAssistantMessageId || inTaste) return;
     if (playedAutoIdsRef.current.has(lastAssistantMessageId)) return;
 
     let cancelled = false;
@@ -192,10 +194,18 @@ export default function ChatPage() {
   // After her third reply she asks whether she may text him first.
   const last = messages[messages.length - 1];
   useEffect(() => {
-    if (loading || streaming || userMessageCount < 3 || last?.role !== 'assistant' || !companion) return;
+    if (loading || streaming || userMessageCount < 3 || inTaste || last?.role !== 'assistant' || !companion) return;
     const timer = setTimeout(() => askForPush({ name: companion.name, avatarUrl: companion.avatar_url, reason: 'chat' }), 2500);
     return () => clearTimeout(timer);
-  }, [loading, streaming, userMessageCount, last?.role, companion?.id]);
+  }, [loading, streaming, userMessageCount, inTaste, last?.role, companion?.id]);
+
+  // Her last free reply is on the screen: time to read it and look at the selfie, then the plans.
+  const tasteOver = tasteLeft === 0 && !loading && !streaming;
+  useEffect(() => {
+    if (!tasteOver) return;
+    const timer = setTimeout(() => { setPlanSurface('taste_end'); setShowPlanFromLimit(true); }, 8000);
+    return () => clearTimeout(timer);
+  }, [tasteOver]);
 
   const handleDailyPhoto = useCallback(async () => {
     setTakingPhoto(true);
@@ -234,11 +244,11 @@ export default function ChatPage() {
       className="bg-brand-bg flex flex-col w-full overflow-hidden"
       style={{ height: pageHeight }}
     >
-      <ChatHeader companion={companion} onCompanionTap={() => setShowSheet(true)} autoAudio={autoAudio} onToggleAutoAudio={toggleAutoAudio} relationship={today?.relationship} />
+      <ChatHeader companion={companion} onCompanionTap={() => setShowSheet(true)} autoAudio={autoAudio} onToggleAutoAudio={inTaste ? null : toggleAutoAudio} relationship={today?.relationship} />
       <TodayBar today={today} taking={takingPhoto} onTakePhoto={handleDailyPhoto} onOpenGift={() => setShowSheet(true)} />
 
       {/* Welcome flow B first-session chip — dismissible hint after auto-provisioning. */}
-      {showFirstSessionChip && (
+      {showFirstSessionChip && !inTaste && (
         <div className="app-page-gutter pt-2">
           <div className="bg-brand-surface border border-brand-border rounded-lg px-3 py-2 flex items-center justify-between gap-3">
             <p className="text-xs text-brand-text-secondary">Tap her avatar to explore other girlfriends.</p>
@@ -264,7 +274,8 @@ export default function ChatPage() {
         hasMore={hasMore}
         onLoadMore={loadMore}
         onTriggerNext={handleTriggerNext}
-        showNextButton={!streaming}
+        showNextButton={!streaming && !inTaste}
+        voice={!inTaste}
         scrollTrigger={scrollTrigger}
         tipPromoMessage={tipPromoMessage}
         onDismissTip={dismissTip}
@@ -275,7 +286,7 @@ export default function ChatPage() {
         companionName={companion?.name}
         mediaLoading={mediaLoading}
         mediaLoadingType={mediaLoadingType}
-        showMediaButton={showMediaButton}
+        showMediaButton={showMediaButton && !inTaste}
         onRequestMedia={handleRequestMedia}
         companionAvatarUrl={companion?.avatar_url}
       />
@@ -290,6 +301,7 @@ export default function ChatPage() {
       <ChatInput
         onSend={handleSend}
         disabled={streaming}
+        voice={!inTaste}
         audioPlaying={audioPlaying}
         onStopAudio={globalStopAudio}
       />
@@ -323,8 +335,8 @@ export default function ChatPage() {
       <PlanModal
         isOpen={showPlanFromLimit}
         onClose={() => { setShowPlanFromLimit(false); clearError(); }}
-        onSuccess={() => { setShowPlanFromLimit(false); clearError(); }}
-        surface="chat_limit"
+        onSuccess={() => { setShowPlanFromLimit(false); clearError(); loadChat(); }}
+        surface={planSurface}
         companionId={companionId}
       />
     </div>

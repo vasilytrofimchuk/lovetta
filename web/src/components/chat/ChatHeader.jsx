@@ -46,7 +46,7 @@ export default function ChatHeader({ companion, onCompanionTap, autoAudio, onTog
             </div>
           </div>
         </button>
-        <button
+        {onToggleAutoAudio && <button
           onClick={onToggleAutoAudio}
           aria-label={autoAudio ? 'Disable auto-play audio' : 'Enable auto-play audio'}
           title={autoAudio ? 'Auto-play on' : 'Auto-play off'}
@@ -67,7 +67,7 @@ export default function ChatHeader({ companion, onCompanionTap, autoAudio, onTog
               <line x1="17" y1="9" x2="23" y2="15" />
             </svg>
           )}
-        </button>
+        </button>}
       </div>
     </div>
   );

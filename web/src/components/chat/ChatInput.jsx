@@ -2,7 +2,7 @@ import { useState, useRef, useCallback } from 'react';
 import { authFetch, getResponseErrorMessage } from '../../lib/api';
 import { isCapacitor } from '../../lib/platform';
 
-export default function ChatInput({ onSend, disabled }) {
+export default function ChatInput({ onSend, disabled, voice = true }) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [micError, setMicError] = useState('');
@@ -17,7 +17,7 @@ export default function ChatInput({ onSend, disabled }) {
     : '0.75rem';
   const canRequestMic = typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
   const canRecordAudio = typeof window !== 'undefined' && typeof window.MediaRecorder !== 'undefined';
-  const showMicButton = nativePlatform || (canRequestMic && canRecordAudio);
+  const showMicButton = voice && (nativePlatform || (canRequestMic && canRecordAudio));
 
   function handleSend() {
     if (!text.trim() || disabled) return;

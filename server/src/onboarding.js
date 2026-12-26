@@ -163,6 +163,8 @@ async function autoProvisionFirstCompanion(userId, client, opts = {}) {
       conversation_id: conversationId,
     }).catch(() => {});
 
+    await require('./taste').assignTaste(client, userId, companionId);
+
     return { variant, companionId, conversationId, templateName: t.name };
   } catch (err) {
     console.warn('[onboarding] autoProvisionFirstCompanion failed:', err.message);
