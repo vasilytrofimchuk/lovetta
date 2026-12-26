@@ -59,12 +59,13 @@ async function sendReminder(pool, userId, type, send) {
     console.warn(`[scheduler] ${type} not accepted for user ${userId}, will retry`);
     return false;
   }
-  await countEmail(userId);
+  // No such mailbox: the letter is closed so it is not tried every hour, but nothing was sent (#1801).
+  if (!result?.refused) await countEmail(userId);
   await pool.query(
     'INSERT INTO email_reminders (user_id, reminder_type) VALUES ($1, $2) ON CONFLICT DO NOTHING',
     [userId, type]
   );
-  return true;
+  return !result?.refused;
 }
 
 // -- Abandoned payment reminders (existing) -----------------------

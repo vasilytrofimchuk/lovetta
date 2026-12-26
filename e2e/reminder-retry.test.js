@@ -73,4 +73,18 @@ test.describe('Scheduled letters are marked only when accepted', () => {
     await scheduler.runWelcomeEmailSeries();
     expect(sent).toHaveLength(3);
   });
+
+  // #1801: "no such mailbox" is final — one try, no hourly repeats, the address stays on for sign-in codes.
+  test('a mailbox that does not exist is tried once', async () => {
+    await pool.query(`DELETE FROM email_reminders WHERE user_id = $1`, [userId]);
+    sent.length = 0;
+    reply = () => ({ ok: false, text: async () => JSON.stringify({ statusCode: 422, message: 'Not sent: this mailbox does not seem to exist', refused: ['no-mailbox'] }) });
+    await scheduler.runWelcomeEmailSeries();
+    expect(sent.length).toBe(1);
+    expect(await marks()).toBe(1);
+    await scheduler.runWelcomeEmailSeries();
+    expect(sent.length).toBe(1);
+    const { rows: [u] } = await pool.query('SELECT email_disabled FROM users WHERE id = $1', [userId]);
+    expect(u.email_disabled || false).toBe(false);
+  });
 });

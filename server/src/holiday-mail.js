@@ -50,6 +50,7 @@ async function runHolidayMail({ now = new Date(), send, limit = PER_HOUR } = {})
       if (result.limit) break;
       continue;
     }
+    if (result?.refused) continue; // no such mailbox: the claim stays, we do not try again
     sent++;
   }
   if (sent) console.log(`[holiday-mail] sent ${sent}`);

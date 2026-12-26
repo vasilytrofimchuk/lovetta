@@ -16,7 +16,7 @@
  */
 
 const { getPool } = require('./db');
-const { stripActions } = require('./text-trim');
+const { stripActions, splitSpokenAction } = require('./text-trim');
 const { logEvent } = require('./events');
 const { hasConsent } = require('./ai-consent');
 
@@ -269,8 +269,8 @@ async function processTouch(pool, t, { ignoreDaytime = false } = {}) {
   try {
     const { text, usage } = await writeNote(t.kind, girl, t.user_id, pref.show_actions ?? true);
     const match = text.match(/^\*([^*]+)\*\s*/);
-    const contextText = match ? match[1].trim() : null;
-    const content = match ? text.slice(match[0].length).trim() : text;
+    const { action: contextText, text: content } = match
+      ? splitSpokenAction(match[1].trim(), text.slice(match[0].length).trim()) : { action: null, text };
     const { rows: ins } = await pool.query(
       `INSERT INTO messages (id, conversation_id, role, content, context_text, is_proactive, proactive_slot, created_at)
        VALUES (gen_random_uuid(), $1, 'assistant', $2, $3, TRUE, $4, NOW()) RETURNING id`,
