@@ -35,6 +35,8 @@ export default function useChat(companionId) {
   const mediaButtonThresholdRef = useRef(Math.floor(Math.random() * 11) + 5); // 5-15
   const abortRef = useRef(null);
   const loadingMoreRef = useRef(false);
+  // This visit to the chat: how many messages he wrote, her last reply to him, and whether it went wrong.
+  const talkRef = useRef({ sent: 0, replyId: null, spoiled: false });
   const typewriterRef = useRef(null);
   const mediaPollTimers = useRef(new Map()); // messageId → intervalId
 
@@ -90,11 +92,19 @@ export default function useChat(companionId) {
     }
   }, [companionId]);
 
-  // She has just shown him a photo and they have been talking a while: a good moment to rate the app.
+  // He is writing to her and she has just answered: the only moment to offer the store's rating
+  // window (#1761). Opening the chat, her own messages and an old photo never count.
   useEffect(() => {
+    const talk = talkRef.current;
     const last = messages[messages.length - 1];
-    if (last?.role === 'assistant' && last.media_url) maybeAskForReview(messages.filter(m => m.role === 'user').length);
-  }, [messages]);
+    if (talk.spoiled || error || tipPromoMessage) return;
+    if (!last || last.role !== 'assistant' || last.id !== talk.replyId || last.media_pending) return;
+    maybeAskForReview({
+      sentNow: talk.sent,
+      sentTotal: messages.filter(m => m.role === 'user').length,
+      photo: !!last.media_url,
+    });
+  }, [messages, error, tipPromoMessage]);
 
   const loadMore = useCallback(async () => {
     // One page at a time: the list asks again whenever messages change while a request is in flight.
@@ -181,6 +191,7 @@ export default function useChat(companionId) {
   }
 
   async function processSSE(url, body) {
+    const ownMessage = url.endsWith('/message');
     setStreaming(true);
     setStreamingText('');
     setShouldRequestTip(false);
@@ -355,6 +366,11 @@ export default function useChat(companionId) {
         media_pending: event.mediaPending || false,
         created_at: new Date().toISOString(),
       };
+      if (ownMessage) {
+        talkRef.current.sent += 1;
+        talkRef.current.replyId = event.messageId;
+        if (event.crisis || event.suggestPlanDrawer) talkRef.current.spoiled = true;
+      }
       setMessages(prev => [...prev, newMsg]);
       setLastAssistantMessageId(event.messageId);
 

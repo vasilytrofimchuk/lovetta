@@ -942,6 +942,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         mediaBlocked,
         valuePrompt,
         suggestPlanDrawer,
+        crisis: !!aiResult.crisis,
       })}\n\n`);
 
       // Start media generation in background (non-blocking)
