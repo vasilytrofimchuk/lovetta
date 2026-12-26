@@ -170,7 +170,7 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 
   // At least 2 tags in common, and everything specific he asked for — and it passes the check.
   return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
-    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))));
+    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))), maxLevel);
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
@@ -197,7 +197,7 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0) {
      LIMIT 8`,
     params
   );
-  return gate.firstPassed(pool, rows);
+  return gate.firstPassed(pool, rows, maxLevel);
 }
 
 // -- Rate limiting ------------------------------------------------
