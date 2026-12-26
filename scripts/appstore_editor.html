@@ -475,7 +475,8 @@ function drawIPhoneFrame(ctx, screenImg, phoneX, phoneY, phoneW, phoneH) {
   ctx.fill();
   ctx.restore();
 
-  // --- Dynamic Island ---
+  // --- Dynamic Island (not on the Google Play set, scripts/store-shots.js) ---
+  if (!window.NO_ISLAND) {
   const islandW = phoneW * 0.26;
   const islandH = phoneH * 0.012;
   const islandX = phoneX + (phoneW - islandW) / 2;
@@ -492,6 +493,7 @@ function drawIPhoneFrame(ctx, screenImg, phoneX, phoneY, phoneW, phoneH) {
   ctx.fillStyle = islandShine;
   ctx.fill();
   ctx.restore();
+  }
 
   // --- Screen edge reflection (subtle) ---
   ctx.save();
