@@ -1815,6 +1815,18 @@ const MIGRATIONS = [
       );
       INSERT INTO app_settings (key, value) VALUES ('taste_enabled', 'false'), ('taste_pct', '50') ON CONFLICT DO NOTHING;`,
   },
+  {
+    // #1802: any saved setting (notifications, a sent letter) created the row with explicit_content = false,
+    // so the level fell to the mildest one though he never touched the switch. NULL = never touched.
+    // Those who did switch it off cannot be told apart; the old values stay in the copy.
+    name: 'v99_mature_untouched_is_null',
+    sql: `
+      CREATE TABLE IF NOT EXISTS bak_explicit_content_1802 AS
+        SELECT user_id, explicit_content, updated_at FROM user_preferences;
+      ALTER TABLE user_preferences ALTER COLUMN explicit_content DROP DEFAULT;
+      UPDATE user_preferences SET explicit_content = NULL WHERE explicit_content = false;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
