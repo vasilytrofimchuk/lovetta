@@ -33,7 +33,7 @@ async function currentGirl(pool, userId) {
 /** A file of her face that he has not seen and that his store allows. Unrated files stay out. */
 async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null }) {
   const { rows } = await pool.query(
-    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level FROM companion_media cm
+    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
         AND ($5::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $5)
