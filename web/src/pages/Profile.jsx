@@ -22,7 +22,8 @@ export default function Profile() {
   const [notifyMessages, setNotifyMessages] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [proactiveMessages, setProactiveMessages] = useState(true);
-  const [explicitContent, setExplicitContent] = useState(false);
+  const [explicitContent, setExplicitContent] = useState(true);
+  const [matureAvailable, setMatureAvailable] = useState(false);
   const [appIcon, setAppIcon] = useState(() => getSavedAppIcon());
   const [appIconLoading, setAppIconLoading] = useState(isIOS());
   const [appIconSaving, setAppIconSaving] = useState(false);
@@ -106,6 +107,7 @@ export default function Profile() {
       .then(({ data }) => {
         setNotifyMessages(data.notify_new_messages);
         setExplicitContent(data.explicit_content);
+        setMatureAvailable(Boolean(data.mature_available));
         setProactiveMessages(data.proactive_messages ?? true);
         setShowActions(data.show_actions ?? true);
       })
@@ -585,11 +587,12 @@ export default function Profile() {
         {/* Content Preferences */}
         <div className="bg-brand-card border border-brand-border rounded-xl p-5 mb-4">
           <h3 className="text-sm font-semibold text-brand-text mb-3">Content Preferences</h3>
+          {matureAvailable && (
           <div className="flex items-center justify-between">
             <div className="pr-4">
               <p className="text-sm text-brand-text">Mature content</p>
               <p className="text-xs text-brand-muted mt-0.5">
-                Allow mature themes in conversations and images
+                Romantic and sensual chat and photos. Turn off for light flirting only.
               </p>
             </div>
             <button
@@ -607,6 +610,7 @@ export default function Profile() {
               />
             </button>
           </div>
+          )}
           <div className="flex items-center justify-between mt-4">
             <div className="pr-4">
               <p className="text-sm text-brand-text">Actions in messages</p>

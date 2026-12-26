@@ -306,6 +306,7 @@ module.exports = {
   requestPlatform,
   getTextLevel,
   getImageLevel,
+  getUserExplicitPref,
   getEffectiveTextLevel,
   getEffectiveImageLevel,
   getTextRules,
