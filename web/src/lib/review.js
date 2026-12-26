@@ -2,6 +2,7 @@
 // photo to someone who has been talking with her for a while. The stores decide whether it
 // appears; we ask no more than once in three months and never ask how he feels first.
 import { isCapacitor } from './platform'
+import { storeReviewUrl } from './appStore'
 
 const KEY = 'lovetta-review-asked'
 export const REVIEW_AFTER_MESSAGES = 10
@@ -20,4 +21,14 @@ export async function maybeAskForReview(userMessages) {
     // Let him look at the photo first.
     setTimeout(() => { InAppReview.requestReview().catch(() => {}) }, 6000)
   } catch {}
+}
+
+/** The user chose to rate the app himself (Profile): this app's page in the store. */
+export async function openStoreReview() {
+  try {
+    const { Browser } = await import('@capacitor/browser')
+    await Browser.open({ url: storeReviewUrl(), presentationStyle: 'popover' })
+  } catch {
+    window.open(storeReviewUrl(), '_blank')
+  }
 }

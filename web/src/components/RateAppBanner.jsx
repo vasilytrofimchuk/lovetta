@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { isCapacitor } from '../lib/platform';
 import api from '../lib/api';
 
-import { storeReviewUrl } from '../lib/appStore';
 const LS_KEY = 'lovetta-rate-dismissed';
 const THRESHOLDS = [10, 100, 200];
 
@@ -31,12 +30,10 @@ function Star({ filled, onClick }) {
   );
 }
 
-export default function RateAppBanner({ companions, totalUserMessages }) {
+function WebFeedback({ companions, totalUserMessages }) {
   const [phase, setPhase] = useState('stars'); // stars | feedback | submitting | thankyou | hidden
   const [rating, setRating] = useState(0);
   const [feedbackText, setFeedbackText] = useState('');
-
-  const native = isCapacitor();
 
   // Visibility: has companions, reached a new threshold
   if (!companions || companions.length === 0) return null;
@@ -49,24 +46,9 @@ export default function RateAppBanner({ companions, totalUserMessages }) {
     setPhase('hidden');
   };
 
-  const handleStar = async (stars) => {
+  const handleStar = (stars) => {
     setRating(stars);
-    if (native && stars >= 4) {
-      // App high rating: open the store review page directly (App Store or Google Play)
-      localStorage.setItem(LS_KEY, String(threshold));
-      setPhase('thankyou');
-      api.post('/api/user/app-feedback', { rating: stars }).catch(() => {});
-      try {
-        const { Browser } = await import('@capacitor/browser');
-        await Browser.open({ url: storeReviewUrl(), presentationStyle: 'popover' });
-      } catch {
-        window.open(storeReviewUrl(), '_blank');
-      }
-      setTimeout(() => setPhase('hidden'), 2000);
-    } else {
-      // Web (all ratings) or iOS low rating: show feedback form
-      setPhase('feedback');
-    }
+    setPhase('feedback');
   };
 
   const handleSubmit = async () => {
@@ -131,4 +113,9 @@ export default function RateAppBanner({ companions, totalUserMessages }) {
       )}
     </div>
   );
+}
+
+/** In the apps only the store's own window asks for a rating (lib/review.js): Apple forbids custom prompts (5.6.1). */
+export default function RateAppBanner(props) {
+  return isCapacitor() ? null : <WebFeedback {...props} />;
 }
