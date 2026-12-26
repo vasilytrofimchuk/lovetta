@@ -68,8 +68,8 @@ async function giveBack(db, userId) {
   await db.query('UPDATE taste_test SET used = GREATEST(used - 1, 0) WHERE user_id = $1', [userId]).catch(() => {});
 }
 
-/** A selfie of hers he has not seen, within his store's rules; null when this reply goes without one. */
-async function selfieFor(db, { userId, girl, n, asked, platform }) {
+/** A selfie of hers he has not seen, always of the modest level 0 (fits both stores); null when this reply goes without one. */
+async function selfieFor(db, { userId, girl, n, asked }) {
   try {
     if (!asked && !SELFIE_ON.includes(n)) {
       const { rows } = await db.query(
@@ -77,10 +77,8 @@ async function selfieFor(db, { userId, girl, n, asked, platform }) {
           WHERE c.user_id = $1 AND m.role = 'assistant' AND m.media_type = 'image' AND m.media_url IS NOT NULL LIMIT 1`, [userId]);
       if (rows.length) return null;
     }
-    const { getEffectiveImageLevel } = require('./content-levels');
-    const level = await getEffectiveImageLevel(platform, userId);
-    const media = await require('./drops').unseenMedia(db, { userId, avatarUrl: girl.avatar_url, type: 'image', level, tags: ['selfie'] });
-    if (!media) console.warn(`[taste] no selfie for ${girl.name}, level ${level}`);
+    const media = await require('./drops').unseenMedia(db, { userId, avatarUrl: girl.avatar_url, type: 'image', level: 0, tags: ['selfie'] });
+    if (!media) console.warn(`[taste] no selfie for ${girl.name}`);
     return media;
   } catch (err) {
     console.warn('[taste] selfie failed:', err.message);
@@ -88,8 +86,11 @@ async function selfieFor(db, { userId, girl, n, asked, platform }) {
   }
 }
 
+/** What the photo really shows, so that her words match it. */
+const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !['selfie', 'seductive'].includes(t)).slice(0, 12).join(', ')})` : '');
+
 const promptFor = ({ n, selfie }) => [
-  selfie ? '\n\nA casual selfie of you is attached to this reply automatically. Mention in a few natural words that you are sending it. Do not describe what is in it and do not write any image or video tag.'
+  selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. Do not write any image or video tag.`
     : '\n\nDo not offer or promise a photo or video in this reply and do not write any image or video tag.',
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');

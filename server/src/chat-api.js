@@ -713,7 +713,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
 
     const selfie = taste ? await tasteTest.selfieFor(pool, {
-      userId: req.userId, girl: companion, n: taste, platform, asked: !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent)),
+      userId: req.userId, girl: companion, n: taste, asked: !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent)),
     }) : null;
     if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie });
 

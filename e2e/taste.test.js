@@ -58,12 +58,12 @@ test.describe('Three messages before the paywall', () => {
     for (const [i, level] of levels.entries()) {
       await pool.query(
         `INSERT INTO companion_media (companion_id, media_url, media_type, prompt, tags, content_level) VALUES ($1, $2, 'image', '', $3, $4)`,
-        [girl.companionId, `https://x.test/${girl.companionId}-${level}-${i}.jpg`, i ? ['beach'] : ['selfie'], level]);
+        [girl.companionId, `https://x.test/${girl.companionId}-${level}-${i}.jpg`, i ? ['beach'] : ['selfie', 'red dress'], level]);
     }
     return { ...user, girl: girl.companionId };
   }
-  async function say(u, content, { path = 'message', agent = 'Mozilla/5.0 (iPhone) Capacitor lovetta-ios' } = {}) {
-    const r = await fetch(`${base}/api/chat/${u.girl}/${path}`, { method: 'POST', headers: { ...u.authHeaders, 'User-Agent': agent }, body: JSON.stringify({ content }) });
+  async function say(u, content, { path = 'message' } = {}) {
+    const r = await fetch(`${base}/api/chat/${u.girl}/${path}`, { method: 'POST', headers: { ...u.authHeaders, 'User-Agent': 'Mozilla/5.0 (iPhone) Capacitor lovetta-ios' }, body: JSON.stringify({ content }) });
     const events = (await r.text()).split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
     return { done: events.find((e) => e.type === 'done'), error: events.find((e) => e.type === 'error') };
   }
@@ -76,6 +76,7 @@ test.describe('Three messages before the paywall', () => {
     expect(one.done).toMatchObject({ mediaType: 'image', mediaPending: false, tasteLeft: 2, shouldRequestTip: false });
     expect(one.done.mediaUrl, 'a selfie before any other photo').toContain('-0-0.jpg');
     expect(prompts[0]).toContain('selfie of you is attached');
+    expect(prompts[0], 'her words must match the photo').toContain('it shows: red dress');
     const two = await say(u, 'good, and you?');
     expect(two.done).toMatchObject({ mediaUrl: null, tasteLeft: 1 });
     const three = await say(u, 'tell me more');
@@ -100,13 +101,12 @@ test.describe('Three messages before the paywall', () => {
     expect(asked.done.mediaPending).toBe(false);
   });
 
-  test('Android gets only level 0, a crisis reply no selfie at all, the next one brings it', async ({ request }) => {
+  test('only modest photos (level 0), a crisis reply none at all, the next one brings it', async ({ request }) => {
     const u = await newcomer(request, { levels: [1, 1, 0] });
-    const android = 'Mozilla/5.0 (Linux; Android 14) Capacitor lovetta-android';
     reply = { crisis: true };
-    expect((await say(u, 'hi', { agent: android })).done.mediaUrl).toBeNull();
+    expect((await say(u, 'hi')).done.mediaUrl).toBeNull();
     reply = {};
-    expect((await say(u, 'thanks', { agent: android })).done.mediaUrl).toContain('-0-2.jpg');
+    expect((await say(u, 'thanks')).done.mediaUrl).toContain('-0-2.jpg');
   });
 
   test('a failed reply gives the message back; other paid features stay closed', async ({ request }) => {
