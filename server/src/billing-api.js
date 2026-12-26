@@ -34,6 +34,8 @@ router.get('/status', authenticate, async (req, res) => {
     res.json({
       hasSubscription: active,
       freeTierAvailable,
+      // The «taste» half of the test: his messages left in her chat before the paywall (#1772).
+      taste: active || freeTierAvailable ? null : await require('./taste').tasteLeft(getPool(), req.userId),
       plan: sub?.plan || null,
       status: sub?.status || null,
       paymentProvider: getPaymentProvider(sub),

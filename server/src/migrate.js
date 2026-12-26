@@ -1802,6 +1802,19 @@ const MIGRATIONS = [
       ON CONFLICT (key) DO NOTHING;
     `,
   },
+  {
+    name: 'v98_taste_test',
+    // A/B test: three messages and selfies before the paywall (tracker #1772). Off until switched on in Settings.
+    sql: `
+      CREATE TABLE IF NOT EXISTS taste_test (
+        user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        companion_id UUID NOT NULL,
+        variant TEXT NOT NULL CHECK (variant IN ('paywall', 'taste')),
+        used INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO app_settings (key, value) VALUES ('taste_enabled', 'false'), ('taste_pct', '50') ON CONFLICT DO NOTHING;`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

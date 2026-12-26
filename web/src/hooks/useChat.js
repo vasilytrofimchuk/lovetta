@@ -32,6 +32,7 @@ export default function useChat(companionId) {
   const [mediaLoadingType, setMediaLoadingType] = useState(null);
   const [messagesSinceLastMedia, setMessagesSinceLastMedia] = useState(0);
   const [mediaEnabled, setMediaEnabled] = useState(false);
+  const [tasteLeft, setTasteLeft] = useState(null); // his messages before the paywall (#1772); null = not in that test
   const mediaButtonThresholdRef = useRef(Math.floor(Math.random() * 11) + 5); // 5-15
   const abortRef = useRef(null);
   const loadingMoreRef = useRef(false);
@@ -60,6 +61,7 @@ export default function useChat(companionId) {
       setCompanion(data.companion);
       setConversation(data.conversation);
       setMessages(data.messages || []);
+      setTasteLeft(data.taste ? data.taste.left : null);
       setHasMore((data.messages || []).length >= 50);
       // Count messages since last media for button visibility
       const msgs = data.messages || [];
@@ -74,7 +76,7 @@ export default function useChat(companionId) {
       // already has the template video on the opener, and an auto-photo burns
       // free budget on first turn (audit 2026-05-30, finding #5).
       const isFirstSession = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('firstSession') === '1';
-      if (!isFirstSession && msgs.length === 1 && !msgs[0].media_url && !msgs[0].media_pending) {
+      if (!isFirstSession && !data.taste && msgs.length === 1 && !msgs[0].media_url && !msgs[0].media_pending) {
         setTimeout(() => {
           processSSE(`/api/chat/${companionId}/request-media`, {});
         }, 1500);
@@ -371,6 +373,7 @@ export default function useChat(companionId) {
         talkRef.current.replyId = event.messageId;
         if (event.crisis || event.suggestPlanDrawer) talkRef.current.spoiled = true;
       }
+      if (typeof event.tasteLeft === 'number') setTasteLeft(event.tasteLeft);
       setMessages(prev => [...prev, newMsg]);
       setLastAssistantMessageId(event.messageId);
 
@@ -454,7 +457,7 @@ export default function useChat(companionId) {
   const clearError = () => setError(null);
 
   return {
-    takeDailyPhoto,
+    takeDailyPhoto, tasteLeft,
     messages, companion, setCompanion, conversation, loading, streaming, streamingText,
     hasMore, error, shouldRequestTip, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,

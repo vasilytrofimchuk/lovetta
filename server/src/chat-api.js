@@ -19,6 +19,7 @@ const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine,
 const { truncateNatural, stripLectureOpener, stripActions } = require('./text-trim');
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
+const tasteTest = require('./taste');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
 const { logEvent, hasEvent, EVENT_TYPES } = require('./events');
@@ -562,7 +563,8 @@ router.get('/:companionId', authenticate, async (req, res) => {
     );
     messages.reverse(); // oldest first
 
-    res.json({ conversation, companion, messages });
+    const taste = await tasteTest.tasteLeft(pool, req.userId);
+    res.json({ conversation, companion, messages, taste: taste?.companionId === companion.id && !isSubscriptionActive(await getUserSubscription(req.userId)) ? taste : null });
   } catch (err) {
     console.error('[chat] load error:', err.message);
     res.status(500).json({ error: 'Failed to load chat' });
@@ -593,13 +595,18 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
   const rawWrite = res.write.bind(res);
   res.write = (...args) => (aborted ? false : rawWrite(...args));
 
+  let taste = null; // which of his messages before the paywall this is (#1772)
+  let replied = false;
   try {
     // Check subscription — hard paywall for post-cutover users, legacy free
     // cost caps for grandfathered ones. See checkAccess in consumption.js.
     const sub = await getUserSubscription(req.userId);
     {
       const { blocked, reason, code } = await checkAccess(req.userId, isSubscriptionActive(sub));
-      if (blocked) {
+      if (blocked && reason === 'hard_paywall' && String(req.body?.content || '').trim()) {
+        taste = await tasteTest.takeMessage(pool, req.userId, req.params.companionId);
+      }
+      if (blocked && !taste) {
         logEvent(req.userId, EVENT_TYPES.PAYWALL_BLOCKED, { source: 'chat_message', companion_id: req.params.companionId, reason });
         res.write(`data: ${JSON.stringify({ type: 'error', code, reason })}\n\n`);
         return res.end();
@@ -705,6 +712,11 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       systemPrompt += '\n\nYou are still getting to know this person. Ask genuine questions about them — their name, interests, what they do, what they enjoy. Be curious and attentive. Do NOT invent or assume any details about their life.';
     }
 
+    const selfie = taste ? await tasteTest.selfieFor(pool, {
+      userId: req.userId, girl: companion, n: taste, platform, asked: !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent)),
+    }) : null;
+    if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie });
+
     // Send typing indicator immediately
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);
 
@@ -778,7 +790,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      if (aiResult.crisis) effectiveMediaRequest = null; // no photo or scene on a crisis reply
+      if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
+      const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
       if (effectiveMediaRequest) {
         if (aiResult.mediaBlocked) {
           mediaBlocked = true;
@@ -787,10 +800,11 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         }
       }
 
-      cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      cleanText = sanitizeMediaPromise(cleanText, mediaPending || sendSelfie);
+      if (sendSelfie && !cleanText.trim()) cleanText = await localizeLine(tasteTest.SELFIE_LINE, trimmedContent);
       // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
       // these in 14 days ended with neither a photo nor a word).
-      const tipAsk = aiResult.mediaBlocked
+      const tipAsk = aiResult.mediaBlocked && !taste
         ? await askForTip(req.userId, { requestedPhoto: mediaBlocked && !!requestedMediaType, companionId: companion.id })
         : false;
       if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
@@ -816,7 +830,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
                  ORDER BY created_at DESC LIMIT 2) t`,
         [conversation.id]
       );
-      const valueReason = pickValuePromptReason(turnAnalysis, userMessageCount, effectiveMediaRequest, {
+      const valueReason = taste ? null : pickValuePromptReason(turnAnalysis, userMessageCount, effectiveMediaRequest, {
         mediaDelivered: mediaPending,
         afterGap: Number(gapRow?.hours || 0) >= VALUE_PROMPT_GAP_HOURS,
         refused: !!(aiResult.levelBlocked || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.refusalBlocked || turnAnalysis?.taboo),
@@ -907,7 +921,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       // (default 3). Query gated behind auto_provisioned so it's a no-op for everyone else.
       let suggestPlanDrawer = false;
       try {
-        if (companion?.auto_provisioned) {
+        if (companion?.auto_provisioned && !taste) {
           let deferAt = 3;
           try {
             const { rows: deferRows } = await pool.query(
@@ -921,13 +935,18 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       } catch {}
 
       // His first paid day (#1529): on the 4th, 9th and 16th message her reply brings a surprise.
-      let surprise = null;
-      if (!mediaPending && !mediaBlocked && !aiResult.crisis) {
+      let surprise = sendSelfie ? { url: selfie.media_url, type: 'image' } : null;
+      if (surprise) {
+        await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
+      } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis) {
         surprise = await require('./drops').milestoneMedia(pool, {
           userId: req.userId, conversationId: conversation.id, girl: companion, replyText: parsed.content, platform,
         }).catch(err => { console.warn('[chat] surprise failed:', err.message); return null; });
         if (surprise) await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
       }
+
+      replied = true;
+      if (taste) logEvent(req.userId, 'taste_message', { n: taste, selfie: sendSelfie });
 
       res.write(`data: ${JSON.stringify({
         type: 'done',
@@ -943,6 +962,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         valuePrompt,
         suggestPlanDrawer,
         crisis: !!aiResult.crisis,
+        tasteLeft: taste ? tasteTest.FREE_MESSAGES - taste : null,
       })}\n\n`);
 
       // Start media generation in background (non-blocking)
@@ -959,6 +979,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     if (!aborted) {
       res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error', message: err.message })}\n\n`);
     }
+  } finally {
+    if (taste && !replied) await tasteTest.giveBack(pool, req.userId);
   }
 
   if (!aborted) res.end();

@@ -1,13 +1,16 @@
 import SupportBanner from './SupportBanner'
 import { useEffect, useState } from 'react'
 import { openHerChat } from '../lib/herChat'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import api from '../lib/api'
 import { getAppPageHeight } from '../lib/layout'
 import { isCapacitor, isAppStore } from '../lib/platform'
 import { syncIosSubscription } from '../lib/revenuecat'
 import PlanModal from './PlanModal'
+
+// Opening the app with messages left leads to her chat — once per launch, so «back» still shows the plans and the account links.
+let ledToChat = false
 
 /**
  * Hard paywall gate.
@@ -70,6 +73,10 @@ export default function PaywallGate({ children }) {
     return () => { cancelled = true }
   }, [])
 
+  const taste = status?.taste?.left > 0 ? status.taste : null
+  const inHerChat = !!taste && companionId === taste.companionId
+  useEffect(() => { if (inHerChat) ledToChat = true }, [inHerChat])
+
   if (loading) {
     return (
       <div className="bg-brand-bg flex items-center justify-center" style={{ height: pageHeight }}>
@@ -81,6 +88,10 @@ export default function PaywallGate({ children }) {
   // No status (request failed) → fail open.
   const blocked = !!status && !status.hasSubscription && status.freeTierAvailable === false
   if (!blocked) return children
+
+  // The «taste» half of the test (#1772): three messages with her come before the plans.
+  if (inHerChat) return children
+  if (taste && !ledToChat) return <Navigate to={`/chat/${taste.companionId}`} replace />
 
   const footer = (
     <div className="flex items-center justify-center gap-4 pt-1 text-[0.72rem] text-brand-muted">

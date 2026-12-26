@@ -18,7 +18,7 @@ module.exports = defineConfig({
     {
       name: 'default',
       testMatch: '**/*.test.js',
-      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/, /spend\.test\.js$/],
+      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/, /spend\.test\.js$/, /taste\.test\.js$/],
     },
     {
       // Fills the day's spending limit, so it runs before the others, never beside them (#1731).
@@ -32,8 +32,14 @@ module.exports = defineConfig({
       testMatch: ['media-check.test.js'],
     },
     {
-      name: 'api',
+      // Switches the hard paywall on for everyone, so never beside the others (#1772).
+      name: 'taste',
       dependencies: ['media'],
+      testMatch: ['taste.test.js'],
+    },
+    {
+      name: 'api',
+      dependencies: ['taste'],
       testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js'],
     },
     {
@@ -42,7 +48,7 @@ module.exports = defineConfig({
     },
     {
       name: 'ui',
-      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js'],
+      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js'],
     },
     {
       name: 'ai-real',
