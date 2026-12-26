@@ -75,7 +75,8 @@ async function runAbandonedPaymentReminders() {
   if (!pool) return;
 
   try {
-    // Users created 24-48h ago with no subscription and no reminder sent yet
+    // Users created 24-48h ago with no subscription and no reminder sent yet; never within 12 hours of another
+    // letter: the day-1 letter goes out at 23h, and the two used to arrive together (negotiate #1818)
     // Join most recently active companion for personal email
     const { rows } = await pool.query(`
       SELECT u.id, COALESCE(u.real_email, u.email) AS email, u.display_name,
@@ -93,6 +94,7 @@ async function runAbandonedPaymentReminders() {
       WHERE u.created_at BETWEEN NOW() - INTERVAL '48 hours' AND NOW() - INTERVAL '24 hours'
         AND s.id IS NULL
         AND r.id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM email_reminders l WHERE l.user_id = u.id AND l.sent_at > NOW() - INTERVAL '12 hours')
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'
@@ -305,6 +307,14 @@ async function runOnlineSnapshot() {
   }
 }
 
+// -- Hourly letters ------------------------------------------------
+
+async function runLetters() {
+  await runWelcomeEmailSeries();
+  await runAbandonedPaymentReminders();
+  await runRenewalReminders();
+}
+
 // -- Scheduler startup --------------------------------------------
 
 function startScheduler() {
@@ -312,17 +322,9 @@ function startScheduler() {
 
   console.log('[scheduler] Starting background scheduler');
 
-  // Abandoned payment reminders — hourly
-  setInterval(runAbandonedPaymentReminders, ONE_HOUR);
-  setTimeout(runAbandonedPaymentReminders, 60 * 1000);
-
-  // Welcome email series — hourly
-  setInterval(runWelcomeEmailSeries, ONE_HOUR);
-  setTimeout(runWelcomeEmailSeries, 90 * 1000);
-
-  // Subscription renewal reminders — hourly
-  setInterval(runRenewalReminders, ONE_HOUR);
-  setTimeout(runRenewalReminders, 120 * 1000);
+  // Letters — hourly, one kind after another, so that each sees what the previous one has just sent
+  setInterval(runLetters, ONE_HOUR);
+  setTimeout(runLetters, 60 * 1000);
 
   // Proactive companion messages — every 30 min
   setInterval(() => runDeferredVerification().catch((e) => console.error('[verify-later]', e.message)), 5 * ONE_MINUTE);
@@ -397,4 +399,4 @@ function startScheduler() {
   startDigestWorker();
 }
 
-module.exports = { startScheduler, RENEWAL_REMINDER_SQL, runWelcomeEmailSeries };
+module.exports = { startScheduler, RENEWAL_REMINDER_SQL, runWelcomeEmailSeries, runLetters };
