@@ -1895,3 +1895,7 @@ Restore без покупок сразу отвечает «No previous purchase
 - Пределы за 24 часа: всего $15 (`generation_daily_limit_usd`), фоновая работа $3 (`generation_background_limit_usd`), одна девушка — стоп после 9 отказов; тревога в трекер от $1 впустую. При неработающей проверке фото фон стоит.
 - Реплика, которую дважды не удалось озвучить, час не заказывается снова.
 - У соседей: Negotiate #1732, Mystery Lab #1733, Amiku #1734 — пауза после неудачной генерации дня (`server/src/retry-pause.js`).
+
+## 26.12.2026 — снимки магазинов в прежнем стиле (#1748)
+- Набор из 5 снимков: каталог девушек, чат Emma с селфи, чат Jade, профиль, список чатов. Собирает `scripts/store-shots.js` (нужен стенд), файлы — `web/ios/store/screenshots`, `web/android/play/screenshots`.
+- iOS 1.2 снята с проверки, снимки заменены, отправлена заново 26.12 (`scripts/asc-resubmit.js`). В Google Play снимки заменены через `scripts/play-listing.js`.
