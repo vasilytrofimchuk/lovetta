@@ -3,6 +3,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { Browser } from '@capacitor/browser'
 import { useAuth } from '../contexts/AuthContext'
 import { getErrorMessage } from '../lib/api'
+import SubscriptionNotice from '../components/SubscriptionNotice'
 import AgeGate from '../components/AgeGate'
 import GoogleSignIn from '../components/GoogleSignIn'
 import AppleSignIn from '../components/AppleSignIn'
@@ -249,6 +250,8 @@ export default function Signup() {
                 </div>
               )}
 
+              <SubscriptionNotice />
+
               <button
                 type="button"
                 onClick={handleConsentContinue}
@@ -336,6 +339,8 @@ export default function Signup() {
                 {error}
               </div>
             )}
+
+            <SubscriptionNotice />
 
             <button
               type="submit"

@@ -142,12 +142,13 @@ app.get('/api/app-config', async (_req, res) => {
   // The Android app asks for notifications only when the server can send them.
   const androidPush = require('./src/push-fcm').fcmConfigured();
   try {
-    const [mediaEnabled, videoEnabled, avatarFilters] = await Promise.all([
+    const [mediaEnabled, videoEnabled, avatarFilters, subscriptionRequired] = await Promise.all([
       getMediaEnabled(),
       getVideoEnabled(),
       getAvatarFilterSettings(),
+      require('./src/consumption').subscriptionRequired(),
     ]);
-    res.json({ androidPush, mediaEnabled, videoEnabled, avatarAgeFilter: avatarFilters.ageFilter, avatarSkinFilter: avatarFilters.skinFilter });
+    res.json({ androidPush, subscriptionRequired, mediaEnabled, videoEnabled, avatarAgeFilter: avatarFilters.ageFilter, avatarSkinFilter: avatarFilters.skinFilter });
   } catch (err) {
     console.error('[app-config] error:', err.message);
     res.json({ mediaEnabled: true, videoEnabled: false, avatarAgeFilter: false, avatarSkinFilter: false });

@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Browser } from '@capacitor/browser'
 import WelcomeCarousel from '../components/WelcomeCarousel'
+import SubscriptionNotice from '../components/SubscriptionNotice'
 import { getAppPageHeight } from '../lib/layout'
 
 const FEATURES = [
@@ -45,6 +46,7 @@ export default function WelcomeScreen() {
           </div>
 
           {/* CTA */}
+          <SubscriptionNotice className="mb-3" />
           <button
             onClick={() => navigate('/signup')}
             className="w-full py-3.5 bg-brand-accent text-white rounded-xl font-semibold text-base hover:bg-brand-accent-hover transition-colors"
