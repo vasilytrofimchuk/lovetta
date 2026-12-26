@@ -5,7 +5,8 @@ import { useToast } from '../components/Toast';
 import api from '../lib/api';
 import { APP_ICON_OPTIONS, getCurrentAppIcon, getSavedAppIcon, saveAppIcon, setCurrentAppIcon } from '../lib/app-icon';
 import { isAppStore, isCapacitor, isIOS, hasNativePush } from '../lib/platform';
-import { storeSubscriptionsUrl } from '../lib/appStore';
+import { storeSubscriptionsUrl, storeName } from '../lib/appStore';
+import { openStoreReview } from '../lib/review';
 import LeavingSheet from '../components/LeavingSheet';
 import { AiConsentText } from '../components/AiConsent';
 import { getAppPageHeight } from '../lib/layout';
@@ -848,6 +849,14 @@ export default function Profile() {
           >
             Contact Support
           </button>
+          {isCapacitor() && (
+            <button
+              onClick={openStoreReview}
+              className="w-full mt-2 py-2.5 rounded-lg border border-brand-border text-brand-text text-sm font-semibold transition-colors"
+            >
+              Rate us on {storeName() === 'App Store' ? 'the App Store' : storeName()}
+            </button>
+          )}
         </div>
 
         {/* Delete Account */}
