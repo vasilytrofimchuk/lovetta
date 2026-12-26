@@ -38,6 +38,9 @@ async function write(page, text) {
 
 test('her chat opens first; after the third reply the plans open and stay', async ({ page, request }) => {
   test.setTimeout(45000);
+  let spoken;
+  const talking = new Promise((r) => { spoken = r; });
+  await page.route('**/api/chat/tts', async (r) => { await talking; await r.fulfill({ status: 403, json: { code: 'tts_failed' } }); });
   const { girl, paid } = await openApp(page, request, { taste: true });
   await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
   await page.waitForTimeout(2000);
@@ -45,11 +48,15 @@ test('her chat opens first; after the third reply the plans open and stay', asyn
     await write(page, `message ${n}`);
     await expect(page.getByText(`reply ${n}`)).toBeVisible();
   }
-  for (const name of ['Play audio', 'Voice input', 'Enable auto-play audio']) await expect(page.getByRole('button', { name })).toHaveCount(0);
+  for (const name of ['Voice input', 'Enable auto-play audio']) await expect(page.getByRole('button', { name })).toHaveCount(0);
   await expect(page.locator(`img[src*="logo.png"]`)).toHaveCount(2);
   await expect(plans(page), 'time to look at the selfie').toBeHidden();
+  await page.getByRole('button', { name: 'Play audio' }).last().click();
+  await page.waitForTimeout(9500);
+  await expect(plans(page), 'she is still talking').toBeHidden();
+  spoken();
   await expect(plans(page)).toBeVisible({ timeout: 12000 });
-  expect(paid, 'nothing paid is asked for by itself').toEqual([]);
+  expect(paid, 'only the voice he tapped').toEqual([expect.stringContaining('/tts')]);
   await page.reload();
   await expect(plans(page)).toBeVisible();
   await expect(page.locator('textarea')).toHaveCount(0);

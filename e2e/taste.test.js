@@ -29,6 +29,7 @@ test.describe('Three messages before the paywall', () => {
     const app = express();
     app.use(express.json());
     app.use('/api/chat', require('../server/src/chat-api'));
+    app.use('/api/chat', require('../server/src/tts-api'));
     app.use('/api/billing', require('../server/src/billing-api'));
     await new Promise((r) => { server = app.listen(0, r); });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -121,6 +122,18 @@ test.describe('Three messages before the paywall', () => {
       expect(['subscription_required', 'media_disabled']).toContain(error.code);
     }
     expect((await status(u)).taste.left).toBe(3);
+  });
+
+  test('he can hear her when he taps, nothing is spoken by itself, the other half cannot', async ({ request }) => {
+    const hear = async (u, source) => {
+      const { rows: [m] } = await pool.query("SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.companion_id = $1 AND m.role = 'assistant' LIMIT 1", [u.girl]);
+      const r = await fetch(`${base}/api/chat/tts`, { method: 'POST', headers: u.authHeaders, body: JSON.stringify({ messageId: m.id, source }) });
+      return { status: r.status, code: (await r.json()).code };
+    };
+    const u = await newcomer(request);
+    expect((await hear(u, 'manual')).status, 'let through to the voice service, which has no key here').toBe(500);
+    expect((await hear(u, 'auto')).code).toBe('subscription_required');
+    expect((await hear(await newcomer(request, { pct: 0 }), 'manual')).code).toBe('subscription_required');
   });
 
   test('two messages at once cannot go past three', async ({ request }) => {

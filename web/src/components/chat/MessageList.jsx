@@ -4,7 +4,7 @@ import StreamingMessage from './StreamingMessage';
 import TipPromoMessage from './TipPromoMessage';
 import TipSentCard from './TipSentCard';
 
-export default function MessageList({ messages, streaming, streamingText, hasMore, onLoadMore, onTriggerNext, showNextButton, scrollTrigger, tipPromoMessage, onDismissTip, onTipSuccess, onUpgrade, companionId, mediaLoading, mediaLoadingType, showMediaButton, onRequestMedia, companionAvatarUrl, tipSent, companionName, voice = true }) {
+export default function MessageList({ messages, streaming, streamingText, hasMore, onLoadMore, onTriggerNext, showNextButton, scrollTrigger, tipPromoMessage, onDismissTip, onTipSuccess, onUpgrade, companionId, mediaLoading, mediaLoadingType, showMediaButton, onRequestMedia, companionAvatarUrl, tipSent, companionName }) {
   const containerRef = useRef(null);
   const contentRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -91,7 +91,7 @@ export default function MessageList({ messages, streaming, streamingText, hasMor
           return (
             <div key={msg.id}>
               {showTipCard && <TipSentCard amount={tipSent.amount} companionName={companionName} />}
-              <MessageBubble message={msg} voice={voice} />
+              <MessageBubble message={msg} />
             </div>
           );
         })}
