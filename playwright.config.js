@@ -42,7 +42,7 @@ module.exports = defineConfig({
     },
     {
       name: 'ui',
-      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js'],
+      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js'],
     },
     {
       name: 'ai-real',

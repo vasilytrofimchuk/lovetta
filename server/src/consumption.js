@@ -197,6 +197,12 @@ async function checkFreeLimit(userId) {
   return { blocked: false, reason: null };
 }
 
+/** Whether new people must subscribe before they can use the app: said before sign-up (tracker #1767). */
+async function subscriptionRequired() {
+  const { rows } = await getPool().query("SELECT value FROM app_settings WHERE key = 'hard_paywall_enabled'");
+  return rows[0]?.value === true || rows[0]?.value === 'true';
+}
+
 /**
  * Whether the hard paywall applies to this user.
  *
@@ -454,6 +460,7 @@ module.exports = {
   checkFreeLimit,
   checkAccess,
   isHardPaywalled,
+  subscriptionRequired,
   invalidateThresholdCache,
   getConsumptionSummary,
   getFishAudioUsage,
