@@ -44,7 +44,7 @@ async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], ho
       ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($6::text[]))) DESC, random()
       LIMIT 8`,
     [avatarUrl, type, level, userId, holiday, tags]);
-  return require('./media-gate').firstPassed(pool, rows);
+  return require('./media-gate').firstPassed(pool, rows, level);
 }
 
 async function levelFor(user) {

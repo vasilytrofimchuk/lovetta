@@ -73,12 +73,16 @@ async function record(pool, url, type, { ok, reasons, level, box }) {
   if (!ok) console.warn(`[media-check] held back (${reasons.join(',')}): ${url}`);
 }
 
-const passed = async (url, type, pool) => (await verdict(url, type, pool))?.ok === true;
+/** `maxLevel`: the first look may rate a file higher than the library did, so the store's limit is applied again here. */
+const passed = async (url, type, pool, maxLevel = 9) => {
+  const v = await verdict(url, type, pool);
+  return v?.ok === true && (v.level ?? 0) <= maxLevel;
+};
 
 /** The first of these library rows that passes; at most `tries` are looked at. */
-async function firstPassed(pool, rows, tries = 4) {
+async function firstPassed(pool, rows, maxLevel = 9, tries = 4) {
   for (const row of rows.slice(0, tries)) {
-    if (await passed(row.media_url, row.media_type || 'image', pool)) return row;
+    if (await passed(row.media_url, row.media_type || 'image', pool, maxLevel)) return row;
   }
   return null;
 }

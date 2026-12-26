@@ -63,6 +63,16 @@ test.describe.serial('Media check', () => {
     expect((await gate.verdict(url('gone'), 'image', pool)).reasons).toEqual(['missing']);
   });
 
+  test('a file the first look rates above the store limit is not shown there', async () => {
+    gate.useChecker(async (u) => ({ ...good, level: u.includes('bolder') ? 1 : 0 }));
+    await file(url('bolder'));
+    await file(url('modest'));
+    const rows = [{ media_url: url('bolder') }, { media_url: url('modest') }];
+    expect((await gate.firstPassed(pool, rows, 0)).media_url).toBe(url('modest'));
+    expect(await level(url('bolder'))).toBe(1);
+    expect((await gate.firstPassed(pool, rows, 1)).media_url).toBe(url('bolder'));
+  });
+
   test('the sweep checks what was filed and nobody picked', async () => {
     gate.useChecker(async () => good);
     await file(url('swept'));
