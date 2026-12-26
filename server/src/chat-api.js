@@ -16,7 +16,7 @@ let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory } = require('./memory');
 const { getEffectiveTextLevel } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
-const { truncateNatural, stripLectureOpener, stripActions } = require('./text-trim');
+const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
@@ -473,7 +473,7 @@ function parseContextText(text) {
   const match = remaining.match(/^\*([^*]+)\*/);
   let contextText = match ? match[1].trim() : null;
   if (match) {
-    remaining = remaining.slice(match[0].length).trim();
+    ({ action: contextText, text: remaining } = splitSpokenAction(contextText, remaining.slice(match[0].length).trim()));
   }
 
   if (contextText) contextText = truncateNatural(contextText, 8);

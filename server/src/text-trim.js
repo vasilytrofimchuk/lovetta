@@ -72,7 +72,18 @@ function truncateNatural(text, maxWords) {
   return dropDangling(words.slice(0, maxWords), { hardCut: true }).join(' ').replace(/[,;:\-–—]+$/, '');
 }
 
-module.exports = { truncateNatural };
+/**
+ * A greeting the model put between asterisks ("*Good morning, sunshine.* What's up?") is speech, not
+ * an action: give it back to the line (#1801).
+ * @returns {{action: string|null, text: string}}
+ */
+function splitSpokenAction(action, text) {
+  if (!action || !/^(good (morning|afternoon|evening|night)|hello|hi there|hey there)\b/i.test(action)) return { action, text };
+  const spoken = /[.!?…,]$/.test(action) ? action : `${action}.`;
+  return { action: null, text: `${spoken} ${text}`.trim() };
+}
+
+module.exports = { splitSpokenAction, truncateNatural };
 
 /**
  * Drop a blunt refusal opener: "No. Nothing involving nudity — I like mystery…" → "I like mystery…".

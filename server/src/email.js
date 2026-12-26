@@ -79,6 +79,19 @@ function parseBounceRecipients({ from, subject, text } = {}) {
   return [...out];
 }
 
+// The gateway will give the same answer next hour too: there is nobody to write to (#1801).
+const FINAL_REFUSALS = ['no-mailbox', 'bad-syntax', 'typo-domain', 'disposable'];
+
+/** True when a refusal from the mail gateway is final for this letter. */
+function isFinalRefusal(body) {
+  let refused = [];
+  try { refused = JSON.parse(body).refused; } catch { return false; }
+  return Array.isArray(refused) && refused.length > 0 &&
+    refused.every((why) => FINAL_REFUSALS.includes(String(why).split(':')[0]));
+}
+
+// Resolves to { refused: true } when the gateway says there is no such mailbox: never retried. The
+// address is not switched off — doubtful ones are refused only for mailings, a sign-in code still goes.
 // Resolves to { failed: true } when the letter was not accepted and is worth sending again (#1420).
 // Deliberate skips (no key, test user, dead address) resolve to {} — those are never retried.
 async function sendEmail({ from, to, subject, html, text, headers, transactional = false }) {
@@ -122,6 +135,7 @@ async function sendEmail({ from, to, subject, html, text, headers, transactional
         await markEmailUndeliverable(to, 'suppressed').catch(() => {});
         return {};
       }
+      if (isFinalRefusal(err)) return { refused: true };
       return { failed: true, limit: /daily-limit/.test(err) };
     }
 

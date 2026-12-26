@@ -326,7 +326,7 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 (порядок — tracker `docs/support-open.md`). `userId` — `users.id` (UUID).
 - **База:** `ssh tracker-box`, общий Postgres, база `lovetta`. Люди — `users` (удалённые `deleted_at IS NOT NULL` и тестовые `conativer+…` не в счёт);
   платящие — `subscriptions`, события оплат — `billing_events` (`applied_at IS NULL` — не обработано).
-- **Журналы:** `ssh tracker-box 'docker logs lovetta --since 168h 2>&1 | grep -i error'` (после выкладки журнал контейнера начинается заново).
+- **Журналы:** `ssh tracker-box 'docker logs selectic-heroku-exit-lovetta-1 --since 168h 2>&1 | grep -i error'` (после выкладки журнал контейнера начинается заново).
 - **Переписка:** `messages` → `conversations.user_id` (`role = 'user'`); жалобы — `content_reports`, `app_feedback`, путь по экранам — `user_events`.
 - **Поддержка:** `support_chats` / `support_messages`; написать первым — `POST /api/support-open` (плашка `support-banner` на главном).
 - **Язык:** `user_profile.preferred_language`, `messages.language`, иначе по сообщениям.

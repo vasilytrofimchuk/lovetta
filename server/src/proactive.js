@@ -4,7 +4,7 @@
  */
 
 const { getPool } = require('./db');
-const { stripActions } = require('./text-trim');
+const { stripActions, splitSpokenAction } = require('./text-trim');
 const { plainChatCompletion, getAISettings } = require('./ai');
 const { consentSql } = require('./ai-consent');
 const { buildMemoryContext, buildUserContext } = require('./memory');
@@ -60,7 +60,7 @@ function cleanReactivationNote(raw, { actionsEnabled = true } = {}) {
   if (!text || /\[|\]|https?:\/\/|SEND_|\bAI\b|language model/i.test(text)) return null;
   let action = null;
   const m = text.match(/^\*([^*]{2,80})\*\s*/);
-  if (m) { action = m[1].trim(); text = text.slice(m[0].length).trim(); }
+  if (m) { action = m[1].trim(); text = text.slice(m[0].length).trim(); ({ action, text } = splitSpokenAction(action, text)); }
   text = stripActions(text).replace(/^["“]|["”]$/g, '').trim();
   if (text.length < 12 || text.length > 320) return null;
   if (!actionsEnabled) action = null;

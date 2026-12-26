@@ -245,6 +245,9 @@ test.describe('Win-back notes — personal, with a template fallback', () => {
       .toEqual({ content: 'Dan, did the interview go well? I keep wondering.', action: 'twirls a pen, smiling' });
     expect(proactive.cleanReactivationNote('[SEND_PHOTO] hi')).toBeNull();
     expect(proactive.cleanReactivationNote('hi')).toBeNull();
+    // A greeting between asterisks is speech, not an action (#1801).
+    expect(proactive.cleanReactivationNote('*Good morning, sunshine.* What is on your mind today?'))
+      .toEqual({ content: 'Good morning, sunshine. What is on your mind today?', action: null });
   });
 
   test('model output is used; any failure falls back to a template', async () => {
