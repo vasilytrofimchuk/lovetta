@@ -686,6 +686,16 @@ async function getRcProjectId(key) {
   return rcProjectIdCache;
 }
 
+/** The App Store's own id of this person's running subscription (what Apple's server API asks for). */
+async function appStoreOriginalId(userId) {
+  const projectId = await getRcProjectId(REVENUECAT_WEBHOOK_SECRET);
+  const subs = projectId && await rcGet(
+    `/projects/${projectId}/customers/${encodeURIComponent(userId)}/subscriptions`, REVENUECAT_WEBHOOK_SECRET);
+  const own = (subs?.items || []).filter((s) => s.store === 'app_store' && s.environment === 'production')
+    .sort((x, y) => Number(y.current_period_ends_at) - Number(x.current_period_ends_at))[0];
+  return own?.store_subscription_identifier || null;
+}
+
 // RevenueCat's subscription objects reference products by RC id (prod…), not by
 // the App Store identifier, so we need this map to tell monthly from yearly.
 async function getRcProductMap(projectId, key) {
@@ -1052,6 +1062,7 @@ async function applyRevenueCatEvent(pool, event) {
 }
 
 module.exports = {
+  appStoreOriginalId,
   storeProductId,
   planForProduct,
   createIosTipIntent,
