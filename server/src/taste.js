@@ -3,7 +3,7 @@
  *   paywall — the paywall right after sign-up, as before;
  *   taste   — her chat at once: three messages of his own, selfies from the library with her
  *             first and third reply (and whenever he asks), then the paywall.
- * Nothing is generated here. Settings: taste_enabled, taste_pct. Turning it off stops both the
+ * No picture is generated here; her voice is, when he taps «play» (~1 cent, tts-api.js). Settings: taste_enabled, taste_pct. Turning it off stops both the
  * split and any messages left. Numbers: scripts/taste-report.js.
  */
 const { logEvent } = require('./events');

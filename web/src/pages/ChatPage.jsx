@@ -6,6 +6,7 @@ import MessageList from '../components/chat/MessageList';
 import ChatInput from '../components/chat/ChatInput';
 import CompanionSheet from '../components/chat/CompanionSheet';
 import ReportModal from '../components/chat/ReportModal';
+import { isAudioLoading } from '../lib/tts';
 import TodayBar from '../components/chat/TodayBar';
 import { askForPush } from '../lib/pushState';
 import PlanModal from '../components/PlanModal';
@@ -14,7 +15,7 @@ import { isCapacitor } from '../lib/platform';
 import { isPaywallError } from '../lib/paywall';
 import { getAppPageHeight } from '../lib/layout';
 import api from '../lib/api';
-import { playAudio as globalPlayAudio, stopAudio as globalStopAudio, setOnStopCallback } from '../lib/audioManager';
+import { playAudio as globalPlayAudio, stopAudio as globalStopAudio, isAudioPlaying, setOnStopCallback } from '../lib/audioManager';
 import { waitForMessageAudio } from '../lib/tts';
 
 export default function ChatPage() {
@@ -37,7 +38,7 @@ export default function ChatPage() {
   const [showPlanFromLimit, setShowPlanFromLimit] = useState(false);
   const [scrollTrigger, setScrollTrigger] = useState(0);
   const [planSurface, setPlanSurface] = useState('chat_limit');
-  const inTaste = tasteLeft !== null; // three messages with her before the paywall; voice and «next» belong to the subscription (#1772)
+  const inTaste = tasteLeft !== null; // three messages with her before the paywall; auto-play, dictation and «next» belong to the subscription (#1772)
   const [tipSent, setTipSent] = useState(null); // { amount }
 
   // Welcome flow B: when ?firstSession=1, the user landed here directly from signup.
@@ -203,7 +204,12 @@ export default function ChatPage() {
   const tasteOver = tasteLeft === 0 && !loading && !streaming;
   useEffect(() => {
     if (!tasteOver) return;
-    const timer = setTimeout(() => { setPlanSurface('taste_end'); setShowPlanFromLimit(true); }, 8000);
+    let timer = setTimeout(function open() {
+      // He is listening to her: the plans wait until she has finished.
+      if (isAudioPlaying() || isAudioLoading()) { timer = setTimeout(open, 1500); return; }
+      setPlanSurface('taste_end');
+      setShowPlanFromLimit(true);
+    }, 8000);
     return () => clearTimeout(timer);
   }, [tasteOver]);
 
@@ -275,7 +281,6 @@ export default function ChatPage() {
         onLoadMore={loadMore}
         onTriggerNext={handleTriggerNext}
         showNextButton={!streaming && !inTaste}
-        voice={!inTaste}
         scrollTrigger={scrollTrigger}
         tipPromoMessage={tipPromoMessage}
         onDismissTip={dismissTip}

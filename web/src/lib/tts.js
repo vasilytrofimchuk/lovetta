@@ -4,7 +4,15 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function waitForMessageAudio(messageId, {
+let loading = 0;
+export const isAudioLoading = () => loading > 0;
+
+export async function waitForMessageAudio(...args) {
+  loading += 1;
+  try { return await askForAudio(...args); } finally { loading -= 1; }
+}
+
+async function askForAudio(messageId, {
   timeoutMs = 20000,
   pollDelayMs = 2000,
   source,

@@ -102,7 +102,9 @@ router.post('/tts', authenticate, requireAiConsent, async (req, res) => {
     if (msg.role !== 'assistant') return res.status(400).json({ error: 'Only assistant messages can be played' });
 
     // No voice without a subscription, same as a message (card #538). 403 also stops the client's retry loop.
-    const gate = await paidFeatureAccess(req.userId, 'tts');
+    // In the three messages before the paywall he may tap and hear her (#1776); auto-play stays paid.
+    const taste = source === 'auto' ? null : await require('./taste').tasteLeft(pool, req.userId);
+    const gate = taste?.companionId === msg.companion_id ? { blocked: false } : await paidFeatureAccess(req.userId, 'tts');
     if (gate.blocked) return res.status(403).json({ error: gate.code, code: gate.code });
 
     // Block auto-generated TTS when user has auto_audio disabled
