@@ -348,6 +348,12 @@ function startScheduler() {
   setInterval(runReconcile, ONE_HOUR);
   setTimeout(runReconcile, 5 * ONE_MINUTE);
 
+  // A promised free month: the App Store payment moves once auto-renew is back on (#1809)
+  const runRenewalGifts = () => require('./renewal-gifts').applyRenewalGifts()
+    .catch(err => console.error('[renewal-gift]', err.message));
+  setInterval(runRenewalGifts, 10 * ONE_MINUTE);
+  setTimeout(runRenewalGifts, 4 * ONE_MINUTE);
+
   // Online user snapshots — every 1 min
   setInterval(runOnlineSnapshot, ONE_MINUTE);
   setTimeout(runOnlineSnapshot, 15 * 1000);

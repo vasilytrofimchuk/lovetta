@@ -1827,6 +1827,28 @@ const MIGRATIONS = [
       UPDATE user_preferences SET explicit_content = NULL WHERE explicit_content = false;
     `,
   },
+  {
+    // #1809: the apology for #1802, one letter per person; a free month promised on switching auto-renew back on.
+    name: 'v100_apology_and_renewal_gifts',
+    sql: `
+      CREATE TABLE IF NOT EXISTS apology_letters (
+        user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        wave TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'sending',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS renewal_gifts (
+        user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 90),
+        valid_until TIMESTAMPTZ NOT NULL,
+        status TEXT NOT NULL DEFAULT 'offered',
+        request_id UUID NOT NULL DEFAULT gen_random_uuid(),
+        note TEXT,
+        applied_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
