@@ -133,25 +133,6 @@ async function sendEmail({ from, to, subject, html, text, headers, transactional
 }
 
 /**
- * A letter that names a review's case number (R-<n>, from our public answer in the store) goes to the support desk:
- * that is how somebody who deleted the app reaches us. The answer is sent from the desk as a letter.
- */
-async function mirrorReviewLetter({ from, subject, text, html, messageId }) {
-  const body = String(text || String(html || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' '))
-    .split(/\n(?:On .{0,200}wrote:|-----Original Message-----)/)[0].split('\n').filter((l) => !/^>/.test(l)).join('\n').trim();
-  if (!/\bR-\d{1,8}\b/i.test(`${subject || ''}\n${text || html || ''}`)) return;
-  const address = String(from).replace(/.*</, '').replace(/>.*/, '').trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(address)) return;
-  await fetch('https://selectic.games/api/support-message', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.TRACKER_TOKEN || '' },
-    body: JSON.stringify({ projectId: 'lovetta', chatId: address, senderType: 'user', userEmail: address, sourceId: messageId || undefined,
-      content: `Subject: ${subject || '(no subject)'}\n\n${body.slice(0, 4500) || '(empty letter)'}` }),
-    signal: AbortSignal.timeout(10000),
-  });
-}
-
-/**
  * Process inbound email to v@lovetta.ai / hello@lovetta.ai — store in admin_emails,
  * forward non-marketing to personal Gmail.
  */
@@ -184,10 +165,6 @@ async function processAdminInbound({ from, to, cc, subject, text, html, headers 
   );
 
   console.log(`[email] Admin inbound email #${rows[0].id} from=${fromAddr} marketing=${isMarketing}`);
-
-  if (!isMarketing) {
-    await mirrorReviewLetter({ from: fromAddr, subject, text, html, messageId }).catch((err) => console.error('[email] review letter not mirrored:', err.message));
-  }
 
   // Forward non-marketing to admin
   if (!isMarketing && !bounced.length && ADMIN_FORWARD_EMAIL) {
