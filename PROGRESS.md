@@ -1899,3 +1899,8 @@ Restore без покупок сразу отвечает «No previous purchase
 ## 26.12.2026 — снимки магазинов в прежнем стиле (#1748)
 - Набор из 5 снимков: каталог девушек, чат Emma с селфи, чат Jade, профиль, список чатов. Собирает `scripts/store-shots.js` (нужен стенд), файлы — `web/ios/store/screenshots`, `web/android/play/screenshots`.
 - iOS 1.2 снята с проверки, снимки заменены, отправлена заново 26.12 (`scripts/asc-resubmit.js`). В Google Play снимки заменены через `scripts/play-listing.js`.
+
+## 26.12.2026 — четыре персональные страницы в магазинах (#1751)
+- Create Your Own, Roleplay and Chat, Selfies and Voice, Anime Girlfriend: по 4 снимка (`scripts/store-shots.js <папка> create|roleplay|selfies|anime`), файлы — `web/ios/store/pages`, `web/android/play/pages`.
+- App Store: `scripts/asc-pages.js` (без ключей — подготовить, `--slot` — есть ли место, `--submit` — отправить). Apple держит на проверке не больше двух подач сразу, поэтому страницы ждут места. У Anime нет ключевых слов: «anime» нет в списке версии 1.1.
+- Google Play: только через кабинет (API нет), адрес страницы — `&listing=create|roleplay|selfies|anime`. Снимки и обложка с девушками помечены как сделанные ИИ. Отправку держит незаполненная декларация trader status (срок у Google — 01.02.2027), решает владелец.
