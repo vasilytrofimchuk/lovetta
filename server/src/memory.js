@@ -878,7 +878,7 @@ async function buildUserContext(userId, opts = {}) {
     if (!p) return '';
 
     const lines = [];
-    if (p.display_name) lines.push(`- Name: ${p.display_name} (use this)`);
+    if (p.display_name) lines.push(`- Name: ${p.display_name} (use this; you already know it — NEVER ask his name again)`);
     if (p.preferred_language) lines.push(`- Language: ${p.preferred_language} (mirror this unless the user switches)`);
     if (p.preferred_style) lines.push(`- Style: ${p.preferred_style}`);
     if (p.response_depth) lines.push(`- Response depth: ${p.response_depth}`);

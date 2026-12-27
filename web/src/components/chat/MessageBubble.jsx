@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import useTTS from '../../hooks/useTTS';
+import { track } from '../../lib/track';
 
 function truncateNatural(text, maxWords) {
   const words = text.split(/\s+/);
@@ -30,7 +31,45 @@ export function formatActions(text) {
   });
 }
 
-function ChatVideo({ src }) {
+// Her photo. A load that broke on a weak network is tried once more before it counts as a failure.
+function ChatPhoto({ src, messageId }) {
+  const [attempt, setAttempt] = useState(0);
+  const [broken, setBroken] = useState(false);
+  const logged = useRef(false);
+  const log = (type) => {
+    if (logged.current) return;
+    logged.current = true;
+    track(type, { message_id: messageId, media_type: 'image' });
+  };
+  if (broken) {
+    return (
+      <button type="button" data-testid="photo-retry"
+        onClick={() => { setBroken(false); setAttempt((n) => n + 1); }}
+        className="mb-2 app-chat-media aspect-[16/9] rounded-xl bg-brand-surface border border-brand-border text-brand-text-secondary text-sm">
+        The photo didn't load. Tap to try again
+      </button>
+    );
+  }
+  return (
+    <div className="mb-2 rounded-xl overflow-hidden">
+      <img key={attempt} src={src} alt="" className="app-chat-media rounded-xl" loading="lazy"
+        onLoad={() => log('media_shown')}
+        onError={() => {
+          if (!attempt) { setTimeout(() => setAttempt(1), 1500); return; }
+          log('media_load_failed');
+          setBroken(true);
+        }} />
+    </div>
+  );
+}
+
+function ChatVideo({ src, messageId }) {
+  const logged = useRef(false);
+  const log = (type, extra) => {
+    if (logged.current) return;
+    logged.current = true;
+    track(type, { message_id: messageId, media_type: 'video', ...extra });
+  };
   const ref = useRef(null);
   const [ended, setEnded] = useState(false);
 
@@ -48,6 +87,8 @@ function ChatVideo({ src }) {
         autoPlay
         muted
         playsInline
+        onPlaying={() => log('video_played')}
+        onError={(e) => log('video_failed', { reason: `media_${e.currentTarget.error?.code || 0}` })}
         onEnded={() => setEnded(true)}
         className="app-chat-media rounded-xl"
       />
@@ -149,12 +190,10 @@ export default function MessageBubble({ message }) {
           </div>
         )}
         {!isUser && message.media_url && message.media_type === 'image' && (
-          <div className="mb-2 rounded-xl overflow-hidden">
-            <img src={message.media_url} alt="" className="app-chat-media rounded-xl" loading="lazy" />
-          </div>
+          <ChatPhoto src={message.media_url} messageId={message.id} />
         )}
         {!isUser && message.media_url && message.media_type === 'video' && (
-          <ChatVideo src={message.media_url} />
+          <ChatVideo src={message.media_url} messageId={message.id} />
         )}
 
         {/* A video sent without words (the 30-day gift) has no bubble of its own. */}

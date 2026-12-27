@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from './Toast'
 import api, { getErrorMessage } from '../lib/api'
+import { track, trackNow } from '../lib/track'
 import { isAppStore, isAndroid } from '../lib/platform'
 import { Browser } from '@capacitor/browser'
 import { isCapacitor } from '../lib/platform'
@@ -20,7 +21,7 @@ import {
 } from '../lib/revenuecat'
 import { askForPush } from '../lib/pushState'
 
-const IOS_PURCHASE_ERROR_MESSAGE = 'Unable to start the iOS subscription. If using Xcode, select Lovetta.storekit in the App scheme. If using Apple sandbox, verify the sandbox Apple account, agreements, and product status in App Store Connect.'
+const IOS_PURCHASE_ERROR_MESSAGE = "The App Store didn't open the purchase. Please try again in a minute."
 const ANDROID_PURCHASE_ERROR_MESSAGE = 'Unable to start the Google Play subscription. Check that you are signed in to Google Play and try again.'
 const purchaseErrorMessage = () => (isAndroid() ? ANDROID_PURCHASE_ERROR_MESSAGE : IOS_PURCHASE_ERROR_MESSAGE)
 const PRODUCT_TIMEOUT_MS = 15_000
@@ -32,10 +33,13 @@ function withTimeout(promise, ms, message) {
   ])
 }
 
-/** Paywall funnel event (#809). Fire-and-forget: tracking never blocks or breaks a purchase. */
-function track(type, metadata = {}) {
-  try { api.post('/api/user/events', { type, metadata }).catch(() => {}) } catch {}
+/** An error whose text is written for the person. Everything else (store SDK texts) stays in the journal only. */
+function forPerson(message) {
+  const err = new Error(message)
+  err.forPerson = true
+  return err
 }
+const rawReason = (err) => String(getRevenueCatErrorMessage(err, err?.message || 'unknown')).slice(0, 200)
 
 function openLink(url) {
   if (isCapacitor()) Browser.open({ url, presentationStyle: 'popover' })
@@ -111,10 +115,13 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     if (!audioRef.current) {
       audioRef.current = new Audio(girl.voiceUrl)
       audioRef.current.onended = () => setVoicePlaying(false)
-      audioRef.current.onerror = () => setVoicePlaying(false)
+      audioRef.current.onerror = () => { setVoicePlaying(false); track('voice_failed', { source: 'paywall', reason: 'load' }) }
     }
     audioRef.current.currentTime = 0
-    audioRef.current.play().then(() => setVoicePlaying(true)).catch(() => setVoicePlaying(false))
+    audioRef.current.play().then(() => setVoicePlaying(true)).catch((err) => {
+      setVoicePlaying(false)
+      if (err?.name !== 'AbortError') track('voice_failed', { source: 'paywall', reason: err?.name || 'play' })
+    })
     track('paywall_voice_played', { surface, girl_is_own: !!girl?.isOwn })
   }
 
@@ -130,10 +137,11 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     setLoadingMessage('Loading subscription…')
     track('paywall_cta_tap', { surface, plan, store: isAppStore() ? (isAndroid() ? 'play_store' : 'app_store') : 'web' })
     let started = false
+    let paid = false
     try {
       if (isAppStore()) {
         if (!user?.id) {
-          throw new Error('Please sign in again before starting a subscription.')
+          throw forPerson('Please sign in again before starting a subscription.')
         }
 
         const { Purchases } = await import('@revenuecat/purchases-capacitor')
@@ -170,13 +178,11 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           )
           const products = productsResult?.products || []
           if (!products.length) {
-            throw new Error(isAndroid()
-              ? 'Google Play returned no subscription products. Please try again later.'
-              : 'No iOS subscription products were returned. If using Xcode, select Lovetta.storekit in the App scheme. If using Apple sandbox, verify the sandbox Apple account and product status in App Store Connect.')
+            throw new Error('store returned no subscription products')
           }
           const product = products.find((entry) => isProduct(entry.identifier, productIdentifier))
           if (!product) {
-            throw new Error(`The store did not return the expected subscription product: ${productIdentifier}`)
+            throw new Error(`store did not return the product ${productIdentifier}`)
           }
           started = true
           track('purchase_started', {
@@ -188,6 +194,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           await Purchases.purchaseStoreProduct({ product })
         }
         console.log('[billing] purchase resolved', { plan })
+        paid = true
         track('purchase_succeeded', { surface, plan })
 
         setLoadingMessage('Syncing subscription…')
@@ -196,6 +203,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         askForPush({ reason: 'purchase' })
       } else {
         // Card checkout is off (2026-11-04): subscriptions are sold only in the iOS app.
+        await trackNow('button_tapped', { name: 'app_store', surface })
         window.location.href = APP_STORE_URL
       }
     } catch (err) {
@@ -211,7 +219,9 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           code: details.code != null ? String(details.code) : null,
           readable_code: details.readableErrorCode || null,
         })
-        const message = getRevenueCatErrorMessage(err, purchaseErrorMessage())
+        const message = paid
+          ? 'Your purchase went through, but it is still being confirmed. Reopen the app or tap Restore Purchases.'
+          : err?.forPerson ? err.message : purchaseErrorMessage()
         console.error('[billing] subscribe failed', serializeRevenueCatError(err))
         setError(message)
         return
@@ -235,7 +245,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     try {
       if (isAppStore()) {
         if (!user?.id) {
-          throw new Error('Please sign in again before restoring purchases.')
+          throw forPerson('Please sign in again before restoring purchases.')
         }
 
         const { Purchases } = await import('@revenuecat/purchases-capacitor')
@@ -246,26 +256,25 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         if (info && !Object.keys(info.entitlements?.active || {}).length && !info.activeSubscriptions?.length) {
           const fresh = await syncIosSubscription()
           if (!isUnlocked(fresh)) {
+            track('restore_result', { surface, result: 'nothing_found' })
             setError(`No previous purchase found on this ${isAndroid() ? 'Google' : 'Apple'} account. Choose a plan above to continue.`)
             return
           }
+          track('restore_result', { surface, result: 'restored' })
           onSuccess?.(fresh)
           return
         }
       }
       setLoadingMessage('Syncing subscription…')
       const synced = await waitForSubscriptionSync()
+      track('restore_result', { surface, result: isUnlocked(synced) ? 'restored' : 'nothing_found' })
       onSuccess?.(synced)
     } catch (err) {
-      const message = isAppStore()
-        ? getRevenueCatErrorMessage(
-          err,
-          isAndroid()
-            ? 'Restore is taking too long. Please try again in a moment.'
-            : 'Restore is taking too long. If using Xcode, confirm Lovetta.storekit is selected. If using Apple sandbox, verify the sandbox Apple account and product setup.'
-        )
-        : getErrorMessage(err)
-      console.error('[billing] restore failed', isAppStore() ? serializeRevenueCatError(err) : err)
+      track('restore_result', { surface, result: 'failed', reason: rawReason(err) })
+      const message = err?.forPerson
+        ? err.message
+        : "We couldn't check your purchases right now. Please try again in a minute."
+      console.error('[billing] restore failed', serializeRevenueCatError(err))
       setError(message)
       if (!isAppStore()) toast(message)
     } finally {
@@ -291,25 +300,26 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
                 loop
                 muted
                 playsInline
-                className="absolute inset-0 w-full h-full object-cover object-[50%_30%]"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_30%] [@media(max-height:740px)]:w-[42%]"
               />
             ) : girl.avatarUrl ? (
-              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-[50%_30%]" />
+              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-[50%_30%] [@media(max-height:740px)]:w-[42%]" />
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent" />
+            {/* A short screen puts her words beside her face, not over it (#1863) */}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent [@media(max-height:740px)]:hidden" />
             {girl.voiceUrl && (
               <button
                 type="button"
                 data-testid="paywall-voice"
                 onClick={toggleVoice}
-                className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/55 backdrop-blur px-3 py-1.5 text-[0.78rem] font-semibold text-white border border-white/15"
+                className="absolute top-3 right-3 [@media(max-height:740px)]:top-auto [@media(max-height:740px)]:right-auto [@media(max-height:740px)]:bottom-2 [@media(max-height:740px)]:left-2 [@media(max-height:740px)]:px-2 [@media(max-height:740px)]:text-[0.7rem] z-10 whitespace-nowrap flex items-center gap-1.5 rounded-full bg-black/55 backdrop-blur px-3 py-1.5 text-[0.78rem] font-semibold text-white border border-white/15"
                 aria-label={voicePlaying ? `Stop ${girl.name}'s voice` : `Hear ${girl.name}'s voice`}
               >
                 <span aria-hidden="true">{voicePlaying ? '❚❚' : '▶'}</span>
                 {voicePlaying ? 'Playing…' : 'Hear her voice'}
               </button>
             )}
-            <div className="absolute left-0 right-0 bottom-0 p-3.5">
+            <div className="absolute left-0 right-0 bottom-0 p-3.5 [@media(max-height:740px)]:left-[42%] [@media(max-height:740px)]:top-0 [@media(max-height:740px)]:p-3 [@media(max-height:740px)]:flex [@media(max-height:740px)]:flex-col [@media(max-height:740px)]:justify-center">
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="w-2 h-2 rounded-full bg-green-400 shadow-[0_0_6px_rgba(74,222,128,0.9)]" />
                 <span className="text-white font-bold text-lg leading-none">{girl.name}{girl.age ? `, ${girl.age}` : ''}</span>
@@ -421,9 +431,10 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
             <button
               onClick={handleRestore}
               disabled={restoring}
-              className="w-full py-3 text-brand-muted text-sm hover:text-brand-text-secondary transition-colors"
+              data-testid="restore-purchases"
+              className="block w-fit mx-auto -mt-2 px-3 py-2 text-[0.72rem] text-brand-muted underline hover:text-brand-text-secondary transition-colors"
             >
-              {restoring ? 'Restoring...' : 'Restore Purchases'}
+              {restoring ? 'Checking your purchases…' : 'Already subscribed? Restore Purchases'}
             </button>
           )}
 
@@ -436,10 +447,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
                 // the funnel. Fire-and-forget — never blocks the close action.
                 try {
                   const firstSession = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('onboarding') === '1'
-                  api.post('/api/user/events', {
-                    type: 'paywall_closed_without_subscribe',
-                    metadata: { surface: 'plan_modal', first_session: firstSession, path: typeof window !== 'undefined' ? window.location.pathname : null },
-                  }).catch(() => {})
+                  track('paywall_closed_without_subscribe', { surface: 'plan_modal', first_session: firstSession, path: window.location.pathname })
                 } catch {}
                 onClose()
               }}

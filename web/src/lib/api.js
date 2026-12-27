@@ -29,6 +29,13 @@ function resolveApiBase() {
   return isNative ? 'https://lovetta.ai' : ''
 }
 
+// The journal (lib/track.js) hears about every failed request from here.
+let onApiError = null
+export function setApiErrorListener(fn) { onApiError = fn }
+function reportApiError(method, url, status) {
+  try { onApiError?.({ method, url, status }) } catch { /* never breaks a request */ }
+}
+
 export const API_BASE = resolveApiBase()
 
 export function apiUrl(path = '') {
@@ -149,6 +156,7 @@ export async function authFetch(path, init = {}) {
     response = await run(newToken)
   }
 
+  if (!response.ok) reportApiError(init.method, path, response.status)
   return response
 }
 
@@ -171,6 +179,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config
+    if (!axios.isCancel(error)) reportApiError(originalRequest?.method, originalRequest?.url, error.response?.status)
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true
@@ -203,6 +212,8 @@ api.interceptors.response.use(
 
 export function getErrorMessage(error) {
   if (error.response?.data?.error) return error.response.data.error
+  // No answer at all, or a bare «status code 502»: say it in his words, not the library's (#1863).
+  if (error.isAxiosError || error.request) return error.response ? 'Something went wrong. Please try again.' : 'No connection. Check your internet and try again.'
   if (error.message) return error.message
   return 'Something went wrong'
 }

@@ -36,6 +36,8 @@ router.get('/status', authenticate, async (req, res) => {
       freeTierAvailable,
       // The «taste» half of the test: his messages left in her chat before the paywall (#1772).
       taste: active || freeTierAvailable ? null : await require('./taste').tasteLeft(getPool(), req.userId),
+      // He may choose his girl before paying (#1863): 'first' — not chosen yet, 'again' — may change.
+      pickGirl: active || freeTierAvailable ? null : await require('./free-pick').pickGirl(getPool(), req.userId),
       plan: sub?.plan || null,
       status: sub?.status || null,
       paymentProvider: getPaymentProvider(sub),

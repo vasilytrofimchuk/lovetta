@@ -1,10 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
 import { VOICES } from '../lib/voices';
 import useVoicePreview from '../hooks/useVoicePreview';
 import { playAudio, stopAudio } from '../lib/audioManager';
 import { getAppPageHeight } from '../lib/layout';
+import { track } from '../lib/track';
+import { skipGirlPick } from '../lib/girlPick';
+import { isPaywallError } from '../lib/paywall';
 
 const GRADIENT_COLORS = [
   ['#ec4899', '#8040e0'], ['#f06060', '#ec4899'], ['#6060f0', '#40a0e0'],
@@ -45,7 +49,17 @@ const AGE_FILTERS = [
   { key: '40-50', label: '40-50' },
 ];
 
-const INITIAL_AVATAR_COUNT = 13;
+const INITIAL_AVATAR_COUNT = 14;
+
+// Before he subscribes the server does not write a personality for him: «Imagine» offers these.
+const PERSONALITY_IDEAS = [
+  "She's a witty barista who loves late-night conversations about movies and music. Flirty but thoughtful, she remembers the little things and always knows how to make you smile.",
+  "She's a travel photographer with a hundred stories and a soft spot for quiet evenings. Curious and warm, she asks good questions and really listens to the answers.",
+  "She's a dance teacher with a playful streak. She teases you, laughs easily and turns an ordinary Tuesday into something worth remembering.",
+  "She's a calm, caring nurse who comes home tired and happy to hear about your day. Gentle, honest and affectionate, she makes you feel looked after.",
+  "She's an ambitious lawyer who is all business at work and surprisingly silly with you. Confident, sharp and very loyal.",
+  "She's a painter who sees beauty in odd places. Dreamy and passionate, she likes long talks, old records and slow mornings.",
+];
 
 function getGradient(name) {
   let hash = 0;
@@ -58,6 +72,7 @@ function TemplateCard({ t, onSelect }) {
   const cardRef = useRef(null);
   const [centered, setCentered] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [videoBroken, setVideoBroken] = useState(false); // her photo stays instead
   const active = centered || hovered;
 
   useEffect(() => {
@@ -90,10 +105,12 @@ function TemplateCard({ t, onSelect }) {
       className="relative rounded-2xl overflow-hidden aspect-[3/4] group">
       {t.avatar_url && (
         <img src={t.avatar_url} alt={t.name}
+          onError={() => track('media_load_failed', { source: 'girl_card', template_id: t.id, media_type: 'image' })}
           className="absolute inset-0 w-full h-full object-cover" />
       )}
-      {t.video_url && active && (
+      {t.video_url && active && !videoBroken && (
         <video ref={videoRef} src={t.video_url} muted loop playsInline autoPlay
+          onError={() => { setVideoBroken(true); track('video_failed', { source: 'girl_card', template_id: t.id }); }}
           className="absolute inset-0 w-full h-full object-cover" />
       )}
       {!t.avatar_url && !t.video_url && (
@@ -112,9 +129,22 @@ function TemplateCard({ t, onSelect }) {
   );
 }
 
+function LoadFailed({ onRetry }) {
+  return (
+    <div className="py-6 text-center text-sm text-brand-text-secondary">
+      This didn't load.
+      <button type="button" onClick={onRetry} className="block mx-auto mt-2 text-brand-accent font-medium underline">Try again</button>
+    </div>
+  );
+}
+
 export default function CompanionCreate() {
   const pageHeight = getAppPageHeight();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const first = searchParams.get('first') === '1'; // choosing her before the plans (#1863)
+  const { user } = useAuth();
+  const [unpaid, setUnpaid] = useState(false);
   const { playingId, play: playVoice } = useVoicePreview();
   const [step, setStep] = useState('choose'); // choose, templates, custom, confirm
   const [templates, setTemplates] = useState([]);
@@ -122,9 +152,12 @@ export default function CompanionCreate() {
   const [selected, setSelected] = useState(null);
   const [customName, setCustomName] = useState('');
   const [customPersonality, setCustomPersonality] = useState('');
-  const [customAvatar, setCustomAvatar] = useState(null); // null = initials, string = URL
+  const [customAvatar, setCustomAvatar] = useState(null); // the chosen look (object from the list)
   const [previewAvatar, setPreviewAvatar] = useState(null); // avatar object for video popup
-  const [avatars, setAvatars] = useState([]);
+  const [avatars, setAvatars] = useState(null); // null = loading
+  const [avatarsFailed, setAvatarsFailed] = useState(false);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
+  const [avatarsTry, setAvatarsTry] = useState(0);
   const [customTraits, setCustomTraits] = useState([]);
   const [newTrait, setNewTrait] = useState('');
   const [customVoice, setCustomVoice] = useState('hA4zGnmTwX2NQiTRMt7o');
@@ -143,26 +176,64 @@ export default function CompanionCreate() {
     api.get('/api/app-config').then(({ data }) => setAppConfig(data)).catch(() => {});
   }, []);
 
+  // The page is open before paying. Without a subscription and with nothing left to choose there is
+  // nothing to do here: home shows the plans.
   useEffect(() => {
+    api.get('/api/billing/status').then(({ data }) => {
+      const blocked = !data.hasSubscription && data.freeTierAvailable === false;
+      setUnpaid(blocked);
+      if (blocked && !data.pickGirl) navigate('/', { replace: true });
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => { track('girl_picker_step', { step, first }); setError(null); }, [step]);
+
+  const loadTemplates = useCallback(() => {
+    setTemplatesFailed(false);
     api.get('/api/companions/templates').then(({ data }) => {
       const arr = data.templates || [];
       for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
       setTemplates(arr);
-    }).catch(() => {});
+    }).catch(() => setTemplatesFailed(true));
   }, []);
+  useEffect(() => { loadTemplates(); }, []);
 
   // Fetch custom avatars from DB with filters
   useEffect(() => {
+    let stale = false; // two quick taps on filters: only the last answer counts
     const params = new URLSearchParams();
     if (styleFilter !== 'all') params.set('style', styleFilter);
     if (hairFilter !== 'all') params.set('hair', hairFilter);
     if (skinFilter !== 'all') params.set('skin', skinFilter);
     if (ageFilter !== 'all') params.set('age', ageFilter);
+    setAvatarsFailed(false);
     api.get(`/api/companions/avatars?${params}`).then(({ data }) => {
-      setAvatars(data.avatars || []);
+      if (stale) return;
+      const list = data.avatars || [];
+      setAvatars(list);
       setShowAllAvatars(false);
-    }).catch(() => {});
-  }, [styleFilter, hairFilter, skinFilter, ageFilter]);
+      // A look is always chosen, so a girl never comes out without a face.
+      setCustomAvatar(prev => (prev && list.some(a => a.image_url === prev.image_url)) ? prev : (list[0] || null));
+    }).catch(() => { if (!stale) setAvatarsFailed(true); });
+    return () => { stale = true; };
+  }, [styleFilter, hairFilter, skinFilter, ageFilter, avatarsTry]);
+
+  function resetFilters() {
+    setStyleFilter('all'); setHairFilter('all'); setSkinFilter('all'); setAgeFilter('all');
+  }
+
+  function skip() {
+    skipGirlPick(user?.id);
+    track('girl_picked', { how: 'skipped' });
+    navigate('/', { replace: true });
+  }
+
+  function goBack() {
+    if (step === 'confirm') stopAudio();
+    if (step === 'choose') { if (first) skip(); else navigate('/'); }
+    else if (step === 'confirm') setStep(selected?.from || 'choose');
+    else setStep('choose');
+  }
 
   // Stop audio on unmount
   useEffect(() => () => stopAudio(), []);
@@ -170,19 +241,25 @@ export default function CompanionCreate() {
   function selectSurprise() {
     if (!templates.length) return;
     const random = templates[Math.floor(Math.random() * templates.length)];
-    setSelected({ ...random, isTemplate: true });
+    setSelected({ ...random, isTemplate: true, from: 'choose' });
     setStep('confirm');
-    if (random.demo_audio_url) playAudio(random.demo_audio_url);
+    if (random.demo_audio_url) playAudio(random.demo_audio_url, { meta: { source: 'girl_intro', template_id: random.id } });
   }
 
   function selectTemplate(t) {
-    setSelected({ ...t, isTemplate: true });
+    setSelected({ ...t, isTemplate: true, from: 'templates' });
     setStep('confirm');
-    if (t.demo_audio_url) playAudio(t.demo_audio_url);
+    if (t.demo_audio_url) playAudio(t.demo_audio_url, { meta: { source: 'girl_intro', template_id: t.id } });
   }
 
   async function imaginePersonality() {
     if (imagining) return;
+    setError(null);
+    if (unpaid) {
+      const next = (PERSONALITY_IDEAS.indexOf(customPersonality) + 1) || Math.floor(Math.random() * PERSONALITY_IDEAS.length);
+      setCustomPersonality(PERSONALITY_IDEAS[next % PERSONALITY_IDEAS.length]);
+      return;
+    }
     setImagining(true);
     try {
       const filters = { style: styleFilter, hair: hairFilter, skin: skinFilter, age: ageFilter };
@@ -193,25 +270,27 @@ export default function CompanionCreate() {
       if (data.personality) setCustomPersonality(data.personality);
     } catch (err) {
       // Refused without a subscription (card #538) — say so instead of a button that silently does nothing.
-      if (err.response?.status === 403) setError('Subscribe to let her imagine a personality for you');
+      setError(err.response?.status === 403
+        ? 'Subscribe to let her imagine a personality for you'
+        : "She couldn't think of anything just now. Please try again.");
     }
     setImagining(false);
   }
 
   function submitCustom() {
-    if (!customName.trim() || !customPersonality.trim()) return;
-    const avatarObj = customAvatar ? avatars.find(a => a.image_url === customAvatar) : null;
+    if (!customName.trim() || !customPersonality.trim() || !customAvatar) return;
     setSelected({
       name: customName.trim(),
       personality: customPersonality.trim(),
-      avatar_url: customAvatar,
-      video_url: avatarObj?.video_url || null,
+      avatar_url: customAvatar.image_url,
+      video_url: customAvatar.video_url || null,
       tagline: '',
       traits: customTraits,
       communication_style: 'playful',
-      age: 18,
+      age: null, // she is as old as the look says; the server decides
       voice_id: customVoice,
       isTemplate: false,
+      from: 'custom',
     });
     setStep('confirm');
   }
@@ -227,9 +306,17 @@ export default function CompanionCreate() {
         : { name: selected.name, personality: selected.personality, avatarUrl: selected.avatar_url, videoUrl: selected.video_url, traits: selected.traits, voiceId: selected.voice_id };
 
       const { data } = await api.post('/api/companions', body);
-      navigate(`/chat/${data.companion.id}`, { replace: true });
+      stopAudio();
+      track('girl_picked', {
+        how: selected.from === 'choose' ? 'surprise' : selected.isTemplate ? 'template' : 'custom',
+        template_id: selected.isTemplate ? selected.id : undefined,
+        companion_id: data.companion.id, first,
+      });
+      navigate(`/chat/${data.companion.id}${first ? '?firstSession=1' : ''}`, { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create companion');
+      const reason = err.response?.data?.error;
+      if (isPaywallError(reason)) { navigate('/', { replace: true }); return; }
+      setError(reason || "We couldn't create her just now. Please try again.");
       setCreating(false);
     }
   }
@@ -243,13 +330,7 @@ export default function CompanionCreate() {
       {/* Header */}
       <div className="sticky top-0 z-10 bg-brand-bg/95 backdrop-blur-sm border-b border-brand-border app-page-gutter py-3">
         <div className="w-full flex items-center gap-3">
-          <button onClick={() => {
-            if (step === 'confirm') stopAudio();
-            if (step === 'choose') navigate('/');
-            else if (step === 'confirm' && selected?.isTemplate) setStep('templates');
-            else if (step === 'confirm') setStep('custom');
-            else setStep('choose');
-          }}
+          <button onClick={goBack}
             aria-label="Back"
             title="Back"
             className="text-brand-muted hover:text-brand-text transition-colors">
@@ -258,11 +339,15 @@ export default function CompanionCreate() {
             </svg>
           </button>
           <h1 className="text-lg font-semibold text-brand-text">
-            {step === 'choose' && 'Bring Her to Life'}
+            {step === 'choose' && (first ? 'Choose your girlfriend' : 'Bring Her to Life')}
             {step === 'templates' && 'Choose a Soul'}
             {step === 'custom' && 'Be the Creator'}
             {step === 'confirm' && 'Ready to Awaken'}
           </h1>
+          {first && (
+            <button type="button" onClick={skip} data-testid="girl-pick-skip"
+              className="ml-auto text-sm text-brand-muted hover:text-brand-text underline">Skip</button>
+          )}
         </div>
       </div>
 
@@ -280,7 +365,7 @@ export default function CompanionCreate() {
               className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left">
               <div className="text-2xl mb-2">💜</div>
               <div className="font-semibold text-brand-text">Choose a Soul</div>
-              <div className="text-sm text-brand-text-secondary mt-1">{templates.length} unique souls waiting to be awakened</div>
+              <div className="text-sm text-brand-text-secondary mt-1">{templates.length || 'Many'} unique souls waiting to be awakened</div>
             </button>
             <button onClick={() => setStep('custom')}
               className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left">
@@ -297,14 +382,17 @@ export default function CompanionCreate() {
             {/* Style filter tabs */}
             <div className="flex gap-2 mb-4">
               {[{ key: 'all', label: 'All' }, { key: 'realistic', label: 'Realistic' }, { key: 'anime', label: 'Anime' }].map(f => (
-                <button key={f.key} onClick={() => setTemplateFilter(f.key)}
+                <button key={f.key} onClick={() => { setTemplateFilter(f.key); track('girl_filter', { row: 'templates', value: f.key }); }}
                   className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${templateFilter === f.key ? 'bg-brand-accent text-white' : 'bg-brand-card text-brand-text-secondary hover:text-brand-text'}`}>
                   {f.label}
                 </button>
               ))}
             </div>
+            {templatesFailed && (
+              <LoadFailed onRetry={loadTemplates} />
+            )}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-              {templates.length === 0
+              {templatesFailed ? null : templates.length === 0
                 ? Array.from({ length: 12 }).map((_, i) => (
                     <div key={i} className="rounded-2xl aspect-[3/4] bg-brand-card animate-pulse" />
                   ))
@@ -336,7 +424,7 @@ export default function CompanionCreate() {
                 <div key={row.label} className="flex gap-1.5 mb-1.5 flex-wrap items-center">
                   <span className="text-xs text-brand-muted py-1 w-8">{row.label}</span>
                   {row.filters.map(c => (
-                    <button key={c.key} type="button" onClick={() => row.set(c.key)}
+                    <button key={c.key} type="button" onClick={() => { row.set(c.key); track('girl_filter', { row: row.label.toLowerCase(), value: c.key }); }}
                       className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors ${row.value === c.key ? 'bg-brand-accent text-white' : 'bg-brand-card text-brand-text-secondary hover:bg-brand-accent/20'}`}>
                       {c.label}
                     </button>
@@ -344,33 +432,31 @@ export default function CompanionCreate() {
                 </div>
               ))}
               <div className="h-1" />
-              {(() => {
+              {avatarsFailed && <LoadFailed onRetry={() => setAvatarsTry(n => n + 1)} />}
+              {!avatarsFailed && avatars?.length === 0 && (
+                <div data-testid="looks-empty" className="py-6 text-center text-sm text-brand-text-secondary">
+                  Nobody looks exactly like that yet.
+                  <button type="button" onClick={resetFilters} className="block mx-auto mt-2 text-brand-accent font-medium underline">Show everyone</button>
+                </div>
+              )}
+              {!avatarsFailed && (() => {
+                if (!avatars) return (
+                  <div className="grid grid-cols-5 gap-2">
+                    {Array.from({ length: 10 }).map((_, i) => <div key={i} className="aspect-square rounded-full bg-brand-card animate-pulse" />)}
+                  </div>
+                );
                 const visible = showAllAvatars ? avatars : avatars.slice(0, INITIAL_AVATAR_COUNT);
                 const hasMore = avatars.length > INITIAL_AVATAR_COUNT && !showAllAvatars;
                 return (
                   <div className="grid grid-cols-5 gap-2">
-                    {/* Empty avatar — initials */}
-                    <button type="button" onClick={() => setCustomAvatar(null)}
-                      className={`relative w-full aspect-square rounded-full border-2 transition-colors flex items-center justify-center overflow-hidden ${customAvatar === null ? 'border-brand-accent' : 'border-brand-border hover:border-brand-accent/40'}`}>
-                      {customName.trim() ? (() => {
-                        const [from, to] = getGradient(customName);
-                        return (
-                          <div className="w-full h-full rounded-full flex items-center justify-center text-white font-bold text-lg"
-                            style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}>
-                            {customName.trim()[0].toUpperCase()}
-                          </div>
-                        );
-                      })() : (
-                        <div className="w-full h-full rounded-full bg-brand-card" />
-                      )}
-                    </button>
                     {visible.map(a => (
                       <button key={a.image_url} type="button" onClick={() => {
-                        setCustomAvatar(a.image_url);
+                        setCustomAvatar(a);
+                        track('girl_look_picked', { look_id: a.id, style: a.style, hair: a.hair, skin: a.skin, age: a.age });
                         if (a.video_url) setPreviewAvatar(a);
                         if (a.id) api.post(`/api/companions/avatars/${a.id}/pick`).catch(() => {});
                       }}
-                        className={`relative w-full aspect-square rounded-full overflow-hidden border-2 transition-colors ${customAvatar === a.image_url ? 'border-brand-accent' : 'border-brand-border hover:border-brand-accent/40'}`}>
+                        className={`relative w-full aspect-square rounded-full overflow-hidden border-2 transition-colors ${customAvatar?.image_url === a.image_url ? 'border-brand-accent' : 'border-brand-border hover:border-brand-accent/40'}`}>
                         <img src={a.image_url} alt="" className="w-full h-full object-cover" loading="lazy" />
                         {a.video_url && (
                           <div className="absolute inset-0 flex items-center justify-center">
@@ -413,10 +499,13 @@ export default function CompanionCreate() {
                   className="w-full p-3 pb-10 rounded-lg bg-brand-surface border border-brand-border text-brand-text placeholder:text-brand-muted focus:outline-none focus:border-brand-accent resize-none"
                   maxLength={2000}
                 />
+                {/* Without a subscription it offers ready ideas and never replaces his own words */}
+                {(!unpaid || !customPersonality.trim() || PERSONALITY_IDEAS.includes(customPersonality)) && (
                 <button type="button" onClick={imaginePersonality} disabled={imagining}
                   className="absolute right-2 bottom-2 px-3 py-1 rounded-full bg-brand-accent/15 text-brand-accent text-xs font-medium hover:bg-brand-accent/25 disabled:opacity-50 transition-colors">
-                  {imagining ? '...' : customPersonality.trim() ? 'Improve' : 'Imagine'}
+                  {imagining ? '...' : !customPersonality.trim() ? 'Imagine' : unpaid ? 'Another idea' : 'Improve'}
                 </button>
+                )}
               </div>
             </div>
             <div>
@@ -476,8 +565,13 @@ export default function CompanionCreate() {
                 ))}
               </div>
             </div>
+            {error && (
+              <div className="p-3 rounded-lg bg-brand-error/10 border border-brand-error/30 text-brand-error text-sm text-center">
+                {error}
+              </div>
+            )}
             <button onClick={submitCustom}
-              disabled={!customName.trim() || !customPersonality.trim()}
+              disabled={!customName.trim() || !customPersonality.trim() || !customAvatar}
               className="w-full py-3 rounded-xl bg-brand-accent text-white font-semibold disabled:opacity-40 hover:bg-brand-accent-hover transition-colors">
               Continue
             </button>
@@ -542,7 +636,7 @@ export default function CompanionCreate() {
               <textarea value={selected.personality}
                 onChange={e => setSelected({ ...selected, personality: e.target.value })}
                 rows={4}
-                className="w-full bg-transparent text-sm text-brand-text-secondary focus:outline-none focus:text-brand-text resize-none border-b border-transparent focus:border-brand-accent transition-colors"
+                className="w-full bg-transparent text-base text-brand-text-secondary focus:outline-none focus:text-brand-text resize-none border-b border-transparent focus:border-brand-accent transition-colors"
                 maxLength={2000} />
             </div>
 

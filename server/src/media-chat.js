@@ -127,7 +127,7 @@ function extractTags(description) {
 const BOLD_RE = /lingerie|nightgown|underwear|bikini|swimsuit|towel|robe|\bbed\b|bath|seductive/i;
 
 // Words that make a request specific: a ready photo may stand in only if it was made with all of them.
-const DETAIL_RE = /\b(?:black|white|red|blue|pink|green|yellow|purple|lace|dress|skirt|jeans|shorts|shirt|sweater|hoodie|uniform|kimono|saree|pajamas?|bikini|swimsuit|lingerie|stockings?|heels|boots|glasses|hat|belly|back|feet|legs)\b/gi;
+const DETAIL_RE = /\b(?:black|white|red|blue|pink|green|yellow|purple|lace|dress|mini|skirt|jeans|shorts|shirt|sweater|hoodie|uniform|kimono|saree|pajamas?|bikini|swimsuit|lingerie|stockings?|heels|boots|glasses|hat|belly|back|feet|legs)\b/gi;
 const detailWords = (text) => [...new Set((String(text || '').match(DETAIL_RE) || []).map((w) => w.toLowerCase()))];
 
 /**
@@ -174,15 +174,16 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
-async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0) {
-  const params = [companionId, maxLevel];
+async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags = []) {
+  // Closest to what he asked for first, then the newest (#1863).
+  const params = [companionId, maxLevel, tags];
   let userExclude = '';
   if (userId) {
     params.push(userId);
     userExclude = `AND cm.media_url NOT IN (
       SELECT m.media_url FROM messages m
       JOIN conversations c ON c.id = m.conversation_id
-      WHERE c.user_id = $3 AND m.media_url IS NOT NULL
+      WHERE c.user_id = $4 AND m.media_url IS NOT NULL
     )`;
   }
   const { rows } = await pool.query(
@@ -193,7 +194,7 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0) {
      WHERE uc_self.id = $1 AND cm.media_type = 'image'
        AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $2
      ${userExclude}
-     ORDER BY cm.created_at DESC
+     ORDER BY (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($3::text[])) DESC, cm.created_at DESC
      LIMIT 8`,
     params
   );
@@ -225,10 +226,25 @@ async function checkRateLimit(pool, companionId, type) {
 // A video request has 14 minutes in all (chat-api deadline); the attempts stop a little earlier.
 const VIDEO_BUDGET_MS = 13 * 60 * 1000;
 
-/** A ready photo of her he has not seen, else her portrait; null when she has neither. */
-async function findSparePhoto(pool, companion, userId, level) {
-  return await findAnyGalleryImage(pool, companion.id, userId, level)
-    || (/^https?:\/\//.test(companion.avatar_url || '') && await gate.passed(companion.avatar_url, 'image', pool) ? { media_url: companion.avatar_url } : null);
+/** Whether this picture is already somewhere in his chats. */
+async function alreadySent(pool, userId, url) {
+  if (!userId) return false;
+  const { rows } = await pool.query(
+    `SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.user_id = $1 AND m.media_url = $2 LIMIT 1`, [userId, url]);
+  return rows.length > 0;
+}
+
+/**
+ * A ready photo of her he has not seen (nearest to the request first), else her portrait — once; null
+ * when nothing new is left. `any` — for a video frame, where a picture he knows is still fine.
+ */
+async function findSparePhoto(pool, companion, userId, level, { tags = [], any = false } = {}) {
+  const ready = await findAnyGalleryImage(pool, companion.id, userId, level, tags);
+  if (ready) return ready;
+  const portrait = companion.avatar_url || '';
+  if (!/^https?:\/\//.test(portrait) || !(await gate.passed(portrait, 'image', pool))) return null;
+  return any || !(await alreadySent(pool, userId, portrait)) ? { media_url: portrait } : null;
 }
 
 /**
@@ -294,7 +310,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
       // instead of a promise that nothing keeps.
       // Most girls have no unseen photo at the store level, so her own portrait is the last resort.
-      const spare = await findSparePhoto(pool, companion, opts.userId, level);
+      const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags });
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
       return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo, substitute: true };
@@ -331,7 +347,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
         sourceImage = { id };
       } catch (err) {
         if (rescue.MINOR_REFUSAL_RE.test(String(err.message))) throw err;
-        const spare = await findSparePhoto(pool, companion, opts.userId, level);
+        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, any: true });
         rescue.raise('video-frame', `Для видео не получился исходный кадр (${rescue.failureKind(err)})${spare ? ', взято готовое фото' : ', готового фото нет'}; причина в журнале lovetta.`, 'video source frame is failing');
         if (!spare) throw err;
         sourceImage = spare.id ? spare : null;
@@ -348,6 +364,11 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     }, startedAt + VIDEO_BUDGET_MS);
     if (!videoResult) {
       console.warn(`[media] no video — sending the source photo instead (${description.slice(0, 60)})`);
+      if (await alreadySent(pool, opts.userId, sourceImageUrl)) {
+        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags });
+        if (!spare) return { failed: true, reason: 'generation_error' };
+        sourceImageUrl = spare.media_url;
+      }
       return { url: sourceImageUrl, type: 'image', reused: false, videoFallback: true };
     }
 
@@ -413,6 +434,13 @@ const FAILURE_LINES = {
     romantic:  ["The video didn't come out, love — here's a photo of me instead 💕", "That video didn't come through, so here's a photo instead 🌙"],
     bold:      ["Video didn't come out right — take a photo instead 😏", "The video didn't come through, babe. Photo instead 🔥"],
     shy:       ["The video didn't come out… here's a photo instead 🙈", "My video didn't come through, so here's a photo 💕"],
+  },
+  // He asked for more than her photos show; she dressed up in the nearest thing (#1863). A yes, not a refusal.
+  photo_closest: {
+    playful:   ["That look stays our secret 😘 but I dressed up for you — do you like it?", "I leave a little to your imagination 😜 I picked this one just for you — how do I look?"],
+    romantic:  ["Some things I'd rather let you imagine, love — I put this on for you 💕", "I wanted to look beautiful for you tonight… do you like it? 🌙"],
+    bold:      ["The rest is for your imagination 😏 I wore this one for you — like it?", "You'll have to imagine the rest, babe. How do I look? 🔥"],
+    shy:       ["I'm too shy for that one 🙈 but I dressed up for you… do you like it?", "Um… I picked this one for you instead 💕 is it nice?"],
   },
   // The photo asked for could not be made; another one goes instead — say so (#1476).
   photo_substitute: {
@@ -542,6 +570,7 @@ function mediaFollowUpReason(mediaResult) {
   if (!mediaResult || !mediaResult.url) return null;
   if (mediaResult.videoFallback) return 'video_as_photo';
   if (mediaResult.downgradedFromVideo) return 'video_later';
+  if (mediaResult.closest) return 'photo_closest';
   if (mediaResult.substitute) return 'photo_substitute';
   return null;
 }

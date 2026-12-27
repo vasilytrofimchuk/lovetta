@@ -1,7 +1,7 @@
 import { APP_STORE_URL, storeSubscriptionsUrl } from '../lib/appStore'
 import LeavingSheet from '../components/LeavingSheet'
 import { useState, useEffect } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../components/Toast'
 import api, { getErrorMessage } from '../lib/api'
@@ -67,6 +67,10 @@ export default function Pricing() {
       </div>
     )
   }
+
+  // Nothing is open without a plan: home knows what comes first — choosing a girl, three messages
+  // with her, or the plans (#1863). A newcomer sent straight here would miss the first two.
+  if (subscription && !isActive && subscription.freeTierAvailable === false) return <Navigate to="/" replace />
 
   if (onboarding) {
     return (

@@ -9,10 +9,11 @@ const { requestPlatform, getTextLevel, getImageLevel } = require('./content-leve
 const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
-const { logEvent, EVENT_TYPES } = require('./events');
+const { logEvent, EVENT_TYPES, CLIENT_STEPS } = require('./events');
 const { hasConsent, setConsent } = require('./ai-consent');
 const { detectPlatform } = require('./content-levels');
 const { validTimezone } = require('./engagement');
+const { reportPayerTrouble } = require('./payer-trouble');
 
 const router = Router();
 
@@ -33,31 +34,50 @@ const CLIENT_EMITTABLE_EVENTS = new Set([
   EVENT_TYPES.CANCEL_REASON,
   EVENT_TYPES.CANCEL_SCREEN_KEPT,
   EVENT_TYPES.CANCEL_SCREEN_CONTINUED,
+  EVENT_TYPES.RESTORE_RESULT,
+  // Every step on the screens (#1863) — batched by web/src/lib/track.js.
+  ...CLIENT_STEPS,
 ]);
 
+const MAX_EVENTS_PER_CALL = 50;
+
+/** Cap each string field to 256 chars, 20 keys at most; nested values are dropped. */
+function trimMetadata(metadata) {
+  const trimmed = {};
+  if (!metadata || typeof metadata !== 'object') return trimmed;
+  for (const [k, v] of Object.entries(metadata).slice(0, 20)) {
+    if (typeof v === 'string') trimmed[k.slice(0, 64)] = v.slice(0, 256);
+    else if (v === null || ['number', 'boolean'].includes(typeof v)) trimmed[k.slice(0, 64)] = v;
+  }
+  return trimmed;
+}
+
 // -- POST /api/user/events --------------------------------
-// Client-side event hook (e.g. PlanModal "Skip for now"). Whitelisted types
-// only — the user has no business writing arbitrary funnel rows.
+// Client-side event hook: one `{type, metadata}`, or a batch
+// `{events: [{type, metadata, agoMs}]}` from the step journal. Whitelisted types
+// only — the user has no business writing arbitrary funnel rows. In a batch an
+// unknown type is skipped, so an old server never loses the rest of the steps.
 router.post('/events', authenticate, async (req, res) => {
-  const { type, metadata } = req.body || {};
-  if (!type || !CLIENT_EMITTABLE_EVENTS.has(type)) {
+  const batch = Array.isArray(req.body?.events) ? req.body.events.slice(0, MAX_EVENTS_PER_CALL) : null;
+  if (!batch && !CLIENT_EMITTABLE_EVENTS.has(req.body?.type)) {
     return res.status(400).json({ error: 'event type not allowed' });
   }
-  const safeMetadata = (metadata && typeof metadata === 'object') ? metadata : {};
-  // Trim metadata: cap each string field to 256 chars, max 20 keys.
-  const trimmed = {};
-  let kept = 0;
-  for (const [k, v] of Object.entries(safeMetadata)) {
-    if (kept >= 20) break;
-    if (typeof v === 'string') trimmed[k] = v.slice(0, 256);
-    else if (v === null || ['number', 'boolean'].includes(typeof v)) trimmed[k] = v;
-    kept++;
-  }
   // Where it happened is decided here, not by the client: app_store / play_store / web.
-  const platform = detectPlatform(req);
-  trimmed.platform = platform === 'appstore' ? 'ios' : platform === 'playstore' ? 'android' : 'web';
-  await logEvent(req.userId, type, trimmed);
-  res.json({ ok: true });
+  const detected = detectPlatform(req);
+  const platform = detected === 'appstore' ? 'ios' : detected === 'playstore' ? 'android' : 'web';
+  const accepted = (batch || [req.body]).filter((e) => e && CLIENT_EMITTABLE_EVENTS.has(e.type));
+  const now = Date.now();
+  const failed = [];
+  for (const e of accepted) {
+    // The phone's own clock is not trusted, only how long ago the step was.
+    const ago = Number(e.agoMs);
+    const at = Number.isFinite(ago) && ago > 0 ? new Date(now - Math.min(ago, 24 * 3600 * 1000)) : null;
+    const metadata = { ...trimMetadata(e.metadata), platform };
+    await logEvent(req.userId, e.type, metadata, at);
+    if (['media_load_failed', 'video_failed', 'voice_failed', 'girl_create_failed'].includes(e.type)) failed.push({ type: e.type, metadata });
+  }
+  res.json({ ok: true, accepted: accepted.length });
+  for (const f of failed) reportPayerTrouble(req.userId, f.type, f.metadata).catch(() => {});
 });
 
 // -- AI data sharing consent (#1482) ----------------------

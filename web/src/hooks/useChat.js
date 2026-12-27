@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import api, { authFetch, getResponseErrorMessage } from '../lib/api';
 import { isPaywallError } from '../lib/paywall';
+import { track } from '../lib/track';
 import { maybeAskForReview } from '../lib/review';
 
 const TIP_PROMO_MESSAGES = [
@@ -183,6 +184,7 @@ export default function useChat(companionId) {
 
   /** Today's photo: her message appears at once, the picture follows. */
   async function takeDailyPhoto() {
+    track('photo_button_tapped', { companion_id: companionId, button: 'daily' });
     try {
       const { data } = await api.post(`/api/chat/${companionId}/daily-photo`, {});
       setMessages(prev => [...prev, data.message]);
@@ -203,6 +205,8 @@ export default function useChat(companionId) {
     abortRef.current = controller;
 
     let pendingDone = null;
+    const kind = url.split('/').pop();
+    const failed = (reason) => track('message_failed', { companion_id: companionId, kind, reason });
 
     function resetStreamingState() {
       setStreamingText('');
@@ -223,6 +227,7 @@ export default function useChat(companionId) {
       });
 
       if (!response.ok) {
+        failed(`http_${response.status}`);
         if (response.status === 401) {
           setError('Your session expired. Please sign in again.');
         } else {
@@ -314,6 +319,7 @@ export default function useChat(companionId) {
                 created_at: new Date().toISOString(),
               });
             } else if (event.type === 'error') {
+              failed(event.code || 'reply_failed');
               if (isPaywallError(event.code)) {
                 setError(event.code);
               } else {
@@ -325,6 +331,7 @@ export default function useChat(companionId) {
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
+        failed('connection_lost');
         setError('Connection lost. Please try again.');
       }
     }
@@ -423,6 +430,7 @@ export default function useChat(companionId) {
 
   const sendMessage = useCallback(async (content) => {
     if (!content.trim() || streaming) return;
+    track('message_sent', { companion_id: companionId, length: content.trim().length });
 
     const userMsg = {
       id: 'temp-' + Date.now(),
@@ -444,6 +452,7 @@ export default function useChat(companionId) {
 
   const requestMedia = useCallback(async () => {
     if (streaming) return;
+    track('photo_button_tapped', { companion_id: companionId, button: 'photo' });
     await processSSE(`/api/chat/${companionId}/request-media`, {});
   }, [companionId, streaming]);
 

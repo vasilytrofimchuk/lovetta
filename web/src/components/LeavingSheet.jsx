@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../lib/api';
+import { track, trackNow } from '../lib/track';
 import { storeSubscriptionsUrl, storeName } from '../lib/appStore';
 
 // Shown on «Manage Subscription» before the store's page (#1478): what stays with her and one
@@ -14,7 +15,6 @@ export const CANCEL_REASONS = [
   ['other', 'Something else'],
 ];
 
-const track = (type, metadata) => api.post('/api/user/events', { type, metadata }).catch(() => {});
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export default function LeavingSheet({ subscription, onClose }) {
@@ -36,7 +36,7 @@ export default function LeavingSheet({ subscription, onClose }) {
   };
   const leave = async () => {
     // Give the event a moment to leave before the page does; never hold him longer than that.
-    await Promise.race([track('cancel_screen_continued', { reason }), new Promise((r) => setTimeout(r, 600))]);
+    await Promise.race([trackNow('cancel_screen_continued', { reason }), new Promise((r) => setTimeout(r, 600))]);
     window.location.href = storeSubscriptionsUrl();
     onClose();
   };

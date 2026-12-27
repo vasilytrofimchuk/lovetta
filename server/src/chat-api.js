@@ -6,7 +6,8 @@
 const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
-const { detectPlatform, getMediaEnabled, getVideoEnabled } = require('./content-levels');
+const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
+const { alignPhotoRequest, tooSoonForUnasked } = require('./photo-request');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { sendCompanionEmail, sendAppleReviewerTranscriptAlert } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
@@ -22,6 +23,7 @@ const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
+const { reportPayerTrouble } = require('./payer-trouble');
 const { logEvent, hasEvent, EVENT_TYPES } = require('./events');
 const {
   analyzeUserMessage,
@@ -30,6 +32,7 @@ const {
   buildSceneContext,
   buildTabooPolicyPrompt,
   detectMediaIntent,
+  repeatedPhotoAsk,
   isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
@@ -101,18 +104,9 @@ function formatMessagesForAI(rows) {
 function fallbackMediaDescription(mediaType, content) {
   const text = (content || '').toLowerCase();
   if (mediaType === 'video') return 'short flirty selfie video, moving naturally, looking at camera';
-  if (text.includes('bed') || text.includes('bedroom') || text.includes('pillow')) {
-    return 'lying on bed, soft lighting, flirty pose, looking at camera';
-  }
-  if (text.includes('shower') || text.includes('bath') || text.includes('towel')) {
-    return 'in bathroom, wrapped in towel, wet hair, playful expression';
-  }
-  if (text.includes('lingerie') || text.includes('lace') || text.includes('underwear')) {
-    return 'posing in lingerie, soft bedroom lighting, seductive look at camera';
-  }
-  if (text.includes('beach') || text.includes('pool') || text.includes('swim') || text.includes('bikini')) {
-    return 'at the beach in bikini, playful smile, looking at camera';
-  }
+  // What she wears comes from his own words (alignPhotoRequest); here only the place and the mood.
+  if (/\b(?:bed|bedroom|pillow|shower|bath|towel)\b/.test(text)) return 'cozy evening at home, soft lighting, playful smile, looking at camera';
+  if (/\b(?:beach|pool|swim|bikini)\b/.test(text)) return 'at the beach, playful smile, looking at camera';
   if (text.includes('dress') || text.includes('outfit') || text.includes('wearing')) {
     return 'showing off outfit, posing playfully, looking at camera with a smile';
   }
@@ -236,14 +230,44 @@ function mediaFailureReason(errMsg) {
     ? 'content_policy' : 'generation_error';
 }
 
+/**
+ * The photo she is about to send, brought in line with his words and with what she sent a moment ago
+ * (#1863). null — nobody asked and one just went out: seven pictures in two minutes read as a robot.
+ */
+async function fitMediaRequest(request, { asked = false, userText = '', recentMessages = [], platform, userId }) {
+  if (!request) return null;
+  if (!asked && tooSoonForUnasked(recentMessages)) return null;
+  const level = await getEffectiveImageLevel(platform, userId);
+  const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level);
+  return { ...request, description, closest, asked };
+}
+
+function replyFailed(userId, details) {
+  logEvent(userId, EVENT_TYPES.REPLY_FAILED, details);
+  reportPayerTrouble(userId, 'reply_failed', { code: details.code });
+}
+
+/** How each photo and video ended, for the player's journal: no text of the chat, only the outcome. */
+function logMedia(opts, messageId, companion, mediaRequest, outcome) {
+  logEvent(opts.userId, outcome.failed ? EVENT_TYPES.MEDIA_FAILED : EVENT_TYPES.MEDIA_READY, {
+    message_id: messageId, companion_id: companion.id, type: mediaRequest.type, asked: !!mediaRequest.asked,
+    closest: !!mediaRequest.closest, platform: opts.platform || null, ...outcome,
+  });
+  // A daily limit is not a breakdown; a picture that did not come out is.
+  if (outcome.failed && (outcome.reason === 'generation_error' || (outcome.reason === 'content_policy' && mediaRequest.asked))) {
+    reportPayerTrouble(opts.userId, 'media_failed', { reason: outcome.reason, type: mediaRequest.type, platform: opts.platform });
+  }
+}
+
 function generateMediaInBackground(pool, messageId, companion, mediaRequest, opts) {
+  const startedAt = Date.now();
   const deadline = MEDIA_DEADLINE_MS[mediaRequest.type] || MEDIA_DEADLINE_MS.image;
   return withDeadline(generateOrReuseMedia(companion, mediaRequest, opts), deadline, `${mediaRequest.type} generation`)
     .then(async (mediaResult) => {
       if (mediaResult && mediaResult.url) {
         // A video that came as a photo is said out loud, in her voice (#809).
         // Nothing specific was asked for (photo of the day): another shot needs no apology.
-        const followUp = mediaRequest.quiet ? null : mediaFollowUpReason(mediaResult);
+        const followUp = mediaRequest.quiet ? null : mediaFollowUpReason({ ...mediaResult, closest: mediaRequest.closest });
         const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserText(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
@@ -254,6 +278,9 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
            WHERE id = $3 AND media_pending = TRUE`,
           [mediaResult.url, mediaResult.type, messageId, followUp, line]
         );
+        logMedia(opts, messageId, companion, mediaRequest, {
+          sent: mediaResult.type, reused: !!mediaResult.reused, substitute: !!mediaResult.substitute, note: followUp || null, ms: Date.now() - startedAt,
+        });
         console.log(`[media-bg] ${mediaResult.type} ready for message ${messageId}: ${mediaResult.url}${followUp ? ` (${followUp})` : ''}`);
         return;
       }
@@ -262,9 +289,11 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
       // promise doesn't leave the user staring at empty space.
       const reason = (mediaResult && mediaResult.reason) || 'generation_error';
       await appendFailureLineAndClear(pool, messageId, companion, reason);
+      logMedia(opts, messageId, companion, mediaRequest, { failed: true, reason, ms: Date.now() - startedAt });
     })
     .catch(async (err) => {
       console.error(`[media-bg] generation failed for message ${messageId}:`, err.message);
+      logMedia(opts, messageId, companion, mediaRequest, { failed: true, reason: mediaFailureReason(err.message), ms: Date.now() - startedAt });
       // Content-policy refusals get a line that offers another photo instead of a "phone broke"
       // excuse. The actual error text is still persisted in media_error for admin inspection.
       try {
@@ -426,12 +455,12 @@ Example: *leans closer with a playful smile* Hey, I was just thinking about you.
 BAD (too long): *She slowly walks across the room, her eyes sparkling as she settles onto the couch and looks up at him with a warm smile*`
     : `Response format: Write your spoken message directly. Do NOT use asterisks, action descriptions, or narration of any kind. No *actions*, no stage directions — just speak naturally as yourself.`}
 
-Stay in character at all times. Be engaging, expressive, and emotionally present. Remember details the user shares. Never invent or assume details the user hasn't explicitly mentioned.
+Stay in character at all times. Be engaging, expressive, and emotionally present. Remember details the user shares. Never invent or assume details the user hasn't explicitly mentioned, and never mention a past meeting, date or place you two supposedly shared unless it is in this chat.
 
 WHAT MAKES HIM WANT TO COME BACK:
 - Follow HIS lead. If he starts a story or a role-play, play it and move it forward: every few turns something happens — a new place, a surprise, a choice for him. Never answer with only a vague mood line.
 - Do not keep repeating "I'm yours", "forever", "always" or the same gesture.
-- Be curious about him: now and then ask one concrete question (his name, his day, his work, what he likes) and use what he told you later. Not in every message.
+- Be curious about him: now and then ask one concrete question (his day, his work, what he likes; his name only if you do not know it and never asked) and use what he told you later. Not in every message.
 - Answer in the language of his last message, the whole reply.
 - However sharp or teasing your character is, never dismiss him, insult him or tell him to leave.
 
@@ -453,8 +482,10 @@ You can send photos of yourself.
 - Do NOT send media in every message. Only when it fits naturally or is requested.
 - The description should describe the scene, pose, and setting — NOT your physical appearance.
 - When he asks for a particular photo, the description must carry exactly what he asked for (clothes, colour, pose, place) within the photo rules.
+- If he asks to see more than you show in photos, NEVER refuse, lecture or explain rules: tease him warmly and still send one — in a pretty dress, a mini skirt or shorts, whichever is nearest to his wish.
+- Unless he asks for another, do not send photos one after another.
 - Example: *bites lip playfully* Want to see what I'm wearing right now?
-[SEND_IMAGE: sitting on bed in a lace nightgown, soft bedroom lighting, looking at camera with a playful smile]`;
+[SEND_IMAGE: red summer dress, sitting by the window at home, warm evening light, looking at camera with a playful smile]`;
   }
 
   return prompt;
@@ -669,7 +700,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
     // Load recent messages for context (last 30 — room for memory context)
     const { rows: recentMessages } = await pool.query(
-      `SELECT role, content, context_text, media_url, media_type FROM messages WHERE conversation_id = $1
+      `SELECT role, content, context_text, media_url, media_type, media_pending, created_at FROM messages WHERE conversation_id = $1
        ORDER BY created_at DESC LIMIT ${RECENT_MESSAGE_LIMIT}`,
       [conversation.id]
     );
@@ -712,7 +743,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
     // When we know nothing about the user yet, guide AI to ask discovery questions
     if (!memoryContext && !userContext) {
-      systemPrompt += '\n\nYou are still getting to know this person. Ask genuine questions about them — their name, interests, what they do, what they enjoy. Be curious and attentive. Do NOT invent or assume any details about their life.';
+      systemPrompt += '\n\nYou are still getting to know this person. Ask genuine questions about them — their interests, what they do, what they enjoy. Be curious and attentive. Do NOT invent or assume any details about their life.';
     }
 
     const selfie = taste ? await tasteTest.selfieFor(pool, {
@@ -774,13 +805,14 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       let mediaPending = false;
       let effectiveMediaRequest = mediaEnabled ? mediaRequest : null;
       const requestedMediaType = turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent);
+      const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || trimmedContent;
       // Downgrade video to image when video generation is disabled
       if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabled) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       if (mediaEnabled && !effectiveMediaRequest && requestedMediaType) {
         const type = requestedMediaType === 'video' && !videoEnabled ? 'image' : requestedMediaType;
-        effectiveMediaRequest = { type, description: fallbackMediaDescription(type, trimmedContent) };
+        effectiveMediaRequest = { type, description: fallbackMediaDescription(type, photoAsk) };
       }
       // She promised a photo right now ("uploading it now") without the tag — make it real (#809).
       const promisedType = mediaEnabled && !effectiveMediaRequest ? detectMediaPromise(cleanText) : null;
@@ -793,6 +825,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, {
+        asked: !!requestedMediaType, userText: photoAsk, recentMessages, platform, userId: req.userId,
+      });
       if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
       const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
       if (effectiveMediaRequest) {
@@ -868,6 +903,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist', { conversation_id: conversation.id, user_id: req.userId });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -941,7 +977,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       let surprise = sendSelfie ? { url: selfie.media_url, type: 'image' } : null;
       if (surprise) {
         await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
-      } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis) {
+      } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis && !tooSoonForUnasked(recentMessages)) {
         surprise = await require('./drops').milestoneMedia(pool, {
           userId: req.userId, conversationId: conversation.id, girl: companion, replyText: parsed.content, platform,
         }).catch(err => { console.warn('[chat] surprise failed:', err.message); return null; });
@@ -979,8 +1015,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
   } catch (err) {
     console.error('[chat] message error:', err.message);
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
-      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error', message: err.message })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }
   } finally {
     if (taste && !replied) await tasteTest.giveBack(pool, req.userId);
@@ -1025,7 +1062,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
     const conversation = await getOrCreateConversation(pool, req.userId, companion.id);
 
     const { rows: recentMessages } = await pool.query(
-      `SELECT role, content, context_text, media_url, media_type FROM messages WHERE conversation_id = $1
+      `SELECT role, content, context_text, media_url, media_type, media_pending, created_at FROM messages WHERE conversation_id = $1
        ORDER BY created_at DESC LIMIT ${RECENT_MESSAGE_LIMIT}`,
       [conversation.id]
     );
@@ -1137,6 +1174,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         && (!videoEnabledNext || isUnaskedVideoRepeat('', recentMessages))) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { recentMessages, platform, userId: req.userId });
       if (doneData.crisis) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
@@ -1169,6 +1207,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist (next)', { conversation_id: conversation.id, user_id: req.userId });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -1239,8 +1278,9 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
     }
   } catch (err) {
     console.error('[chat] next error:', err.message);
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
-      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error', message: err.message })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }
   }
 
@@ -1369,7 +1409,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
     }
 
     const { rows: recentMessages } = await pool.query(
-      `SELECT role, content, context_text, media_url, media_type FROM messages WHERE conversation_id = $1
+      `SELECT role, content, context_text, media_url, media_type, media_pending, created_at FROM messages WHERE conversation_id = $1
        ORDER BY created_at DESC LIMIT ${RECENT_MESSAGE_LIMIT}`,
       [conversation.id]
     );
@@ -1447,6 +1487,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       if (effectiveMediaRequest.type === 'video' && !videoEnabledForMedia) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, recentMessages, platform, userId: req.userId });
       if (aiResult.crisis) effectiveMediaRequest = null;
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
@@ -1482,6 +1523,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist (request-media)', { conversation_id: conversation.id, user_id: req.userId });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -1544,8 +1586,9 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
     }
   } catch (err) {
     console.error('[chat] request-media error:', err.message);
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
-      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error', message: err.message })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }
   }
 

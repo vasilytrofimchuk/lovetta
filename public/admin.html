@@ -343,7 +343,8 @@
 
     <!-- Users Tab -->
     <div id="tab-users" class="tab-content">
-      <div class="tab-header"><h2>Users</h2><button class="refresh-btn" onclick="loadUsers()">↻ Refresh</button></div>
+      <div class="tab-header"><h2>Users</h2><button class="refresh-btn" onclick="showCancellations()">Last steps before cancelling</button><button class="refresh-btn" onclick="loadUsers()">↻ Refresh</button></div>
+      <div id="user-steps" style="display:none;margin-bottom:16px;padding:14px 16px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;"></div>
       <div class="search-bar" style="display:flex;gap:8px;align-items:center;">
         <input type="text" id="user-search" placeholder="Search by email or name..." onkeydown="if(event.key==='Enter'){userPage=1;loadUsers();}">
         <select id="user-platform-filter" onchange="userPage=1;loadUsers();" style="padding:8px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:0.85rem;cursor:pointer;">
@@ -1124,12 +1125,48 @@
             '<td title="' + esc(srcTitle) + '">' + src + '</td>' +
             '<td class="mono">' + fmtDate(r.created_at) + '</td>' +
             '<td class="mono">' + timeAgo(r.last_activity) + '</td>' +
-            '<td><button onclick="deleteUser(\'' + esc(r.id) + '\', \'' + esc(r.email || '') + '\')" title="Delete" style="padding:2px 6px;background:var(--bg3);color:var(--error);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:12px;line-height:1;">✕</button></td>' +
+            '<td style="white-space:nowrap;"><button onclick="showTimeline(\'' + esc(r.id) + '\')" title="Step by step" style="padding:2px 6px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:12px;line-height:1;margin-right:4px;">☰</button><button onclick="deleteUser(\'' + esc(r.id) + '\', \'' + esc(r.email || '') + '\')" title="Delete" style="padding:2px 6px;background:var(--bg3);color:var(--error);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-size:12px;line-height:1;">✕</button></td>' +
           '</tr>';
         }).join('');
         document.getElementById('user-rows').innerHTML = rows ||
           '<tr><td colspan="13" class="empty-row">No users yet</td></tr>';
         renderPagination('user-pagination', data.total || 0, data.page || 1, data.limit || 50, 'loadUsers');
+      });
+    }
+
+    function openSteps(title, html) {
+      var box = document.getElementById('user-steps');
+      box.innerHTML = '<div style="display:flex;justify-content:space-between;margin-bottom:8px;"><b>' + esc(title) + '</b>' +
+        '<button class="refresh-btn" onclick="document.getElementById(\'user-steps\').style.display=\'none\'">Close</button></div>' +
+        '<div style="max-height:60vh;overflow:auto;">' + (html || 'Nothing yet') + '</div>';
+      box.style.display = 'block';
+      box.scrollIntoView({ block: 'nearest' });
+    }
+
+    var STEP_TROUBLE = /failed|error|blocked/;
+    function showTimeline(id) {
+      apiFetch('/api/admin/users/' + id + '/timeline?limit=300').then(function(data) {
+        var rows = (data.steps || []).map(function(s) {
+          var meta = Object.keys(s.meta || {}).filter(function(k) { return s.meta[k] !== null && s.meta[k] !== ''; }).map(function(k) {
+            var v = s.meta[k];
+            return k + '=' + (typeof v === 'object' ? JSON.stringify(v) : v);
+          }).join(' · ');
+          return '<tr' + (STEP_TROUBLE.test(s.what) || (s.meta || {}).media_error ? ' style="color:var(--error);"' : '') + '>' +
+            '<td class="mono" style="white-space:nowrap;">' + esc(new Date(s.at).toLocaleString()) + '</td>' +
+            '<td style="white-space:nowrap;">' + (s.kind === 'billing' ? '💳 ' : s.kind === 'message' ? '💬 ' : '') + esc(s.what) + '</td>' +
+            '<td style="word-break:break-word;">' + esc(meta) + '</td></tr>';
+        }).join('');
+        openSteps('Step by step, newest first', rows && '<table><tbody>' + rows + '</tbody></table>');
+      });
+    }
+
+    function showCancellations() {
+      apiFetch('/api/admin/cancellations').then(function(data) {
+        openSteps('Last steps before cancelling', (data.cancellations || []).map(function(c) {
+          return '<details style="margin-bottom:8px;"><summary style="cursor:pointer;">' + esc(new Date(c.at).toLocaleString()) + ' · ' + esc(c.email || c.userId) +
+            ' · ' + esc(c.plan || '') + ' ' + esc(c.reason || '') + '</summary><pre class="mono" style="white-space:pre-wrap;margin:6px 0 0 16px;">' +
+            esc((c.steps || []).join('\n')) + '</pre></details>';
+        }).join(''));
       });
     }
 

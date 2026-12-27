@@ -8,14 +8,15 @@
 
 const { getPool } = require('./db');
 
-async function logEvent(userId, eventType, metadata = {}) {
+/** `at` — when it happened, for steps the app sends a moment later; now by default. */
+async function logEvent(userId, eventType, metadata = {}, at = null) {
   if (!userId || !eventType) return;
   const pool = getPool();
   if (!pool) return;
   try {
     await pool.query(
-      `INSERT INTO user_events (user_id, event_type, metadata) VALUES ($1, $2, $3)`,
-      [userId, eventType, JSON.stringify(metadata)]
+      `INSERT INTO user_events (user_id, event_type, metadata, created_at) VALUES ($1, $2, $3, COALESCE($4, NOW()))`,
+      [userId, eventType, JSON.stringify(metadata), at]
     );
   } catch (err) {
     console.warn('[events] logEvent failed:', err.message);
@@ -75,6 +76,21 @@ const EVENT_TYPES = {
   SUBSCRIPTION_CANCELLED: 'subscription_cancelled',
   SUBSCRIPTION_UNCANCELLED: 'subscription_uncancelled',
   RETENTION_TOUCH_SENT: 'retention_touch_sent',
+  // Every step of his way (#1863): what she sent and what went wrong, written by the server…
+  MEDIA_READY: 'media_ready',
+  MEDIA_FAILED: 'media_failed',
+  REPLY_FAILED: 'reply_failed',
+  RESTORE_RESULT: 'restore_result',
 };
 
-module.exports = { logEvent, hasEvent, EVENT_TYPES };
+/** …and by the app itself (web/src/lib/track.js). Never the text of a message. */
+const CLIENT_STEPS = [
+  'screen_view', 'app_opened', 'app_left', 'app_returned',
+  'message_sent', 'message_failed', 'photo_button_tapped',
+  'media_shown', 'media_load_failed', 'media_opened', 'video_played', 'video_failed',
+  'voice_tapped', 'voice_played', 'voice_failed',
+  'girl_picker_step', 'girl_picked', 'girl_look_picked', 'girl_filter', 'girl_create_failed',
+  'button_tapped', 'api_error', 'client_error',
+];
+
+module.exports = { logEvent, hasEvent, EVENT_TYPES, CLIENT_STEPS };

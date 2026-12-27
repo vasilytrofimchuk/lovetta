@@ -4,7 +4,7 @@ const { BASE, createTestUser } = require('./helpers');
 const { insideTheApp } = require('./native-app');
 
 test.use({ viewport: { width: 390, height: 844 } });
-const PHOTO = '/assets/brand/logo.png';
+const PHOTO = '/assets/brand/icon-512.png';
 const plans = (page) => page.getByRole('button', { name: 'Restore Purchases' });
 
 async function openApp(page, request, { taste, left = 3 }) {
@@ -49,7 +49,7 @@ test('her chat opens first; after the third reply the plans open and stay', asyn
     await expect(page.getByText(`reply ${n}`)).toBeVisible();
   }
   for (const name of ['Voice input', 'Enable auto-play audio']) await expect(page.getByRole('button', { name })).toHaveCount(0);
-  await expect(page.locator(`img[src*="logo.png"]`)).toHaveCount(2);
+  await expect(page.locator(`img[src*="icon-512.png"]`)).toHaveCount(2);
   await expect(plans(page), 'time to look at the selfie').toBeHidden();
   await page.getByRole('button', { name: 'Play audio' }).last().click();
   await page.waitForTimeout(9500);
@@ -74,4 +74,17 @@ test('the other half meets the plans at once', async ({ page, request }) => {
   await openApp(page, request, { taste: false });
   await expect(plans(page)).toBeVisible();
   await expect(page.locator('textarea')).toHaveCount(0);
+});
+
+test('a voice file that would not play is asked for again on the next tap (#1863)', async ({ page, request }) => {
+  let asked = 0;
+  await page.route('**/api/chat/tts', (r) => { asked += 1; return r.fulfill({ json: { audioUrl: `/audio/none-${asked}.mp3` } }); });
+  await openApp(page, request, { taste: true });
+  const play = page.getByRole('button', { name: 'Play audio' }).last();
+  await play.click();
+  await expect.poll(() => asked).toBe(1);
+  await expect(play).toBeEnabled();
+  await page.waitForTimeout(500);
+  await play.click();
+  await expect.poll(() => asked).toBe(2);
 });

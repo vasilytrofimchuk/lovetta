@@ -83,8 +83,8 @@ test('demo: Google Ads compliance settings', async ({ page, request }) => {
   const config = await configRes.json();
   expect(config.mediaEnabled).toBe(true);
   expect(config.videoEnabled).toBe(false);
-  expect(config.avatarAgeFilter).toBe(false);
-  expect(config.avatarSkinFilter).toBe(false);
+  expect(config.avatarAgeFilter).toBe(true);
+  expect(config.avatarSkinFilter).toBe(true);
 
   // ─── Part 3: Signup + Companion Creation ──────────────────
   await signupViaUI(page);

@@ -6,7 +6,7 @@ const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
 
-const PORT_FILE = path.join(__dirname, '.test-port');
+const PORT_FILE = process.env.E2E_PORT_FILE || path.join(__dirname, '.test-port');
 
 module.exports = async function globalTeardown() {
   const server = globalThis.__SERVER_PROCESS__;
