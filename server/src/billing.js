@@ -403,7 +403,7 @@ Response format: Always start with a brief action or emotional context in *aster
       const result = await chatCompletion(systemPrompt, [
         { role: 'user', content: `[The user just sent you a generous gift to support you. React in your own unique way. Be ${mood}. You MUST start with a brief action in *asterisks* like *throws arms around you* then your message. Write 2-3 sentences max. Thank him warmly in YOUR voice and style. Do NOT mention specific money amounts. Stay fully in character.]` },
       ], { model: tipModel });
-      msg = result.content;
+      msg = require('./media-chat').parseMediaTags(result.content).cleanText || fallbackMsg;
     } catch (err) {
       console.warn('[billing] AI thank-you generation failed, using fallback:', err.message);
       msg = fallbackMsg;

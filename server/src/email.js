@@ -501,12 +501,13 @@ This conversation is happening via email. Keep responses natural but don't menti
     return;
   }
 
-  if (!aiResult || !aiResult.content) return;
+  const reply = require('./media-chat').parseMediaTags(aiResult?.content || '').cleanText;
+  if (!reply) return;
 
   // Parse and save assistant message
-  const match = aiResult.content.match(/^\*([^*]+)\*/);
+  const match = reply.match(/^\*([^*]+)\*/);
   const contextText = match ? match[1].trim() : null;
-  const content = match ? aiResult.content.slice(match[0].length).trim() : aiResult.content;
+  const content = match ? reply.slice(match[0].length).trim() : reply;
 
   await pool.query(
     'INSERT INTO messages (conversation_id, role, content, context_text) VALUES ($1, $2, $3, $4)',
@@ -528,7 +529,7 @@ This conversation is happening via email. Keep responses natural but don't menti
     companionName: companion.name,
     companionId: companion.id,
     toEmail: userEmail,
-    messageContent: aiResult.content,
+    messageContent: reply,
     conversationId: conversation.id,
     inReplyTo: userMsgId,
   });
@@ -539,7 +540,7 @@ This conversation is happening via email. Keep responses natural but don't menti
       await pool.query(
         `INSERT INTO companion_emails (user_id, companion_id, direction, from_address, to_address, subject, body_text, message_id)
          VALUES ($1, $2, 'outbound', $3, $4, $5, $6, $7)`,
-        [userId, companion.id, companionAddr, userEmail, companion.name, (aiResult.content || '').replace(/^\*[^*]+\*\s*/, ''), sentMsgId]
+        [userId, companion.id, companionAddr, userEmail, companion.name, reply.replace(/^\*[^*]+\*\s*/, ''), sentMsgId]
       );
     } catch (e) { console.warn('[email] Failed to log outbound companion email:', e.message); }
 

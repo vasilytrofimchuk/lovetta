@@ -225,6 +225,54 @@ function detectDisplayName(messages, companionName) {
   return null;
 }
 
+const ASKED_NAME_RE = /\b(?:your name|call you|you called|who am i (?:talking|speaking|chatting) (?:to|with)|name'?s|got a name|have a name)\b[^?]*\?/i;
+const NOT_A_NAME = new Set([
+  'yes', 'yeah', 'yep', 'no', 'nope', 'ok', 'okay', 'sure', 'hi', 'hey', 'hello', 'what', 'why', 'who', 'guess', 'secret', 'nothing',
+  'later', 'maybe', 'please', 'thanks', 'fine', 'good', 'nice', 'wow', 'lol', 'haha', 'hmm', 'mmm', 'photo', 'picture', 'sexy', 'anything',
+  'whatever', 'master', 'boss', 'king', 'none', 'idk', 'tired', 'bored', 'horny', 'here', 'never', 'cool', 'great', 'stop', 'really',
+  'not', 'just', 'so', 'the', 'your', 'my', 'me', 'it', 'and', 'but', 'show', 'send', 'come', 'tell', 'well', 'anyone', 'nobody', 'someone',
+]);
+
+/** "So what's your name?" — "Dan": the bare answer, which nothing remembered, so every next girl asked again (#1863). */
+function nameFromAnswer(herLine, hisLine) {
+  if (!ASKED_NAME_RE.test(String(herLine || ''))) return null;
+  const m = String(hisLine || '').trim().match(/^(?:(?:hi|hey|hello)[,!. ]+)?(?:it'?s |i'?m |i am |my name is |my name'?s |name'?s |call me )?([\p{L}][\p{L}'’-]{1,19})[\s.!)😊😉😏🙂]*$/iu);
+  if (!m) return null;
+  const lower = m[1].toLowerCase();
+  if (NOT_A_NAME.has(lower) || NAME_STOPWORDS.has(lower)) return null;
+  return m[1][0].toUpperCase() + m[1].slice(1);
+}
+
+const asksHisName = (text) => ASKED_NAME_RE.test(String(text || ''));
+
+/** She asked something else, he wrote "Dan", and she took it for a name: "Dan. i like how that sounds — like a name…". */
+function nameSheTookUp(hisLine, herReply) {
+  const m = String(hisLine || '').trim().match(/^([\p{L}][\p{L}'’-]{1,19})[\s.!)]*$/u);
+  if (!m) return null;
+  const lower = m[1].toLowerCase();
+  if (NOT_A_NAME.has(lower) || NAME_STOPWORDS.has(lower)) return null;
+  const reply = String(herReply || '').slice(0, 220);
+  const calls = new RegExp(`(?:^|[\\s*,.…—])${lower}\\s*[.,!?…—]`, 'iu').test(reply.slice(0, 60));
+  const name = m[1][0].toUpperCase() + m[1].slice(1);
+  const asName = /\b(?:a|your|the|that)\s+(?:[a-z]+,?\s+){0,2}name\b|\bnice to meet you\b|\bpleasure to meet\b/i.test(reply)
+    // "What were you up to today, Dan?" — a common word would not be capitalised there.
+    || new RegExp(`[a-z],\\s${name}\\s*[?.!]`, 'u').test(String(herReply || ''));
+  return calls && asName ? name : null;
+}
+
+/** Saved at once, not after the twentieth message; a name he already gave stays. */
+async function rememberName(pool, userId, herLine, hisLine, companionName, herReply = '') {
+  const name = nameFromAnswer(herLine, hisLine) || nameSheTookUp(hisLine, herReply);
+  if (!name || name.toLowerCase() === String(companionName || '').toLowerCase()) return null;
+  await pool.query(
+    `INSERT INTO user_profile (user_id, display_name) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name, updated_at = NOW()
+     WHERE COALESCE(user_profile.display_name, '') = ''`,
+    [userId, name]
+  );
+  return name;
+}
+
 async function updateUserProfile(pool, userId, conversationId, allMessages, companionName) {
   if (!userId) return;
   try {
@@ -995,6 +1043,10 @@ module.exports = {
   processMemory,
   // Exposed for tests
   detectDisplayName,
+  asksHisName,
+  nameFromAnswer,
+  nameSheTookUp,
+  rememberName,
   isPlausibleName,
   maybeCompactOldSummaries,
   isJunkFact,

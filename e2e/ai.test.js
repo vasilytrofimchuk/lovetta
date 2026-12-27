@@ -1873,7 +1873,7 @@ test.describe('Audit #809 — photo chain steps down to a softer prompt', () => 
     expect(soft).toContain('sunset');
     expect(soft).toContain('fully clothed');
     expect(ai.softenImagePrompt('selfie in the kitchen, smiling')).toBeNull();
-    const ladder = ai.imagePromptLadder('naked in the shower');
+    const ladder = ai.imagePromptLadder('naked in the shower', 2);
     expect(ladder).toHaveLength(3);
     expect(ladder[0]).toBe('naked in the shower');
     expect(ladder[2]).toMatch(/casual outfit/);

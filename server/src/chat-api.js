@@ -7,14 +7,14 @@ const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
 const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
-const { alignPhotoRequest, tooSoonForUnasked } = require('./photo-request');
+const { alignPhotoRequest, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { sendCompanionEmail, sendAppleReviewerTranscriptAlert } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
 
 const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
-const { buildMemoryContext, buildUserContext, processMemory } = require('./memory');
+const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
 const { getEffectiveTextLevel } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
@@ -33,6 +33,8 @@ const {
   buildTabooPolicyPrompt,
   detectMediaIntent,
   repeatedPhotoAsk,
+  nextLookAsk,
+  dropHandover,
   isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
@@ -707,6 +709,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     recentMessages.reverse();
     const turnAnalysis = analyzeUserMessage(trimmedContent, recentMessages);
     const aiMessages = formatMessagesForAI(recentMessages);
+    const herLast = recentMessages.filter(m => m.role === 'assistant').pop();
+    await rememberName(pool, req.userId, herLast?.content, trimmedContent, companion.name)
+      .catch((err) => console.warn('[chat] name not saved:', err.message));
     updateUserStyleProfile(pool, {
       userId: req.userId,
       analysis: turnAnalysis,
@@ -744,6 +749,15 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     // When we know nothing about the user yet, guide AI to ask discovery questions
     if (!memoryContext && !userContext) {
       systemPrompt += '\n\nYou are still getting to know this person. Ask genuine questions about them — their interests, what they do, what they enjoy. Be curious and attentive. Do NOT invent or assume any details about their life.';
+    }
+
+    // One has just gone and he asks for nothing: she talks instead of announcing a photo that will not come (#1863).
+    if (mediaEnabled && !turnAnalysis.mediaIntent && tooSoonForUnasked(recentMessages)) {
+      systemPrompt += '\n\nYou sent him a photo a moment ago and he is not asking for another one now. In this reply send no photo or video and do not say that you are sending or showing one. Just talk.';
+    }
+    const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
+    if (mediaEnabled && !taste) {
+      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId));
     }
 
     const selfie = taste ? await tasteTest.selfieFor(pool, {
@@ -794,6 +808,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     if (aiResult) {
       // Parse media tags before sending text to client
       let { cleanText, mediaRequest } = parseMediaTags(aiResult.content);
+      // She took his bare "Dan" for a name though she had asked about something else.
+      await rememberName(pool, req.userId, null, trimmedContent, companion.name, cleanText)
+        .catch((err) => console.warn('[chat] name not saved:', err.message));
 
       // Strip actions before sending to client if user disabled them
       if (!actionsEnabled) {
@@ -805,7 +822,6 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       let mediaPending = false;
       let effectiveMediaRequest = mediaEnabled ? mediaRequest : null;
       const requestedMediaType = turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent);
-      const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || trimmedContent;
       // Downgrade video to image when video generation is disabled
       if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabled) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
@@ -825,9 +841,16 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       if (effectiveMediaRequest?.type === 'video' && isUnaskedVideoRepeat(trimmedContent, recentMessages)) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, {
+      const wantedMedia = effectiveMediaRequest;
+      effectiveMediaRequest = await fitMediaRequest(wantedMedia, {
         asked: !!requestedMediaType, userText: photoAsk, recentMessages, platform, userId: req.userId,
       });
+      // The photo is held back, so she must not say "here's me in…"; if she said nothing else, it goes.
+      if (wantedMedia && !effectiveMediaRequest) {
+        const rest = dropHandover(cleanText);
+        if (rest) cleanText = rest;
+        else effectiveMediaRequest = await fitMediaRequest(wantedMedia, { asked: true, userText: '', platform, userId: req.userId });
+      }
       if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
       const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
       if (effectiveMediaRequest) {
