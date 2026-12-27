@@ -13,6 +13,7 @@ const {
   LEVEL_0_REDIRECT_PROMPT,
   REFUSAL_RECOVERY_PROMPT,
 } = require('./age-guard');
+const { closestOutfit } = require('./photo-request');
 const minorSafety = require('./minor-safety');
 const { CRISIS_REPLY } = require('./crisis');
 const { stripLectureOpener } = require('./text-trim');
@@ -796,7 +797,7 @@ const EXPLICIT_IMAGE_WORDS = /\b(?:nude|naked|nudity|topless|bottomless|undress(
 const MODEST_IMAGE_PROMPT = 'smiling selfie, casual outfit, looking at camera';
 
 /** The requested scene without the words that get a photo refused; null when nothing would change. */
-function softenImagePrompt(prompt) {
+function softenImagePrompt(prompt, level = 1) {
   const original = String(prompt || '');
   const cleaned = original
     .replace(EXPLICIT_IMAGE_WORDS, ' ')
@@ -807,13 +808,15 @@ function softenImagePrompt(prompt) {
     .replace(/^[\s,.;-]+|[\s,.;-]+$/g, '');
   if (cleaned === original.trim()) return null;
   const scene = cleaned.split(/\s+/).filter(Boolean).length >= 2 ? `${cleaned}, ` : '';
-  return `${scene}wearing a pretty casual outfit, fully clothed, playful smile, looking at camera`;
+  // Closest allowed outfit to what was asked, not a sweater (#1863).
+  const outfit = closestOutfit(original, Math.min(level, 1)) || 'a pretty summer dress';
+  return `${scene}wearing ${outfit}, fully clothed, playful smile, looking at camera`;
 }
 
 /** Prompts to try, softest last: the scene as asked, the same scene softened, a modest selfie. */
-function imagePromptLadder(prompt) {
+function imagePromptLadder(prompt, level = 1) {
   const ladder = [String(prompt || '').trim() || MODEST_IMAGE_PROMPT];
-  const softened = softenImagePrompt(prompt);
+  const softened = softenImagePrompt(prompt, level);
   if (softened && !ladder.includes(softened)) ladder.push(softened);
   if (!ladder.includes(MODEST_IMAGE_PROMPT)) ladder.push(MODEST_IMAGE_PROMPT);
   return ladder;
@@ -900,7 +903,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   // every model; the old chain then sent the SAME scene to Kontext (black frame) and only after that
   // tried one modest selfie. Now each refusal steps straight down to a softer prompt on the
   // face-keeping model; Kontext only covers PuLID being down, never with the explicit wording.
-  const ladder = imagePromptLadder(prompt);
+  const ladder = imagePromptLadder(prompt, imageLevel);
   const failures = [];
   let falUrl = null;
   let usedModel = null;
