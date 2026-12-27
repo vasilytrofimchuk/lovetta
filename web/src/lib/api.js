@@ -212,6 +212,8 @@ api.interceptors.response.use(
 
 export function getErrorMessage(error) {
   if (error.response?.data?.error) return error.response.data.error
+  // No answer at all, or a bare «status code 502»: say it in his words, not the library's (#1863).
+  if (error.isAxiosError || error.request) return error.response ? 'Something went wrong. Please try again.' : 'No connection. Check your internet and try again.'
   if (error.message) return error.message
   return 'Something went wrong'
 }

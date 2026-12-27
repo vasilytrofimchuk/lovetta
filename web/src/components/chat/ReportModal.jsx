@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import api from '../../lib/api';
+import api, { getErrorMessage } from '../../lib/api';
 
 const REASONS = [
   { value: 'inappropriate', label: 'Inappropriate content' },
@@ -26,7 +26,7 @@ export default function ReportModal({ companionId, onClose }) {
       });
       setSubmitted(true);
     } catch (err) {
-      setError(err.message || 'Failed to submit report');
+      setError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

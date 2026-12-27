@@ -300,25 +300,26 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
                 loop
                 muted
                 playsInline
-                className="absolute inset-0 w-full h-full object-cover object-[50%_30%]"
+                className="absolute inset-0 w-full h-full object-cover object-[50%_30%] [@media(max-height:740px)]:w-[42%]"
               />
             ) : girl.avatarUrl ? (
-              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-[50%_30%]" />
+              <img src={girl.avatarUrl} alt={girl.name} className="absolute inset-0 w-full h-full object-cover object-[50%_30%] [@media(max-height:740px)]:w-[42%]" />
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent" />
+            {/* A short screen puts her words beside her face, not over it (#1863) */}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0f0a1a] via-[#0f0a1a]/30 to-transparent [@media(max-height:740px)]:hidden" />
             {girl.voiceUrl && (
               <button
                 type="button"
                 data-testid="paywall-voice"
                 onClick={toggleVoice}
-                className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/55 backdrop-blur px-3 py-1.5 text-[0.78rem] font-semibold text-white border border-white/15"
+                className="absolute top-3 right-3 [@media(max-height:740px)]:top-auto [@media(max-height:740px)]:right-auto [@media(max-height:740px)]:bottom-2 [@media(max-height:740px)]:left-2 [@media(max-height:740px)]:px-2 [@media(max-height:740px)]:text-[0.7rem] z-10 whitespace-nowrap flex items-center gap-1.5 rounded-full bg-black/55 backdrop-blur px-3 py-1.5 text-[0.78rem] font-semibold text-white border border-white/15"
                 aria-label={voicePlaying ? `Stop ${girl.name}'s voice` : `Hear ${girl.name}'s voice`}
               >
                 <span aria-hidden="true">{voicePlaying ? '❚❚' : '▶'}</span>
                 {voicePlaying ? 'Playing…' : 'Hear her voice'}
               </button>
             )}
-            <div className="absolute left-0 right-0 bottom-0 p-3.5">
+            <div className="absolute left-0 right-0 bottom-0 p-3.5 [@media(max-height:740px)]:left-[42%] [@media(max-height:740px)]:top-0 [@media(max-height:740px)]:p-3 [@media(max-height:740px)]:flex [@media(max-height:740px)]:flex-col [@media(max-height:740px)]:justify-center">
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="w-2 h-2 rounded-full bg-green-400 shadow-[0_0_6px_rgba(74,222,128,0.9)]" />
                 <span className="text-white font-bold text-lg leading-none">{girl.name}{girl.age ? `, ${girl.age}` : ''}</span>
@@ -431,7 +432,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
               onClick={handleRestore}
               disabled={restoring}
               data-testid="restore-purchases"
-              className="mx-auto -mt-2 px-3 py-2 text-[0.72rem] text-brand-muted underline hover:text-brand-text-secondary transition-colors"
+              className="block w-fit mx-auto -mt-2 px-3 py-2 text-[0.72rem] text-brand-muted underline hover:text-brand-text-secondary transition-colors"
             >
               {restoring ? 'Checking your purchases…' : 'Already subscribed? Restore Purchases'}
             </button>
