@@ -20,11 +20,13 @@ test.describe('Apology letters and the promised free month', () => {
 
   test.beforeAll(() => {
     process.env.TEST_DATABASE_URL = DB;
+    process.env.LIST_UNSUBSCRIBE_HEADER = '1';
     pool = new Pool({ connectionString: DB });
     mail = require('../server/src/apology-mail');
     gifts = require('../server/src/renewal-gifts');
   });
   test.afterAll(async () => {
+    delete process.env.LIST_UNSUBSCRIBE_HEADER;
     await pool.query('DELETE FROM bak_explicit_content_1802 WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)', [`${tag}%`]);
     await pool.query('DELETE FROM users WHERE email LIKE $1', [`${tag}%`]);
     await pool.end();
@@ -50,6 +52,7 @@ test.describe('Apology letters and the promised free month', () => {
     expect(to.map((m) => m.to).filter((e) => e.startsWith(tag))).toEqual([`${tag}.good@gmail.com`, `${tag}.good2@gmail.com`]);
     expect(run.failed).toBe(0);
     expect(to[0].text).toContain('/api/unsubscribe?uid=');
+    expect(to[0].headers['List-Unsubscribe']).toContain('/api/unsubscribe?uid=');
     const again = await mail.sendFirstWave({ exclude: [buyer], pauseMs: 0, send: async () => { throw new Error('sent twice'); } });
     expect(again.people).toBe(0);
     const { rows } = await pool.query('SELECT status FROM apology_letters WHERE user_id = ANY($1)', [[good, good2]]);
