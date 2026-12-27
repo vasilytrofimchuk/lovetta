@@ -530,7 +530,7 @@ async function localizeLine(line, userText) {
   const source = line.replace(/\bbit(es|ing) (her|my) (?:lower |bottom )?lip\b/gi, (_, end, whose) => `catch${end} ${whose} lower lip between ${whose} teeth`);
   const ask = async (system) => {
     const result = await plainChatCompletion(
-      `${system} The LINE is said by a woman about herself: every word about "I" takes the feminine form (French "je me suis habillée", Russian "я нарядилась", Spanish "estoy lista"). She says it to a man, so words about "you" are masculine (Portuguese "você é meu", Italian "sei mio", never "minha"/"mia") unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with the line only.`,
+      `${system} The LINE is said by a woman about herself: every word about "I" takes the feminine form (French "je me suis habillée", Russian "я устала", Polish "ubrałam się", Spanish "estoy lista"). She says it to a man, so words about "you" are masculine (Portuguese "você é meu", Italian "sei mio", never "minha"/"mia") unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with the line only.`,
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${source}` }],
       // 0: at the usual 0.7 it breaks words now and then («d'attend jud») (#1937)
       { max_tokens: Math.max(90, Math.ceil(line.length * 0.9)), temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }
