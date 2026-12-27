@@ -311,10 +311,28 @@ test('she speaks of herself as a woman in every language (#1937)', async () => {
   const { localizeLine } = require('../server/src/media-chat');
   const real = ai.plainChatCompletion;
   const systems = [];
-  ai.plainChatCompletion = async (system) => { systems.push(system); return { content: 'I dressed up for you' }; };
+  ai.plainChatCompletion = async (system, _messages, opts) => {
+    systems.push(system);
+    expect(opts.temperature).toBe(0); // at 0.7 some lines came with a broken word
+    return { content: 'I dressed up for you' };
+  };
   try { await localizeLine('I dressed up for you', 'Coucou, je pense à toi'); } finally { ai.plainChatCompletion = real; }
   expect(systems).toHaveLength(2);
   for (const system of systems) expect(system).toContain('feminine form');
+});
+
+test('a translation with letters of another script is never sent (#1937)', async () => {
+  const ai = require('../server/src/ai');
+  const { localizeLine } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  const run = async (answers, line, message) => {
+    ai.plainChatCompletion = async () => ({ content: answers.shift() });
+    try { return await localizeLine(line, message); } finally { ai.plainChatCompletion = real; }
+  };
+  const line = 'I got tired waiting, but I am ready now.';
+  expect(await run(["Je me suis fatiguée d'attend游戏副本", 'Je suis prête maintenant.'], line, 'Coucou, je pense à toi')).toBe('Je suis prête maintenant.');
+  expect(await run(['Naрядziłam się dla ciebie', 'Naрядziłam się dla ciebie'], line, 'Tęsknię za tobą, kochanie')).toBe(line);
+  expect(await run(['Я устала ждать, но теперь готова.'], line, 'Привет, пришли фото')).toBe('Я устала ждать, но теперь готова.');
 });
 
 test('her line is asked for again when the translator hands the English back (#1665)', async () => {
