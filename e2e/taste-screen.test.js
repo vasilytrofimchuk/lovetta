@@ -75,3 +75,16 @@ test('the other half meets the plans at once', async ({ page, request }) => {
   await expect(plans(page)).toBeVisible();
   await expect(page.locator('textarea')).toHaveCount(0);
 });
+
+test('a voice file that would not play is asked for again on the next tap (#1863)', async ({ page, request }) => {
+  let asked = 0;
+  await page.route('**/api/chat/tts', (r) => { asked += 1; return r.fulfill({ json: { audioUrl: `/audio/none-${asked}.mp3` } }); });
+  await openApp(page, request, { taste: true });
+  const play = page.getByRole('button', { name: 'Play audio' }).last();
+  await play.click();
+  await expect.poll(() => asked).toBe(1);
+  await expect(play).toBeEnabled();
+  await page.waitForTimeout(500);
+  await play.click();
+  await expect.poll(() => asked).toBe(2);
+});

@@ -53,7 +53,8 @@ export default function useTTS(messageId, initialAudioUrl = null) {
       activeRef.current = playAudio(url, {
         meta: { source: 'message', message_id: messageId },
         onEnded: () => { activeRef.current = null; setState('idle'); },
-        onError: () => { activeRef.current = null; setState('idle'); },
+        // The next tap asks for the file again instead of repeating the one that would not play (#1863).
+        onError: () => { urlRef.current = null; activeRef.current = null; setState('idle'); },
       });
       setState('playing');
     } catch (err) {
