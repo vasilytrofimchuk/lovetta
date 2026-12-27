@@ -75,7 +75,7 @@ export async function setupPushListeners(navigateFn) {
       navigateFn?.(`/chat/${data.companionId}`)
     }
     // Clear badge and delivered notifications on tap
-    PushNotifications.removeAllDeliveredNotifications()
+    PushNotifications.removeAllDeliveredNotifications().catch(() => {}) // refused until notifications are allowed
   })
 
   // Clear delivered notifications when app resumes (badge cleared natively in AppDelegate)
@@ -83,7 +83,7 @@ export async function setupPushListeners(navigateFn) {
     const { App } = await import('@capacitor/app')
     App.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
-        PushNotifications.removeAllDeliveredNotifications()
+        PushNotifications.removeAllDeliveredNotifications().catch(() => {}) // refused until notifications are allowed
       }
     })
   } catch {}

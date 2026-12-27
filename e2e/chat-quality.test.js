@@ -298,7 +298,23 @@ test('app lines are translated only for non-English players (#1297)', () => {
   const { looksNonEnglish } = require('../server/src/media-chat');
   expect(looksNonEnglish('Schick mir bitte ein Foto von dir')).toBe(true);
   expect(looksNonEnglish('Пришли фото')).toBe(true);
+  // no accents to give the language away (#1937)
+  expect(looksNonEnglish('Ciao bella, cosa fai stasera?')).toBe(true);
+  expect(looksNonEnglish('Hallo schat, hoe gaat het vandaag')).toBe(true);
+  expect(looksNonEnglish('Hej kochanie, co robisz')).toBe(true);
+  expect(looksNonEnglish('Ciao Bella, how was your day?')).toBe(false);
   expect(looksNonEnglish('Send me a photo of you, please 😘 it’s late')).toBe(false);
+});
+
+test('she speaks of herself as a woman in every language (#1937)', async () => {
+  const ai = require('../server/src/ai');
+  const { localizeLine } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  const systems = [];
+  ai.plainChatCompletion = async (system) => { systems.push(system); return { content: 'I dressed up for you' }; };
+  try { await localizeLine('I dressed up for you', 'Coucou, je pense à toi'); } finally { ai.plainChatCompletion = real; }
+  expect(systems).toHaveLength(2);
+  for (const system of systems) expect(system).toContain('feminine form');
 });
 
 test('her line is asked for again when the translator hands the English back (#1665)', async () => {
