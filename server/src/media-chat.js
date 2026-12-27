@@ -461,23 +461,49 @@ function getMediaFailureLine(reason, companion) {
 
 // The lines above are English. In a German (French, Russian…) chat one of them looked like a system
 // message (#1297), so it is put into the player's language first.
-const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|dich|ein|eine|ist|je|tu|pas|est|moi|toi|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao)(?![\p{L}'])/giu;
+const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|mich|dir|dich|dein|deine|deinen|wie|wegen|auch|ein|eine|ist|je|tu|pas|est|moi|toi|avec|pour|veux|para|como|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao)(?![\p{L}'])/giu;
 function looksNonEnglish(text) {
   const value = String(text || '');
   if (/(?![a-z])\p{L}/iu.test(value)) return true;
   return new Set((value.match(FOREIGN_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
 }
 
+const ENGLISH_WORDS_RE = /(?<![\p{L}'’])(the|you|your|and|this|that|with|my|just|here|what|want|for|i['’]m|it['’]s)(?![\p{L}])/giu;
+/** The translator handed the line back in English. */
+function stillEnglish(text, line) {
+  const flat = (t) => String(t).toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+  if (flat(text) === flat(line)) return true;
+  if (looksNonEnglish(text)) return false;
+  return new Set((text.match(ENGLISH_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+}
+/** No doubt about it: another alphabet, or two words of another language ("café" alone is not enough). */
+function surelyNonEnglish(text) {
+  const value = String(text || '');
+  return /(?!\p{Script=Latin})\p{L}/u.test(value)
+    || new Set((value.match(FOREIGN_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+}
+
+/** Her line in the language he writes. English players and lines already in another language: unchanged. */
 async function localizeLine(line, userText) {
-  if (!line || !looksNonEnglish(userText)) return line;
-  try {
-    const { plainChatCompletion } = require('./ai');
+  if (!line || !looksNonEnglish(userText) || surelyNonEnglish(line)) return line;
+  const { plainChatCompletion } = require('./ai');
+  const { detectRefusal } = require('./age-guard');
+  const ask = async (system) => {
     const result = await plainChatCompletion(
-      'Translate the LINE into the language of the MESSAGE. Keep the tone and emojis. If the MESSAGE is in English, return the LINE unchanged. Reply with the line only.',
+      `${system} Keep the tone, the emojis and any *asterisks* around actions. Reply with the line only.`,
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
-      { max_tokens: 90, model: 'qwen/qwen3-235b-a22b-2507' }
+      { max_tokens: Math.max(90, Math.ceil(line.length * 0.9)), model: 'qwen/qwen3-235b-a22b-2507' }
     );
-    return result.content.trim() || line;
+    const text = String(result.content || '').trim().replace(/^LINE:\s*/i, '');
+    return text && !detectRefusal(text).refused ? text : line;
+  };
+  try {
+    let text = await ask('Translate the LINE into the language of the MESSAGE. If the MESSAGE is in English, return the LINE unchanged.');
+    // The model sometimes hands the English back (#1665): ask once more, with no way out.
+    if (surelyNonEnglish(userText) && stillEnglish(text, line)) {
+      text = await ask('The MESSAGE is NOT in English. Name its language to yourself, then rewrite the whole LINE in that language. An English answer is wrong.');
+    }
+    return text;
   } catch (err) {
     console.warn('[media] line translation failed:', err.message);
     return line;

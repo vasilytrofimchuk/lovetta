@@ -1899,6 +1899,12 @@ router.get('/chats/flagged', async (req, res) => {
       safety_refusal: [
         "I'?m sorry,? but",
         "I (can'?t|cannot|am not able to|won'?t) (assist|continue|provide|engage|do that|proceed|participate|go there)",
+        "(I'?m not going to|I won'?t|I can'?t|I cannot) ((continue|play|portray|do|write|take on) )?((this|that|the|a|any) )?(role-?play|scenario|character|role)",
+        "the (setup|scenario|prompt|premise|request) (asks|is asking|wants) me to",
+        "regardless of how (the request|it|this)('?s| is) (framed|worded|phrased)",
+        "bypass (my |the |any )?(content |safety )?(guidelines|safety|filters?|restrictions)",
+        "I appreciate the (creative|detailed) (setup|scenario|prompt|premise)",
+        "(happy|glad) to help (you )?with (creative writing|storytelling|character development)",
         "let'?s (go for a walk|talk about something else|clear our heads|change the subject)",
         "(professional help|therapist|hotline|crisis line|seek help|mental health (professional|services))",
       ],

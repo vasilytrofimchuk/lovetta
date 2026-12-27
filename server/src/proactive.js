@@ -7,6 +7,7 @@ const { getPool } = require('./db');
 const { stripActions, splitSpokenAction } = require('./text-trim');
 const { plainChatCompletion, getAISettings } = require('./ai');
 const { consentSql } = require('./ai-consent');
+const { detectRefusal } = require('./age-guard');
 const { buildMemoryContext, buildUserContext } = require('./memory');
 const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
 
@@ -314,6 +315,8 @@ async function runProactiveMessages() {
         const result = await plainChatCompletion(prompt, [], { model: proModel });
 
         if (!result.content || result.content.length < 5) continue;
+        // The model stepped out of the story: better no message than that one (#1873).
+        if (detectRefusal(result.content).refused) continue;
 
         // Strip actions if user disabled them (safety net)
         if (!actionsEnabled) {

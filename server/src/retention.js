@@ -19,6 +19,7 @@ const { getPool } = require('./db');
 const { stripActions, splitSpokenAction } = require('./text-trim');
 const { logEvent } = require('./events');
 const { hasConsent } = require('./ai-consent');
+const { detectRefusal } = require('./age-guard');
 
 const CANCEL_TOUCH_DELAY_HOURS = 3;
 const DAY2_MIN_HOURS = 36;
@@ -152,7 +153,7 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
       if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', userId);
       const settings = await getAISettings();
       const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507' });
-      if (result?.content && result.content.trim().length >= 5) {
+      if (result?.content && result.content.trim().length >= 5 && !detectRefusal(result.content).refused) {
         text = result.content.trim();
         usage = result;
       }
