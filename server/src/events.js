@@ -8,14 +8,15 @@
 
 const { getPool } = require('./db');
 
-async function logEvent(userId, eventType, metadata = {}) {
+/** `at` — when it happened, for steps the app sends a moment later; now by default. */
+async function logEvent(userId, eventType, metadata = {}, at = null) {
   if (!userId || !eventType) return;
   const pool = getPool();
   if (!pool) return;
   try {
     await pool.query(
-      `INSERT INTO user_events (user_id, event_type, metadata) VALUES ($1, $2, $3)`,
-      [userId, eventType, JSON.stringify(metadata)]
+      `INSERT INTO user_events (user_id, event_type, metadata, created_at) VALUES ($1, $2, $3, COALESCE($4, NOW()))`,
+      [userId, eventType, JSON.stringify(metadata), at]
     );
   } catch (err) {
     console.warn('[events] logEvent failed:', err.message);

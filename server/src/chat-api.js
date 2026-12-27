@@ -23,6 +23,7 @@ const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
+const { reportPayerTrouble } = require('./payer-trouble');
 const { logEvent, hasEvent, EVENT_TYPES } = require('./events');
 const {
   analyzeUserMessage,
@@ -240,12 +241,21 @@ async function fitMediaRequest(request, { asked = false, userText = '', recentMe
   return { ...request, description, closest, asked };
 }
 
+function replyFailed(userId, details) {
+  logEvent(userId, EVENT_TYPES.REPLY_FAILED, details);
+  reportPayerTrouble(userId, 'reply_failed', { code: details.code });
+}
+
 /** How each photo and video ended, for the player's journal: no text of the chat, only the outcome. */
 function logMedia(opts, messageId, companion, mediaRequest, outcome) {
   logEvent(opts.userId, outcome.failed ? EVENT_TYPES.MEDIA_FAILED : EVENT_TYPES.MEDIA_READY, {
     message_id: messageId, companion_id: companion.id, type: mediaRequest.type, asked: !!mediaRequest.asked,
     closest: !!mediaRequest.closest, platform: opts.platform || null, ...outcome,
   });
+  // A daily limit is not a breakdown; a picture that did not come out is.
+  if (outcome.failed && (outcome.reason === 'generation_error' || (outcome.reason === 'content_policy' && mediaRequest.asked))) {
+    reportPayerTrouble(opts.userId, 'media_failed', { reason: outcome.reason, type: mediaRequest.type, platform: opts.platform });
+  }
 }
 
 function generateMediaInBackground(pool, messageId, companion, mediaRequest, opts) {
@@ -891,7 +901,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist', { conversation_id: conversation.id, user_id: req.userId });
-        logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'empty_response', companion_id: companion.id });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -1003,7 +1013,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
   } catch (err) {
     console.error('[chat] message error:', err.message);
-    logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
       res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }
@@ -1195,7 +1205,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist (next)', { conversation_id: conversation.id, user_id: req.userId });
-        logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'empty_response', companion_id: companion.id });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -1266,7 +1276,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
     }
   } catch (err) {
     console.error('[chat] next error:', err.message);
-    logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
       res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }
@@ -1511,7 +1521,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       // Guard: don't persist an empty assistant message when no media is pending.
       if ((parsed.content == null || !String(parsed.content).trim()) && !mediaPending) {
         console.warn('[chat] skipping empty assistant message persist (request-media)', { conversation_id: conversation.id, user_id: req.userId });
-        logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'empty_response', companion_id: companion.id });
+        replyFailed(req.userId, { code: 'empty_response', companion_id: companion.id });
         if (!aborted) {
           res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_response' })}\n\n`);
         }
@@ -1574,7 +1584,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
     }
   } catch (err) {
     console.error('[chat] request-media error:', err.message);
-    logEvent(req.userId, EVENT_TYPES.REPLY_FAILED, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
+    replyFailed(req.userId, { code: 'server_error', companion_id: req.params.companionId, error: String(err.message).slice(0, 200) });
     if (!aborted) {
       res.write(`data: ${JSON.stringify({ type: 'error', code: 'server_error' })}\n\n`);
     }

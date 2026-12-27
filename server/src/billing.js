@@ -961,7 +961,12 @@ async function applyRevenueCatEvent(pool, event) {
       });
       const boughtAt = before?.purchased_at || before?.created_at || null;
       const hoursSincePurchase = boughtAt ? (Date.now() - new Date(boughtAt).getTime()) / 3600000 : null;
+      // What he did right before it, so every cancellation comes with its path (#1863).
+      const cancelledAt = Number(event.event_timestamp_ms) > 0 ? new Date(Number(event.event_timestamp_ms)) : new Date();
+      let steps = [];
+      try { steps = await require('./timeline').lastSteps(pool, userId, { at: cancelledAt }); } catch (e) { console.warn('[revenuecat] last steps:', e.message); }
       logEvent(userId, 'subscription_cancelled', {
+        last_steps: steps,
         store, plan, reason,
         hours_since_purchase: hoursSincePurchase == null ? null : Math.round(hoursSincePurchase * 10) / 10,
         same_day: hoursSincePurchase != null && hoursSincePurchase < 24,
