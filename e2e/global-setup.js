@@ -73,6 +73,7 @@ module.exports = async function globalSetup() {
       JWT_SECRET: 'test-jwt-secret-000',
       JWT_REFRESH_SECRET: 'test-refresh-secret-000',
       SITE_URL: `http://localhost:${port}`,
+      LIST_UNSUBSCRIBE_HEADER: '1', // as in production
       REVENUECAT_SECRET_KEY: process.env.REVENUECAT_SECRET_KEY || 'test-revenuecat-secret',
       // Same fallbacks as e2e/ios-billing.test.js signs its events with. Without them a checkout
       // with no .env (a fresh worktree, CI) answered «Stripe not configured» and the tip-webhook
