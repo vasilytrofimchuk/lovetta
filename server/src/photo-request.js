@@ -82,7 +82,10 @@ const UNASKED_GAP_MS = 4 * 60 * 1000;
 /** True when an unasked photo or video would come too soon after the previous one. */
 function tooSoonForUnasked(recentMessages = [], now = Date.now()) {
   let his = 0;
-  for (const m of [...recentMessages].reverse()) {
+  // Her opening photo or video, sent before he wrote a word, is the hello — not one of a stream.
+  const opened = recentMessages.findIndex((m) => m.role === 'user');
+  if (opened < 0) return false;
+  for (const m of recentMessages.slice(opened).reverse()) {
     if (m.role === 'user') his += 1;
     if (m.role === 'assistant' && (m.media_url || m.media_pending)) {
       const at = m.created_at ? new Date(m.created_at).getTime() : null;
