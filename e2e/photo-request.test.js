@@ -59,6 +59,23 @@ test('out-of-character answers are caught, ordinary lines are not', () => {
   expect(Boolean(fine?.refused ?? fine)).toBe(false);
 });
 
+test('a photo is asked for without the word «photo»', () => {
+  const { detectMediaIntent, repeatedPhotoAsk, analyzeUserMessage } = require('../server/src/chat-intelligence');
+  for (const s of ['can i see you in a mini skirt', 'I wanna see your legs', 'send me some pics', 'I want to see you in a red dress']) expect(detectMediaIntent(s), s).toBe('image');
+  for (const s of ['can I see you tomorrow?', 'I want to see you tonight']) expect(detectMediaIntent(s), s).toBe(null);
+
+  const sent = [
+    { role: 'user', content: 'Send me a picture of you at the beach' },
+    { role: 'assistant', content: 'Here you go', media_type: 'image', media_url: 'https://x/1.png' },
+    { role: 'user', content: 'another one please' },
+  ];
+  expect(repeatedPhotoAsk('another one please', sent)).toContain('at the beach');
+  expect(analyzeUserMessage('one more', sent).mediaIntent).toBe('image');
+  expect(repeatedPhotoAsk('tell me another story', sent)).toBe(null);
+  const talk = [{ role: 'user', content: 'tell me a joke' }, { role: 'assistant', content: 'Why did…' }];
+  expect(analyzeUserMessage('another one please', talk).mediaIntent).toBe(null);
+});
+
 test('his own girl is an adult', () => {
   for (const text of ['a shy schoolgirl', 'she is 16 years old', 'teen next door', 'high school student']) expect(personaIsUnderage(text), text).toBe(true);
   for (const text of ['Anna, 24, a nurse who loves hiking', 'worked as a teen counsellor, now 30', 'high-energy dancer']) expect(personaIsUnderage(text), text).toBe(false);

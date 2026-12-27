@@ -265,7 +265,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
         'first companion message'
       );
 
-      if (detectRefusal(result.content)) throw new Error('model answered out of character');
+      if (detectRefusal(result.content).refused) throw new Error('model answered out of character');
 
       // Parse context text from *asterisks*
       const contextMatch = result.content.match(/^\*([^*]+)\*/);

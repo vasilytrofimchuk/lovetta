@@ -6,6 +6,8 @@
  * scene/style state.
  */
 
+const { closestOutfit, namedOutfit } = require('./photo-request');
+
 const TAG_LIMIT = 12;
 
 const LANGUAGE_PATTERNS = [
@@ -19,7 +21,7 @@ const LANGUAGE_PATTERNS = [
 // A video costs real money, so only words that ask for one count: a bare "move" or "dance" is just talk
 // ("how soon can you move?", "may I have this dance?").
 const MEDIA_VIDEO_RE = /\b(videos?|clips?|reels?|nachte)\b|\b(dance|twerk)(\s+\w+)?\s+for me\b|\b(move|walk) for me\b|\bdo (a |your )?(\w+ )?(dance|twerk)\b|\bshow me (your |a )?(\w+ )?(moves|dance|twerk|walk)\b/i;
-const MEDIA_IMAGE_RE = /\b(photo|pic|picture|image|selfie|snap|send.*(?:me )?(?:something|one)|show me|proof|dekhao|dikhao|bhejo|chobi|chhobi|chobi dao|nude|naked)\b/i;
+const MEDIA_IMAGE_RE = /\b(photos?|pics?|pictures?|images?|selfies?|snaps?|send.*(?:me )?(?:something|one)|show me|proof|dekhao|dikhao|bhejo|chobi|chhobi|chobi dao|nude|naked)\b/i;
 const EXPLICIT_RE = /\b(sex|fuck|fucking|pussy|dick|cock|cum|orgasm|horny|nude|naked|boobs?|breasts?|ass|anal|blowjob|suck|wet|hard|masturbat|threesome)\b/i;
 const ROMANCE_RE = /\b(love|miss you|kiss|hug|cuddle|date|girlfriend|wife|baby|babe|darling|jaan|shona|sona|sweetheart|te amo)\b/i;
 const ROLEPLAY_RE = /\b(roleplay|pretend|scenario|scene|story|continue|again|more|next|then|after that|later|position|turn around|on the bed|bedroom|shower|kitchen|office)\b/i;
@@ -49,8 +51,31 @@ const MEDIA_NOT_ASKING_RES = [
 
 function detectMediaIntent(text) {
   const value = MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || '');
-  if (!MEDIA_IMAGE_RE.test(value) && !MEDIA_VIDEO_RE.test(value)) return null;
-  return MEDIA_VIDEO_RE.test(value) ? 'video' : 'image';
+  if (MEDIA_VIDEO_RE.test(value)) return 'video';
+  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) ? 'image' : null;
+}
+
+// "can I see you in a mini skirt", "show me your legs" — a photo request without the word "photo" (#1863).
+// "can I see you tomorrow" is not one: something to look at has to be named.
+const SEE_HER_RE = /\b(?:(?:can|could|may) i see|show me|let me see|i (?:want|wanna|would like|would love)(?: to)? see|i['’]d (?:like|love) to see)\s+(?:you|your|yourself|u|ur)\b(.*)/i;
+
+function asksToSeeHer(text) {
+  const rest = (String(text || '').match(SEE_HER_RE) || [])[1];
+  return !!rest && (namedOutfit(rest).length > 0 || closestOutfit(rest) !== null);
+}
+
+const ANOTHER_RE = /^(?:(?:can|could|may|i|you|please|pls|want|have|get|see|send|show|give|me|ok|okay|yes|now|and|love it|nice|wow|just)[\s,.!]+)*(?:another(?: one)?|one more|(?:send|show)(?: me)? more)(?:[\s,.!?]+(?:please|pls|for me|now|babe|baby|then))*[\s.!?😊😍❤️🔥]*$/iu;
+
+/**
+ * "another one please" right after her photo asks for a photo (#1863: she promised one and sent none).
+ * Returns what he asked for the time before, so the next photo is of the same thing; null when it is not such a request.
+ */
+function repeatedPhotoAsk(text, recentMessages = []) {
+  if (!ANOTHER_RE.test(String(text || '').trim())) return null;
+  const last = recentMessages.map(m => m.role === 'assistant').lastIndexOf(true);
+  if (last < 0 || !(recentMessages[last].media_url || recentMessages[last].media_type || recentMessages[last].media_pending)) return null;
+  const before = recentMessages.slice(0, last).reverse().find(m => m.role === 'user' && detectMediaIntent(m.content));
+  return `${before ? `${before.content} — ` : ''}another photo, a new pose`;
 }
 
 /**
@@ -69,7 +94,7 @@ function hasRecentAssistantMedia(recentMessages = []) {
 function analyzeUserMessage(content, recentMessages = []) {
   const text = (content || '').trim();
   const language = detectLanguage(text);
-  const mediaIntent = detectMediaIntent(text);
+  const mediaIntent = detectMediaIntent(text) || (repeatedPhotoAsk(text, recentMessages) ? 'image' : null);
   const words = text.split(/\s+/).filter(Boolean);
   const roleplayScene = ROLEPLAY_RE.test(text);
   const explicit = EXPLICIT_RE.test(text);
@@ -464,6 +489,7 @@ module.exports = {
   buildTabooPolicyPrompt,
   detectLanguage,
   detectMediaIntent,
+  repeatedPhotoAsk,
   isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,

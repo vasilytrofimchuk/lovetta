@@ -32,6 +32,7 @@ const {
   buildSceneContext,
   buildTabooPolicyPrompt,
   detectMediaIntent,
+  repeatedPhotoAsk,
   isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
@@ -804,13 +805,14 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       let mediaPending = false;
       let effectiveMediaRequest = mediaEnabled ? mediaRequest : null;
       const requestedMediaType = turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent);
+      const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || trimmedContent;
       // Downgrade video to image when video generation is disabled
       if (effectiveMediaRequest && effectiveMediaRequest.type === 'video' && !videoEnabled) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       if (mediaEnabled && !effectiveMediaRequest && requestedMediaType) {
         const type = requestedMediaType === 'video' && !videoEnabled ? 'image' : requestedMediaType;
-        effectiveMediaRequest = { type, description: fallbackMediaDescription(type, trimmedContent) };
+        effectiveMediaRequest = { type, description: fallbackMediaDescription(type, photoAsk) };
       }
       // She promised a photo right now ("uploading it now") without the tag — make it real (#809).
       const promisedType = mediaEnabled && !effectiveMediaRequest ? detectMediaPromise(cleanText) : null;
@@ -824,7 +826,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, {
-        asked: !!requestedMediaType, userText: trimmedContent, recentMessages, platform, userId: req.userId,
+        asked: !!requestedMediaType, userText: photoAsk, recentMessages, platform, userId: req.userId,
       });
       if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
       const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
