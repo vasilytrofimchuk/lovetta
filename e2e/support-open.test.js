@@ -24,6 +24,11 @@ test('the team can write first and the user sees it', async ({ request }) => {
   const state = await post('support-open', { chatId });
   expect(state).toMatchObject({ chatId, unread: 1 });
   expect(Date.parse(state.lastSeenAt)).toBeGreaterThan(0);
+  // A first letter carries a working unsubscribe link; after it the app says «no letters»
+  expect(state.unsubscribed).toBe(false);
+  const link = new URL(state.mailHeaders['List-Unsubscribe'].slice(1, -1));
+  expect((await request.post(`${BASE}${link.pathname}${link.search}`)).status()).toBe(200);
+  expect((await post('support-open', { chatId })).unsubscribed).toBe(true);
   const unread = await (await request.get(`${BASE}/api/support/unread`, { headers: { Authorization: `Bearer ${u.accessToken}` } })).json();
   expect(unread.count).toBe(1);
 });
