@@ -18,7 +18,7 @@ module.exports = defineConfig({
     {
       name: 'default',
       testMatch: '**/*.test.js',
-      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/, /spend\.test\.js$/, /taste\.test\.js$/],
+      testIgnore: [/demo-.*\.test\.js$/, /ai-real\.test\.js$/, /spend\.test\.js$/, /taste\.test\.js$/, /girl-pick\.test\.js$/],
     },
     {
       // Fills the day's spending limit, so it runs before the others, never beside them (#1731).
@@ -38,17 +38,23 @@ module.exports = defineConfig({
       testMatch: ['taste.test.js'],
     },
     {
-      name: 'api',
+      // The same switch, so after the previous one (#1863).
+      name: 'girl-pick',
       dependencies: ['taste'],
-      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js'],
+      testMatch: ['girl-pick.test.js'],
+    },
+    {
+      name: 'api',
+      dependencies: ['girl-pick'],
+      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js', 'journal.test.js'],
     },
     {
       name: 'ai',
-      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js'],
+      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'photo-request.test.js'],
     },
     {
       name: 'ui',
-      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js'],
+      testMatch: ['bundle.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js'],
     },
     {
       name: 'ai-real',
