@@ -1849,6 +1849,14 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    // The girl picker's skin and age filters were built but switched off (#1863).
+    name: 'v101_girl_picker_filters_on',
+    sql: `
+      UPDATE app_settings SET value = 'true'::jsonb
+       WHERE key IN ('enable_avatar_age_filter', 'enable_avatar_skin_filter');
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

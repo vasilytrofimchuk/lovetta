@@ -24,6 +24,8 @@ const { truncateNatural } = require('./text-trim');
 const { listMemories, forgetMemory } = require('./engagement');
 const { requireAiConsent } = require('./ai-consent');
 
+const { pickGirl, settle } = require('./free-pick');
+const { personaIsUnderage, detectRefusal } = require('./age-guard');
 const { withoutFailedVideos } = require('./media-gate');
 const router = Router();
 
@@ -123,10 +125,11 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
   if (!pool) return res.status(503).json({ error: 'No database' });
 
   try {
-    // Hard paywall: post-cutover users must subscribe before creating anyone.
-    // Grandfathered users skip this and stay on the free tier.
+    // Hard paywall: post-cutover users choose a girl for free, but only until they have written
+    // to someone (#1863). Grandfathered users skip this and stay on the free tier.
     const sub = await getUserSubscription(req.userId);
-    if (!isSubscriptionActive(sub) && await isHardPaywalled(req.userId)) {
+    const freePick = !isSubscriptionActive(sub) && await isHardPaywalled(req.userId);
+    if (freePick && !await pickGirl(pool, req.userId)) {
       logEvent(req.userId, EVENT_TYPES.PAYWALL_BLOCKED, { source: 'companion_create', reason: 'hard_paywall' });
       return res.status(403).json({ error: 'subscription_required' });
     }
@@ -141,12 +144,20 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       'SELECT COUNT(*)::int AS count FROM user_companions WHERE user_id = $1 AND is_active = TRUE',
       [req.userId]
     );
-    if (countRows[0].count >= maxCompanions) {
+    if (!freePick && countRows[0].count >= maxCompanions) {
       return res.status(403).json({ error: `Maximum ${maxCompanions} companions allowed` });
     }
 
     const { templateId, name, personality, backstory, traits, communicationStyle, age, avatarUrl, videoUrl, voiceId } = req.body || {};
     let companionData;
+    let opener = null;
+
+    const about = [name, personality, backstory, ...(Array.isArray(traits) ? traits : [])]
+      .filter((part) => typeof part === 'string').join('. ');
+    if (about && personaIsUnderage(about)) {
+      logEvent(req.userId, 'girl_create_failed', { reason: 'underage_text' });
+      return res.status(400).json({ error: 'She has to be an adult. Please change the name or description.' });
+    }
 
     if (templateId) {
       // Create from template
@@ -155,6 +166,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       );
       if (!templates.length) return res.status(404).json({ error: 'Template not found' });
       const [t] = await withoutFailedVideos(pool, templates);
+      opener = t.opener_line ? { line: t.opener_line, context: t.opener_context, scene: t.opener_scene } : null;
       companionData = {
         template_id: t.id,
         name: name || t.name,
@@ -191,7 +203,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
         video_url: videoUrl || null,
         traits: traits || [],
         communication_style: communicationStyle || 'playful',
-        age: Math.max(18, age || avatarAge || 25),
+        age: Math.max(18, avatarAge || Number(age) || 25),
         voice_id: voiceId || 'b089032e45db460fb1934ece75a8c51d',
       };
     }
@@ -212,7 +224,9 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       template_id: companionData.template_id || null,
       style: companionData.style || 'realistic',
       is_custom: !companionData.template_id,
+      ...(freePick && { before_paying: true }),
     });
+    if (freePick) await settle(pool, req.userId, companion.id);
 
     // Create conversation
     const { rows: [conversation] } = await pool.query(
@@ -227,6 +241,8 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
     // the single largest source of post-create drop-off per the 2026-05-30 audit.
     let firstMessage = null;
     try {
+      // Before he pays nothing is generated: her own written line, or the plain hello below.
+      if (freePick) throw new Error('free pick');
       const { rows: styleRows } = await pool.query(
         `SELECT value FROM app_settings WHERE key = 'first_message_style'`
       );
@@ -248,6 +264,8 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
         firstMessageTimeoutMs,
         'first companion message'
       );
+
+      if (detectRefusal(result.content)) throw new Error('model answered out of character');
 
       // Parse context text from *asterisks*
       const contextMatch = result.content.match(/^\*([^*]+)\*/);
@@ -296,16 +314,17 @@ Examples:
         [conversation.id]
       );
     } catch (err) {
-      console.warn('[companions] First message generation failed:', err.message);
+      if (!freePick) console.warn('[companions] First message generation failed:', err.message);
       // Create a fallback first message
-      const fallbackContent = `Hey, I'm ${companion.name} 😊 How's your day going?`;
+      const fallbackContent = opener?.line || `Hey, I'm ${companion.name} 😊 How's your day going?`;
       const { rows: [msg] } = await pool.query(
-        `INSERT INTO messages (conversation_id, role, content, context_text, media_url, media_type)
-         VALUES ($1, 'assistant', $2, $3, $4, $5) RETURNING *`,
-        [conversation.id, fallbackContent, 'smiles and waves',
+        `INSERT INTO messages (conversation_id, role, content, context_text, scene_text, media_url, media_type)
+         VALUES ($1, 'assistant', $2, $3, $4, $5, $6) RETURNING *`,
+        [conversation.id, fallbackContent, opener?.context || 'smiles and waves', opener?.scene || null,
          companionData.video_url || null, companionData.video_url ? 'video' : null]
       );
       firstMessage = msg;
+      await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
     }
 
     res.json({ companion, firstMessage });

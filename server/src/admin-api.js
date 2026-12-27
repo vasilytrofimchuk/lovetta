@@ -999,6 +999,52 @@ router.get('/users', async (req, res) => {
   }
 });
 
+// -- GET /api/admin/users/:id/timeline — his path step by step (#1863), newest first --
+router.get('/users/:id/timeline', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(400).json({ error: 'Bad user id' });
+  const before = req.query.before ? new Date(req.query.before) : null;
+  if (before && Number.isNaN(before.getTime())) return res.status(400).json({ error: 'Bad date' });
+  try {
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200));
+    res.json({ steps: await require('./timeline').timeline(pool, req.params.id, { limit, before }) });
+  } catch (err) {
+    console.error('[admin] timeline error:', err.message);
+    res.status(500).json({ error: 'Failed to load timeline' });
+  }
+});
+
+// -- GET /api/admin/cancellations — who switched auto-renew off and the steps just before it --
+router.get('/cancellations', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  try {
+    const { lastSteps } = require('./timeline');
+    const { rows } = await pool.query(
+      `SELECT e.user_id, u.email, e.metadata, COALESCE(b.event_at, e.created_at) AS at
+         FROM user_events e JOIN users u ON u.id = e.user_id
+         LEFT JOIN LATERAL (SELECT event_at FROM billing_events b
+                             WHERE b.user_id = e.user_id AND b.event_type = 'CANCELLATION' AND b.processed_at <= e.created_at + INTERVAL '1 minute'
+                             ORDER BY b.processed_at DESC LIMIT 1) b ON TRUE
+        WHERE e.event_type = 'subscription_cancelled' AND COALESCE(e.metadata->>'sandbox', 'false') <> 'true'
+        ORDER BY e.created_at DESC LIMIT 30`
+    );
+    const cancellations = [];
+    for (const r of rows) {
+      const { last_steps: saved, ...details } = r.metadata || {};
+      cancellations.push({
+        userId: r.user_id, email: r.email, at: r.at, reason: details.reason || null, plan: details.plan || null,
+        steps: saved?.length ? saved : await lastSteps(pool, r.user_id, { at: r.at }),
+      });
+    }
+    res.json({ cancellations });
+  } catch (err) {
+    console.error('[admin] cancellations error:', err.message);
+    res.status(500).json({ error: 'Failed to load cancellations' });
+  }
+});
+
 // -- POST /api/admin/users/:id/grant-subscription ----------
 // Compensation from support: access for N months on us. Body: { months, reason, grantedBy? }.
 router.post('/users/:id/grant-subscription', async (req, res) => {

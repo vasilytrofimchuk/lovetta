@@ -294,7 +294,15 @@ function scanUserMessage(text) {
   return { flagged: false, reason: null };
 }
 
+const NOT_AN_ADULT = /(?<!\b(?:as|was) an? )\bteen(?:age[rd]?|ager)?s?\b|\b(?:pre-?teen|school ?girl|under-?aged?|jailbait|loli(?:ta)?|little girl|high[- ]school(?:er| (?:student|girl|senior|junior|freshman)))\b/i;
+
+/** The name and description he writes for his own girl: anyone but an adult is refused. */
+function personaIsUnderage(text) {
+  return NOT_AN_ADULT.test(text) || scanForUnderage(text).flagged || scanUserMessage(text).flagged;
+}
+
 module.exports = {
+  personaIsUnderage,
   scanForUnderage,
   processResponse,
   scanUserMessage,
