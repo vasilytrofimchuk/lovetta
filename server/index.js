@@ -360,6 +360,8 @@ app.get('/api/health', (req, res) => {
 
 // SPA fallback for /my/* — serve React app
 const spaIndex = path.join(__dirname, '..', 'public', 'my', 'index.html');
+// A file of an earlier release: 404, not the page — the app then reloads itself (web/src/lib/outdated.js).
+app.get('/my/assets/*', (req, res) => res.set('Cache-Control', 'no-store').status(404).end());
 app.get('/my/*', (req, res) => {
   if (fs.existsSync(spaIndex)) {
     res.sendFile(spaIndex);

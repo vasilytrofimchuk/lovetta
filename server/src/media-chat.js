@@ -490,7 +490,7 @@ function getMediaFailureLine(reason, companion) {
 
 // The lines above are English. In a German (French, Russian…) chat one of them looked like a system
 // message (#1297), so it is put into the player's language first.
-const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|mich|dir|dich|dein|deine|deinen|wie|wegen|auch|ein|eine|ist|je|tu|pas|est|moi|toi|avec|pour|veux|para|como|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao)(?![\p{L}'])/giu;
+const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|mich|dir|dich|dein|deine|deinen|wie|wegen|auch|ein|eine|ist|je|tu|pas|est|moi|toi|avec|pour|veux|para|como|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao|cosa|fai|stai|stasera|oggi|grazie|gaat|het|jou|jij|niet|een|vandaag|schat|kochanie|robisz|jestem|dzisiaj|nie|jak)(?![\p{L}'])/giu;
 function looksNonEnglish(text) {
   const value = String(text || '');
   if (/(?![a-z])\p{L}/iu.test(value)) return true;
@@ -519,7 +519,7 @@ async function localizeLine(line, userText) {
   const { detectRefusal } = require('./age-guard');
   const ask = async (system) => {
     const result = await plainChatCompletion(
-      `${system} Keep the tone, the emojis and any *asterisks* around actions. Reply with the line only.`,
+      `${system} The LINE is said by a woman about herself: every word about "I" takes the feminine form (French "je me suis habillée", Russian "я нарядилась", Spanish "estoy lista"). She says it to a man, so words about "you" are masculine (Portuguese "você é meu", Italian "sei mio", never "minha"/"mia") unless the MESSAGE shows a woman wrote it. Keep the tone, the emojis and any *asterisks* around actions. Reply with the line only.`,
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
       { max_tokens: Math.max(90, Math.ceil(line.length * 0.9)), model: 'qwen/qwen3-235b-a22b-2507' }
     );

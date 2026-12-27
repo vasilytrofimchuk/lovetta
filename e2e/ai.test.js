@@ -1525,11 +1525,11 @@ test.describe('Media Reuse — cross-companion reuse with same avatar', () => {
     // With synonym expansion, many more scenes should reuse:
     // Scene 1 (bedroom selfie) → reuses scene 0 (selfie+bedroom overlap)
     // Scene 3 (beach bikini) → reuses scene 2 (beach+bikini overlap)
-    // Scene 5 (kitchen selfie) → selfie expands to smile+closeup, may now reuse scene 0
+    // Scene 5 (kitchen selfie) → a bedroom photo is not a kitchen one: new
     // Scene 6 (bedroom selfie wink) → reuses scene 0
     // Scene 8 (bed lazy morning) → bed expands to bedroom, may reuse scene 0
-    // Scene 9 (pool bikini) → pool expands to beach, reuses scene 2
-    expect(reusedCount).toBeGreaterThanOrEqual(5);
+    // Scene 9 (pool bikini) → a beach is not a pool (sceneFits): new
+    expect(reusedCount).toBeGreaterThanOrEqual(4);
 
     // Verify cross-companion reuse actually happened:
     // Scene 1 (Girl-1) should reuse scene 0 (Girl-0) because same avatar + same tags
