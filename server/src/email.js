@@ -232,8 +232,9 @@ function unsubscribeLink(userId) {
 
 /**
  * RFC 8058: the mail app shows its own Unsubscribe button and POSTs to this address.
- * OFF by default: our mail relay refuses a letter with List-Unsubscribe unless the sender domain is on its
- * bulk route (MAIL_MAILJET_BULK_DOMAINS), and lovetta.ai is not. Set LIST_UNSUBSCRIBE_HEADER=1 only after it is.
+ * The header also picks the route: our mail relay sends a letter with it as a mailing (Mailjet) and one without
+ * it as service mail (Amazon). Every mass letter must have it, a code or a receipt must not. On in production;
+ * without LIST_UNSUBSCRIBE_HEADER=1 it is off (the relay refuses it for a domain not in MAIL_MAILJET_BULK_DOMAINS).
  */
 function unsubscribeHeaders(userId) {
   if (process.env.LIST_UNSUBSCRIBE_HEADER !== '1') return {};

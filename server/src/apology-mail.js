@@ -33,7 +33,7 @@ const BUYER = {
 };
 
 function letter(kind, userId) {
-  const { unsubscribeLink } = require('./email');
+  const { unsubscribeLink, unsubscribeHeaders } = require('./email');
   const l = kind === 'buyer' ? BUYER : EVERYONE;
   const off = unsubscribeLink(userId);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -42,6 +42,7 @@ function letter(kind, userId) {
     ? `<p><a href="${PROFILE_LINK}" style="display:inline-block;background:#d6336c;color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600">${l.button}</a></p>` : '';
   return {
     subject: l.subject,
+    headers: unsubscribeHeaders(userId), // a mass letter: with this header it goes the mailing route, not the service one
     text: `${l.body.join('\n\n')}${link}\n\nThe Lovetta team\n\nUnsubscribe: ${off}`,
     html: `${l.body.map((p) => `<p>${esc(p)}</p>`).join('\n')}\n${button}<p>The Lovetta team</p>
 <p style="color:#999;font-size:13px;margin-top:24px">Don't want these emails? <a href="${off}" style="color:#999">Unsubscribe</a></p>`,
