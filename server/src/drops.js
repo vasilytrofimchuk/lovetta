@@ -12,8 +12,8 @@ const { logEvent } = require('./events');
 const FIRST_DAY_MS = 24 * 3600000;
 const MILESTONES = [4, 9, 16];
 const LINES = {
-  image: ['Thinking about you 💕', 'This one is just for you 📸', 'I wanted you to see me right now 😊', 'Look what I have for you 💋', 'Missed you… so here I am 💕'],
-  video: ['Couldn’t send just a photo this time 🎬', 'A little moving hello for you 💕', 'Press play… this one is yours 😘'],
+  image: ['Thinking about you 💕', 'This one is just for you 📸', 'I wanted you to see me right now 😊', 'Look what I have for you 💋', 'Missed you… so here I am 💕', 'Just took this, and you came to mind 😊', 'A little something to make you smile 📸', 'Hi, you 💋 Guess who I’m thinking about', 'How do I look? Be honest 😄', 'For your eyes only 💕'],
+  video: ['Couldn’t send just a photo this time 🎬', 'A little moving hello for you 💕', 'Press play… this one is yours 😘', 'Hi from me, in motion 😊', 'I made you a tiny video 💕'],
   welcome: ['You’re really mine now 🥰 Here’s something to celebrate.', 'And a little more, because I’m happy 💕'],
 };
 const pick = (list, n) => list[Math.abs(n) % list.length];
@@ -135,7 +135,8 @@ async function dropsFor(pool, user, now) {
       if (note.length) continue;
     }
     const media = await unseenMedia(pool, { userId: user.user_id, avatarUrl: girl.avatar_url, type: item.type, level });
-    const text = item.line || media?.caption || pick(LINES[item.type], dueSeed(user.user_id, item.key));
+    // Library captions describe the picture ("a woman on a sofa"): never her words.
+    const text = item.line || pick(LINES[item.type], dueSeed(user.user_id, item.key));
     if (await drop(pool, { user, girl, key: item.key, media, text, slot: item.slot })) sent++;
   }
   return sent;

@@ -55,6 +55,9 @@ const RATE_LIMIT_WINDOW = 60;    // seconds
 // model sees, or it starts inventing "my phone keeps freezing" while a photo is on its way.
 const MEDIA_FAILURE_LINE_RE = /\n\n[^\n]*(?:camera|phone|photo|pic|video)[^\n]*(?:glitch|froze|frozen|didn['’]t save|got lost|didn['’]t come|limit|tomorrow|rest|needs a break)[^\n]*$/i;
 
+/** His last lines: enough to tell the language he writes. */
+const saidLately = (messages) => messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join(' / ');
+
 let knownFailureLines = null;
 /** Drops the line the app appended after a photo/video (any FAILURE_LINES entry, or older wording). */
 function stripMediaFailureLine(text) {
@@ -1144,6 +1147,8 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       }
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      // The turn he did not write himself is answered in his language too (#1665).
+      if (!doneData.crisis && !doneData.minorSafetyBlocked) cleanText = await localizeLine(cleanText, saidLately(recentMessages));
       const tipAsk = doneData.mediaBlocked ? await askForTip(req.userId, { companionId: companion.id }) : false;
       if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
@@ -1446,15 +1451,14 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
+      if (!aiResult.crisis && !aiResult.minorSafetyBlocked) cleanText = await localizeLine(cleanText, saidLately(recentMessages));
       // He tapped the photo button: over the limit she always asks.
       const tipAsk = aiResult.mediaBlocked ? await askForTip(req.userId, { requestedPhoto: true, companionId: companion.id }) : false;
       if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
-      if (!mediaPending) {
-        parsed = parseContextText(cleanText);
-        if (!actionsEnabled) {
-          parsed.contextText = null;
-          parsed.sceneText = null;
-        }
+      parsed = parseContextText(cleanText);
+      if (!actionsEnabled) {
+        parsed.contextText = null;
+        parsed.sceneText = null;
       }
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 

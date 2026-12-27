@@ -301,6 +301,28 @@ test('app lines are translated only for non-English players (#1297)', () => {
   expect(looksNonEnglish('Send me a photo of you, please 😘 it’s late')).toBe(false);
 });
 
+test('her line is asked for again when the translator hands the English back (#1665)', async () => {
+  const ai = require('../server/src/ai');
+  const { localizeLine } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  let answers = [];
+  let calls = 0;
+  ai.plainChatCompletion = async () => ({ content: answers[calls++] });
+  const run = async (list, line, said) => { answers = list; calls = 0; return [await localizeLine(line, said), calls]; };
+  const german = 'Schick mir bitte ein Foto von dir';
+  try {
+    expect(await run(['Thinking about you 💕', 'Ich denk an dich 💕'], 'Thinking about you 💕', german)).toEqual(['Ich denk an dich 💕', 2]);
+    expect(await run(['Denk an dich 💕'], 'Thinking about you 💕', german)).toEqual(['Denk an dich 💕', 1]);
+    // already in his language, or an English player: the model is not asked at all
+    expect(await run([], 'Ich hab was für dich', german)).toEqual(['Ich hab was für dich', 0]);
+    expect(await run([], 'Thinking about you 💕', 'Send me a photo')).toEqual(['Thinking about you 💕', 0]);
+    // "café" in an English line is not a reason to force another language
+    expect(await run(['Thinking about you 💕'], 'Thinking about you 💕', 'meet me at the café')).toEqual(['Thinking about you 💕', 1]);
+    // a refusal never becomes her line
+    expect(await run(["I'm sorry, but no", "I'm sorry, but no"], 'Thinking about you 💕', german)).toEqual(['Thinking about you 💕', 2]);
+  } finally { ai.plainChatCompletion = real; }
+});
+
 test('a repeated action alone is cut, not rewritten', () => {
   const { needsRewrite } = require('../server/src/chat-intelligence');
   const action = 'leans closer';

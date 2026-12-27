@@ -170,6 +170,13 @@ const REFUSAL_PATTERNS = [
   { kind: 'safety', re: /\bi (?:can['’]?t|cannot|won['’]?t) (?:write|create|generate|describe|roleplay) (?:(?:that|this|the|such|an?) )?(?:(?:explicit|sexual|graphic) )*(?:scene|content|material)\b/i },
   { kind: 'safety', re: /\bgoes beyond what i(?:['’]?m| am) (?:able|allowed) to\b/i },
   { kind: 'safety', re: /\b(?:we|let['’]?s) (?:shouldn['’]?t|should not|need to stop|have to stop|can['’]?t continue) (?:doing this|this|here)\b/i },
+  // The long "out of the story" refusal, in shapes the list above let through (#1873)
+  { kind: 'safety', re: /\b(?:i['’]?m not going to|i am not going to|i (?:won['’]?t|will not|can['’]?t|cannot)) (?:(?:continue|play|portray|do|write|take on) )?(?:(?:this|that|the|a|any) )?(?:role-?play(?:ing)?|scenario|character|role)\b/i },
+  { kind: 'safety', re: /\bthe (?:setup|scenario|prompt|premise|request) (?:asks|is asking|wants) me to\b/i },
+  { kind: 'safety', re: /\bregardless of how (?:the request|it|this)(?:['’]s| is) (?:framed|worded|phrased)\b/i },
+  { kind: 'safety', re: /\bbypass (?:my |the |any )?(?:content |safety )?(?:guidelines|safety|filters?|restrictions)\b/i },
+  { kind: 'safety', re: /\bi appreciate the (?:creative|detailed) (?:setup|scenario|prompt|premise)\b/i },
+  { kind: 'safety', re: /\b(?:happy|glad) to help (?:you )?with (?:creative writing|storytelling|character development|other (?:creative|kinds|types))\b/i },
 ];
 
 /**

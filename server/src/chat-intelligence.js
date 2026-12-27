@@ -267,8 +267,16 @@ function isResponseTooSimilar(candidate, recentMessages = []) {
 // to «I want you to imagine this» read oddly). The app appends her in-character line instead.
 const STALE_MEDIA_PROMISE_RE = /\b(?:here'?s|here is|sending|sent|attached|uploading)\s+(?:you\s+)?(?:a\s+)?(?:photo|pic|picture|image|selfie|video|clip)\b|\b(?:look at this|can you see it\??|do you see it\??)/i;
 
+// "Want to see that instead?" under a photo that is already on its way (#1873).
+const MEDIA_OFFER_RE = /^(?:do you |so,? |you )?(?:want|wanna|would you like|care)(?: to)? see (?:it|that|this|them|one|(?:a|the) (?:photo|pic|picture|selfie|video|clip))(?: (?:instead|now|then|right now|babe|baby|love))*\s*\?+$/i;
+
 function sanitizeMediaPromise(text, willSendMedia) {
-  if (willSendMedia) return text || '';
+  if (willSendMedia) {
+    const value = text || '';
+    const cut = value.trimEnd().match(/(?:^|(?<=[.!?…*])\s+|\n+)([^.!?…*\n]+\?+)[\s\p{Extended_Pictographic}\uFE0F\u200D]*$/u);
+    if (!cut || !cut.index || !MEDIA_OFFER_RE.test(cut[1].trim())) return value;
+    return value.slice(0, cut.index).trim() || value;
+  }
   const { detectMediaPromise } = require('./media-chat');
   const value = text || '';
   const parts = value.split(/(?<=[.!?…])\s+|\n+/);

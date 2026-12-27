@@ -242,7 +242,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       const result = await withTimeout(
         chatCompletion(
           openerSystemPrompt,
-          [{ role: 'user', content: 'I just brought you to life.' }],
+          [{ role: 'user', content: '[He just opened the chat. Say your first words to him.]' }],
           { userId: req.userId, companionId: companion.id, platform: await companionPlatform(req) }
         ),
         firstMessageTimeoutMs,
@@ -268,7 +268,7 @@ Examples:
 - Kitchen counter, barefoot on cool tiles
 - Sunny café table, latte in hand`,
             [{ role: 'user', content: `Her first words: ${content}` }],
-            { model: 'thedrummer/unslopnemo-12b', max_tokens: 25 }
+            { model: 'qwen/qwen3-235b-a22b-2507', max_tokens: 25 }
           ),
           sceneTimeoutMs,
           'first companion scene'
@@ -298,11 +298,11 @@ Examples:
     } catch (err) {
       console.warn('[companions] First message generation failed:', err.message);
       // Create a fallback first message
-      const fallbackContent = `Thank you for bringing me to life... I'm ${companion.name}, and I can already feel this is the beginning of something beautiful. Tell me about the person who gave me life?`;
+      const fallbackContent = `Hey, I'm ${companion.name} 😊 How's your day going?`;
       const { rows: [msg] } = await pool.query(
         `INSERT INTO messages (conversation_id, role, content, context_text, media_url, media_type)
          VALUES ($1, 'assistant', $2, $3, $4, $5) RETURNING *`,
-        [conversation.id, fallbackContent, 'opens her eyes for the first time, a gentle smile forming',
+        [conversation.id, fallbackContent, 'smiles and waves',
          companionData.video_url || null, companionData.video_url ? 'video' : null]
       );
       firstMessage = msg;

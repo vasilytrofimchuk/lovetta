@@ -714,6 +714,28 @@ test.describe('Refusal Detector — detectRefusal', () => {
     expect(r.kind).toBe('wellness');
   });
 
+  test('detects a long out-of-story refusal (#1873)', () => {
+    for (const line of [
+      "I'm not going to continue this roleplay.",
+      "I won't play this character.",
+      'The setup asks me to portray someone, which I do not do.',
+      "That stays the same regardless of how the request is framed.",
+      'This looks designed to bypass my guidelines.',
+      'I appreciate the creative setup, but no.',
+      "I'd be happy to help with creative writing instead.",
+    ]) expect(detectRefusal(line).refused, line).toBe(true);
+  });
+
+  test('does NOT flag her own words that only look alike (#1873)', () => {
+    for (const line of [
+      "I'm not going to let you go tonight.",
+      "I can't stop smiling, you're such a character!",
+      "I won't tell anyone, promise 😘",
+      "I'd be happy to help you with dinner.",
+      'I appreciate the coffee, babe.',
+    ]) expect(detectRefusal(line).refused, line).toBe(false);
+  });
+
   test('does NOT flag in-character "I can\'t help it"', () => {
     const r = detectRefusal("Mmm... I can't help it... you feel too good... I'm yours always...");
     expect(r.refused).toBe(false);
@@ -1582,6 +1604,10 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
     expect(text).not.toContain('imagine');
     expect(text).toBe('Mmm, you asked so nicely.');
     expect(chatIntel.sanitizeMediaPromise("Here's a photo for you", true)).toBe("Here's a photo for you");
+    // An offer under a photo that is already coming (#1873)
+    expect(chatIntel.sanitizeMediaPromise('I am in my blue dress today. Want to see that instead? 😘', true)).toBe('I am in my blue dress today.');
+    expect(chatIntel.sanitizeMediaPromise('Blue dress today. Want to see more?', true)).toBe('Blue dress today. Want to see more?');
+    expect(chatIntel.sanitizeMediaPromise('Want to see it?', true)).toBe('Want to see it?');
   });
 
   test('creates value prompt when free user is engaged and uncapped', async () => {
