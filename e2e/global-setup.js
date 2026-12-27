@@ -8,7 +8,8 @@ const net = require('net');
 const fs = require('fs');
 const path = require('path');
 
-const PORT_FILE = path.join(__dirname, '.test-port');
+// Suites run side by side when each has its own port file and TEST_DATABASE_URL.
+const PORT_FILE = process.env.E2E_PORT_FILE || path.join(__dirname, '.test-port');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -51,7 +52,7 @@ function runCommand(cmd, args) {
 module.exports = async function globalSetup() {
   // Build React app so UI tests work against server on random port
   console.log('[setup] Building React app...');
-  await runCommand('npm', ['-w', 'web', 'run', 'build']);
+  if (!process.env.E2E_SKIP_BUILD) await runCommand('npm', ['-w', 'web', 'run', 'build']);
 
   const testDbUrl = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
   const port = await getFreePort();

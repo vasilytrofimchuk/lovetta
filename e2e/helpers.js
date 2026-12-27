@@ -6,7 +6,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const PORT_FILE = path.join(__dirname, '.test-port');
+// Suites run side by side when each has its own port file and TEST_DATABASE_URL.
+const PORT_FILE = process.env.E2E_PORT_FILE || path.join(__dirname, '.test-port');
 
 function getBase() {
   try {
