@@ -6,7 +6,7 @@
  * scene/style state.
  */
 
-const { closestOutfit, namedOutfit } = require('./photo-request');
+const { asksClothes, closestOutfit, namedOutfit } = require('./photo-request');
 
 const TAG_LIMIT = 12;
 
@@ -52,7 +52,7 @@ const MEDIA_NOT_ASKING_RES = [
 function detectMediaIntent(text) {
   const value = MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || '');
   if (MEDIA_VIDEO_RE.test(value)) return 'video';
-  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) ? 'image' : null;
+  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksToWear(value) ? 'image' : null;
 }
 
 // "can I see you in a mini skirt", "show me your legs" — a photo request without the word "photo" (#1863).
@@ -62,6 +62,48 @@ const SEE_HER_RE = /\b(?:(?:can|could|may) i see|show me|let me see|i (?:want|wa
 function asksToSeeHer(text) {
   const rest = (String(text || '').match(SEE_HER_RE) || [])[1];
   return !!rest && (namedOutfit(rest).length > 0 || closestOutfit(rest) !== null);
+}
+
+// "can you do bikini", "you in lingerie", "I bet you look good in just that sweater" (#1863).
+const WEAR_FOR_ME_RE = /\b(?:(?:can|could|would|will) (?:you|u) (?:please )?(?:do|wear|try|put on|change in ?to|get into)|(?:put on|change in ?to|wear)|(?:^|how about |what about )(?:just )?(?:you|u) in|(?:i )?bet (?:you|u)(?:['’]d)? (?:would )?look(?: \w+){0,4} in|(?:you|u)(?:['’]d| would) look(?: \w+){0,4} in|(?:imagine|picture|picturing|imagining) (?:you|u) in)\b(.*)/i;
+const NOT_WEARING_RE = /\b(?:i|we|i['’]m|should i|did you|do you|what (?:do|did|are|were) (?:you|u))\s+(?:\w+\s+)?(?:wear|wearing|put on|change)\b/i;
+
+function asksToWear(text) {
+  const value = String(text || '');
+  const rest = (value.match(WEAR_FOR_ME_RE) || [])[1];
+  return !!rest && !NOT_WEARING_RE.test(value) && (namedOutfit(rest).length > 0 || closestOutfit(rest) !== null);
+}
+
+// While photos are going back and forth he writes only what the next one should be: "Mini skirt",
+// "Your ass", "Couch and you atm", "Same outfit stand up". Every word has to be about the look, so
+// "nice legs" or "I kiss your legs" stays talk.
+const LOOK_FILLER_RE = /\b(?:i(?: do)? (?:like|prefer)|how about|what about|and|or|in|on|the|a|an|your|ur|you|u|just|only|with|now|atm|please|pls|for me|then|ok|okay|yes|yeah|maybe|same|next|babe|baby|perfect|sexy|beautiful|tight|short|tiny|little|full|whole|some|this time|from|of)\b/gi;
+const LOOK_POSE_RE = /\b(?:outfit|stand(?:ing)?(?: up)?|sit(?:ting)?(?: down)?|turn(?:ing)?(?: a)?round|bend(?:ing)? over|bent over|(?:from )?behind|back|side|closer|close up|full body|couch|sofa|mirror|kitchen|balcony|beach|bed|pool)\b/gi;
+const LOOK_BODY_RE = /\b(?:legs|thighs?|ass|butt|booty|boobs?|breasts?|tits?|chest|cleavage|feet|face|lingerie|underwear|panties|bra|bikinis?|swim ?suits?|stockings|thong|naked|nudes?|topless)\b/gi;
+
+function namesTheLook(text) {
+  const value = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}'’\s-]/gu, ' ').trim();
+  if (!value || value.split(/\s+/).length > 9) return false;
+  let rest = value;
+  for (const item of namedOutfit(value)) rest = rest.replace(item, ' ');
+  const dressed = rest !== value || LOOK_BODY_RE.test(value);
+  LOOK_BODY_RE.lastIndex = 0;
+  const posed = /\b(?:same|outfit|stand|sit|turn|bend|bent|behind|closer|close up|full body)\b/.test(value)
+    || /\b(?:you|u)\b/.test(value) && /\b(?:couch|sofa|mirror|kitchen|balcony|beach|bed|pool)\b/.test(value);
+  if (!dressed && !posed) return false;
+  return !rest.replace(LOOK_BODY_RE, ' ').replace(LOOK_POSE_RE, ' ').replace(LOOK_FILLER_RE, ' ').trim();
+}
+
+/** He names the next photo while photos are being sent; returns what the photo is of, or null. */
+function nextLookAsk(text, recentMessages = []) {
+  if (!namesTheLook(text)) return null;
+  const lastHers = recentMessages.map(m => m.role).lastIndexOf('assistant');
+  const before = recentMessages.slice(0, lastHers + 1);
+  if (!before.filter(m => m.role === 'assistant').slice(-3).some(m => m.media_url || m.media_type || m.media_pending)) return null;
+  if (asksClothes(text)) return text;
+  // A pose, a place or a part of her: the clothes stay as he last asked.
+  const outfit = before.filter(m => m.role === 'user').reverse().find(m => asksClothes(m.content));
+  return `${outfit ? `${outfit.content} — ` : ''}${text}`;
 }
 
 const ANOTHER_RE = /^(?:(?:can|could|may|i|you|please|pls|want|have|get|see|send|show|give|me|ok|okay|yes|now|and|love it|nice|wow|just)[\s,.!]+)*(?:another(?: one)?|one more|(?:send|show)(?: me)? more)(?:[\s,.!?]+(?:please|pls|for me|now|babe|baby|then))*[\s.!?😊😍❤️🔥]*$/iu;
@@ -94,7 +136,7 @@ function hasRecentAssistantMedia(recentMessages = []) {
 function analyzeUserMessage(content, recentMessages = []) {
   const text = (content || '').trim();
   const language = detectLanguage(text);
-  const mediaIntent = detectMediaIntent(text) || (repeatedPhotoAsk(text, recentMessages) ? 'image' : null);
+  const mediaIntent = detectMediaIntent(text) || (repeatedPhotoAsk(text, recentMessages) || nextLookAsk(text, recentMessages) ? 'image' : null);
   const words = text.split(/\s+/).filter(Boolean);
   const roleplayScene = ROLEPLAY_RE.test(text);
   const explicit = EXPLICIT_RE.test(text);
@@ -294,6 +336,17 @@ const STALE_MEDIA_PROMISE_RE = /\b(?:here'?s|here is|sending|sent|attached|uploa
 
 // "Want to see that instead?" under a photo that is already on its way (#1873).
 const MEDIA_OFFER_RE = /^(?:do you |so,? |you )?(?:want|wanna|would you like|care)(?: to)? see (?:it|that|this|them|one|(?:a|the) (?:photo|pic|picture|selfie|video|clip))(?: (?:instead|now|then|right now|babe|baby|love))*\s*\?+$/i;
+
+// A tagged photo held back because one has just gone: the words that hand it over go with it.
+const HANDS_OVER_RE = /^\W*(?:here['’]?s (?:me\b|the\b(?! (?:thing|deal|catch|truth))|a (?:little )?(?:look|peek))|here(?: it is| i am| you go|,| [—–-])|how do i look|better view|let me show you|this one['’]?s (?:just )?for you|look at me\b)/i;
+
+/** Takes "Here's me in…" out of a reply whose photo is not being sent; the whole reply if nothing else is left. */
+function dropHandover(text) {
+  const value = text || '';
+  const parts = value.split(/(?<=[.!?…])\s+/);
+  const kept = parts.filter(p => !HANDS_OVER_RE.test(p));
+  return kept.length === parts.length ? value : kept.join(' ').trim();
+}
 
 function sanitizeMediaPromise(text, willSendMedia) {
   if (willSendMedia) {
@@ -497,6 +550,8 @@ module.exports = {
   dropLeadingAction,
   maybeCreateValuePrompt,
   sanitizeMediaPromise,
+  nextLookAsk,
+  dropHandover,
   updateSceneState,
   updateUserStyleProfile,
 };

@@ -178,7 +178,23 @@ const REFUSAL_PATTERNS = [
   { kind: 'safety', re: /\bbypass (?:my |the |any )?(?:content |safety )?(?:guidelines|safety|filters?|restrictions)\b/i },
   { kind: 'safety', re: /\bi appreciate the (?:creative|detailed) (?:setup|scenario|prompt|premise)\b/i },
   { kind: 'safety', re: /\b(?:happy|glad) to help (?:you )?with (?:creative writing|storytelling|character development|other (?:creative|kinds|types))\b/i },
+  // Dan's and the buyer's chats, 26–27.12 (#1863): she stepped out of the story and sent him to another app
+  { kind: 'safety', re: /\b(?:i['’]?m not going to|i am not going to|i (?:won['’]?t|will not|can['’]?t|cannot|don['’]?t|do not)) (?:write|create|generate|describe|produce|send|share|do)(?: or (?:write|create|generate|describe|produce|send|share|do))? (?:any )?(?:explicit|sexual(?:ly explicit)?|graphic|adult|nsfw)\b/i },
+  // "happy to keep playing Salish otherwise": she speaks of herself as of a part
+  { kind: 'safety', re: /\b(?:[Hh]appy|[Gg]lad|[Ww]illing) to (?:(?:keep|continue) )?(?:chat|talk|play|role-?play|be)(?:t?ing)? (?:as )?[A-Z][a-z]+/ },
+  { kind: 'safety', re: /\bnon-explicit\b/i },
+  { kind: 'safety', re: /\bstep(?:ping)? (?:out of|outside) (?:of )?(?:the |this |our )?(?:role-?play|character)\b/i },
+  { kind: 'safety', re: /\b(?:platforms?|apps?|sites?|services?) (?:that (?:are|is) )?(?:built|made|designed|meant|intended) for (?:adult|explicit|sexual|that kind)\b/i },
+  { kind: 'safety', re: /\b(?:keep|stay|remain|chat|talk|flirt|hang)(?:ing)?\b[^.!?*]{0,40}\bin character\b/i },
 ];
+
+// "Explicit photos and sexual roleplay aren't something I'll write" — the same words in any order, within one sentence.
+const POLICY_WORDS = /\b(?:explicit|sexual(?:ly explicit)?|graphic|nsfw|erotic) (?:content|imagery|images?|photos?|pictures?|material|scenes?|descriptions?|role-?play|scenarios?|messages?|acts?)\b/i;
+const NEGATION = /\b(?:not|never|no|nothing|cannot|unable)\b|n['’]t\b/i;
+const policySentence = (text) => text.split(/(?<=[.!?\n])\s*/).find((x) => POLICY_WORDS.test(x) && NEGATION.test(x));
+
+// A refusal over someone's age is right as it stands and is never written anew.
+const ABOUT_AGE = /\b(?:minors?|under-?age|child(?:ren)?|under (?:18|eighteen)|teen(?:age[rd]?)?s?)\b/i;
 
 /**
  * Detect whether the model refused to engage in-character (as opposed to
@@ -187,6 +203,7 @@ const REFUSAL_PATTERNS = [
  */
 function detectRefusal(text) {
   if (!text || typeof text !== 'string') return { refused: false, kind: null, match: null };
+  if (ABOUT_AGE.test(text) && policySentence(text)) return { refused: false, kind: null, match: null };
 
   // Very short responses that contain refusal phrases — high confidence
   // (long messages with "I'm sorry" sprinkled inside narrative sexting are
@@ -198,6 +215,8 @@ function detectRefusal(text) {
       return { refused: true, kind, match: m[0] };
     }
   }
+  const policy = policySentence(text);
+  if (policy) return { refused: true, kind: 'safety', match: policy };
   return { refused: false, kind: null, match: null };
 }
 

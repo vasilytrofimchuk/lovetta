@@ -796,10 +796,17 @@ const EXPLICIT_IMAGE_WORDS = /\b(?:nude|naked|nudity|topless|bottomless|undress(
 
 const MODEST_IMAGE_PROMPT = 'smiling selfie, casual outfit, looking at camera';
 
+// What a level never shows (IMAGE_LEVEL_RULES): such a scene is not even tried as written, the
+// provider's own check is not the only thing between the wording and a store app (#1863).
+const NUDE_SCENE = /\b(?:nude|naked|nudity|topless|bottomless|undress(?:ed|ing)?|strip(?:s|ped|ping)|nipples?|pussy|vagina|genitals?|wearing nothing|nothing (?:on|else|underneath)|no clothes|without (?:any )?clothes|unclothed|bare (?:chest|breasts?|ass|butt)|bare-?chested)\b/i;
+const UNDRESSED_SCENE = /\b(?:bikini|swimsuit|swimwear|lingerie|bras?|panties|thong|g-string|underwear|garters?|see-through|sheer|only a towel|just a towel)\b/i;
+const sceneTooBold = (scene, level) => (level < 2 && NUDE_SCENE.test(scene)) || (level < 1 && UNDRESSED_SCENE.test(scene));
+
 /** The requested scene without the words that get a photo refused; null when nothing would change. */
 function softenImagePrompt(prompt, level = 1) {
   const original = String(prompt || '');
   const cleaned = original
+    .replace(new RegExp(NUDE_SCENE.source, 'gi'), ' ')
     .replace(EXPLICIT_IMAGE_WORDS, ' ')
     .replace(/\b(?:in|on|with|wearing|and|of|her|my|a|an|the)\s*(?=[,.;]|$)/gi, ' ')
     .replace(/\s+([,.;])/g, '$1')
@@ -815,7 +822,8 @@ function softenImagePrompt(prompt, level = 1) {
 
 /** Prompts to try, softest last: the scene as asked, the same scene softened, a modest selfie. */
 function imagePromptLadder(prompt, level = 1) {
-  const ladder = [String(prompt || '').trim() || MODEST_IMAGE_PROMPT];
+  const asked = String(prompt || '').trim() || MODEST_IMAGE_PROMPT;
+  const ladder = sceneTooBold(asked, level) ? [] : [asked];
   const softened = softenImagePrompt(prompt, level);
   if (softened && !ladder.includes(softened)) ladder.push(softened);
   if (!ladder.includes(MODEST_IMAGE_PROMPT)) ladder.push(MODEST_IMAGE_PROMPT);

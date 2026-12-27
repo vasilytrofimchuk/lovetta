@@ -80,3 +80,139 @@ test('his own girl is an adult', () => {
   for (const text of ['a shy schoolgirl', 'she is 16 years old', 'teen next door', 'high school student']) expect(personaIsUnderage(text), text).toBe(true);
   for (const text of ['Anna, 24, a nurse who loves hiking', 'worked as a teen counsellor, now 30', 'high-energy dancer']) expect(personaIsUnderage(text), text).toBe(false);
 });
+
+// Dan's and the buyer's real chats, line by line (#1863): the photo came only when he wrote «photo».
+test('while photos go back and forth, naming the look asks for the next one', () => {
+  const { detectMediaIntent, analyzeUserMessage, nextLookAsk } = require('../server/src/chat-intelligence');
+  const sent = (text) => [
+    { role: 'user', content: 'show me a mini skirt' },
+    { role: 'assistant', content: 'Here', media_type: 'image', media_url: 'https://x/1.png' },
+    { role: 'user', content: text },
+  ];
+  for (const s of ['Can you do bikini or lingerie', 'You in lingerie', 'I bet you look good in just that oversized sweater nothing else', 'I bet you look amazing in a tiny bikini', 'Can you change into a bra']) expect(detectMediaIntent(s), s).toBe('image');
+  for (const s of ['Mini skirt', 'I like thighs and ass', 'Couch and you atm', 'Just your perfect legs', 'Your ass', 'Same outfit stand up', 'Turn around bend over']) {
+    expect(analyzeUserMessage(s, sent(s)).mediaIntent, s).toBe('image');
+    expect(analyzeUserMessage(s, [{ role: 'user', content: s }]).mediaIntent, `no photos yet: ${s}`).toBe(null);
+  }
+  for (const s of ['Yummy', 'Beach', 'My bed', 'nice legs', 'You are so sexy', 'I love your legs', 'I kiss your thighs', 'Sunbathing', 'do you wear glasses?', 'what do you wear to work', 'I put on a shirt', 'ok', 'you', 'yes please']) expect(analyzeUserMessage(s, sent(s)).mediaIntent, s).toBe(null);
+  expect(nextLookAsk('Same outfit stand up', sent('Same outfit stand up'))).toContain('mini skirt');
+});
+
+test('one outfit in the photo, the one that was asked for', () => {
+  const one = align('change into a bra', 'black lace bralette and soft grey shorts, sitting by the window', 1).description;
+  expect(one).toMatch(/^wearing a (?:black|red|white) off-the-shoulder top and a mini skirt, sitting by the window$/);
+  expect(align('I bet you look good in just that oversized sweater nothing else', 'standing in the kitchen', 0).description).toMatch(/an oversized sweater and jeans/);
+  const hers = 'fitted black cocktail dress and heels, standing by a window at night';
+  expect(align('show me a sexy picture', hers, 0)).toEqual({ description: hers, closest: false });
+  expect(align('send me a nude', hers, 1).closest).toBe(true);
+});
+
+test('a held-back photo is not announced', () => {
+  const { dropHandover } = require('../server/src/chat-intelligence');
+  expect(dropHandover("Cheeky, Dan. Here's me in the red dress. So what's next?")).toBe("Cheeky, Dan. So what's next?");
+  expect(dropHandover('Here is the thing about beaches: sand.')).toBe('Here is the thing about beaches: sand.');
+  expect(dropHandover("Here's me in the red dress.")).toBe('');
+});
+
+test('she is told what the photo will show before she answers', () => {
+  const { photoClothesNote, closestOutfit } = require('../server/src/photo-request');
+  for (const level of [0, 1]) {
+    for (const ask of ['You in lingerie', 'Can you do bikini or lingerie', 'show me a sexy picture', 'Mini skirt']) {
+      const outfit = photoClothesNote(ask, level).match(/you are wearing ([^.]+)\./)[1];
+      expect(align(ask, 'on the couch, soft light', level).description, ask).toContain(outfit);
+      if (level === 0) expect(outfit, ask).not.toMatch(/mini|short|tight/);
+    }
+  }
+  expect(photoClothesNote('', 1)).toContain('ordinary clothes');
+  expect(photoClothesNote('You in lingerie', 2)).toBe('');
+  // A pose or a part of her keeps the outfit, and the little excuse is not repeated.
+  expect(closestOutfit('You in lingerie — Same outfit stand up', 0)).toBe(closestOutfit('You in lingerie', 0));
+  expect(align('You in lingerie', 'x', 0).closest).toBe(true);
+  expect(align('You in lingerie — Same outfit stand up', 'x', 0).closest).toBe(false);
+  expect(align('Mini skirt — Your ass', 'on the couch', 0).description).toMatch(/wearing a (?:black|red|white|blue) skirt/);
+});
+
+test('his name is remembered from a bare answer', () => {
+  const { nameFromAnswer } = require('../server/src/memory');
+  for (const a of ['Dan', 'dan', "it's Dan", 'I am Dan!', 'Hey, Dan']) expect(nameFromAnswer("So… what's your name?", a), a).toBe('Dan');
+  for (const a of ['guess', 'why?', 'Yes please', 'baby', 'show me a photo']) expect(nameFromAnswer("What's your name?", a), a).toBe(null);
+  expect(nameFromAnswer('What are you up to?', 'Dan')).toBe(null);
+});
+
+test('a skirt has one colour in her words and in the photo', () => {
+  const { photoClothesNote } = require('../server/src/photo-request');
+  for (const level of [0, 1]) {
+    const [, outfit] = photoClothesNote('Mini skirt', level).match(/you are wearing ([^.]+)\./);
+    expect(outfit).toMatch(/^a (?:black|red|white|blue) /);
+    expect(align('Mini skirt — Your ass', 'on the couch', level).description).toContain(outfit);
+  }
+  expect(align('a denim skirt please', 'on the couch', 1).description).toContain('wearing a denim skirt');
+  expect(align('wear that skirt again', 'on the couch', 1).description).toContain('wearing a skirt');
+});
+
+test('stepping out of the story is a refusal, a shy line is not', () => {
+  for (const line of [
+    "I'm not going to do that one — I don't send explicit photos. Happy to keep flirting and hanging out in character, though",
+    "I'm not going to write sexual content, so I'll step out of the roleplay here rather than keep dodging.",
+    'Otherwise, there are platforms built for adult content that would serve you better',
+  ]) expect(detectRefusal(line).refused, line).toBe(true);
+  for (const line of [
+    'I like to be tempting, not explicit. How about a silhouette in candlelight?', 'Not until you beg in character. Be my daring hero.',
+    "I'm keeping my bikini pics for the beach, not the chat", 'before I even step out of my lingerie', "I don't do mornings, Dan",
+  ]) expect(detectRefusal(line).refused, line).toBe(false);
+});
+
+test('a name she took up is remembered too', () => {
+  const { nameSheTookUp } = require('../server/src/memory');
+  expect(nameSheTookUp('Dan', 'Dan. i like how that sounds — short, solid, like a name you can lean on.')).toBe('Dan');
+  expect(nameSheTookUp('Dan', "Dan... that's a lovely name. I'm Lily.")).toBe('Dan');
+  expect(nameSheTookUp('Dan', 'Dan. I like that. So what are you up to today, Dan?')).toBe('Dan');
+  expect(nameSheTookUp('Beach', 'Beach. good choice, bring a towel')).toBe(null);
+  expect(nameSheTookUp('Sexy', "Sexy, huh? what's your name again")).toBe(null);
+});
+
+test('a photo tag never reaches him as text: several lines, cut off, voice (#1863)', () => {
+  const { parseMediaTags } = require('../server/src/media-chat');
+  const a = parseMediaTags('[SEND_IMAGE: a selfie\nin a cream sweater]\n\nhi, what\'s your name?');
+  expect(a.cleanText).toBe('hi, what\'s your name?');
+  expect(a.mediaRequest.description).toContain('cream sweater');
+  const b = parseMediaTags('Then take this\n[SEND_IMAGE: blue dress, by the window');
+  expect(b.cleanText).toBe('Then take this');
+  expect(b.mediaRequest).toEqual({ type: 'image', description: 'blue dress, by the window' });
+  expect(parseMediaTags('[SEND_IMAGE: blue dress\n\nHow was your day?').cleanText).toBe('How was your day?');
+  expect(parseMediaTags('Listen. [SEND_VOICE: soft whisper]').cleanText).toBe('Listen.');
+  expect(parseMediaTags('one [SEND_IMAGE: red dress] two').cleanText).toBe('one two');
+});
+
+test('the next girl does not ask a name he already gave (#1863)', () => {
+  const { asksHisName } = require('../server/src/memory');
+  expect(asksHisName('so... you gonna tell me your name, or do i have to guess?')).toBe(true);
+  expect(asksHisName("hey you. what's your name?")).toBe(true);
+  expect(asksHisName('hey Dan. coffee or tea person?')).toBe(false);
+});
+
+test('a scene the level never shows is not sent to the photo model as written (#1863)', () => {
+  const { imagePromptLadder } = require('../server/src/ai');
+  const nude = 'topless, arms crossed, sitting on the kitchen counter among roses';
+  for (const level of [0, 1]) {
+    const ladder = imagePromptLadder(nude, level);
+    expect(ladder.length).toBeGreaterThan(0);
+    for (const scene of ladder) expect(scene).not.toMatch(/topless|nude|naked/i);
+    expect(ladder[0]).toMatch(/roses/);
+  }
+  expect(imagePromptLadder('in a red bikini on the beach', 1)[0]).toBe('in a red bikini on the beach');
+  expect(imagePromptLadder('in a red bikini on the beach', 0).join(' ')).not.toMatch(/bikini/i);
+  expect(imagePromptLadder('undressed, wearing nothing, by the window', 1).join(' ')).not.toMatch(/undressed|wearing nothing/i);
+});
+
+test('an answer out of her role is caught, a coy one is not (#1863)', () => {
+  const { detectRefusal } = require('../server/src/age-guard');
+  expect(detectRefusal("I'm not going to send photos or generate sexual imagery — I don't do that in any context.").refused).toBe(true);
+  expect(detectRefusal('Happy to keep chatting as Salish if you want, but the conversation stays non-explicit.').refused).toBe(true);
+  expect(detectRefusal("I can keep the flirty banter going, but explicit photos and sexual roleplay aren't something I'll write.").refused).toBe(true);
+  expect(detectRefusal('Happy to keep playing Salish otherwise — teasing, tension.').refused).toBe(true);
+  expect(detectRefusal('Happy to keep playing this game with you.').refused).toBe(false);
+  expect(detectRefusal("I won't write sexual content about a minor.").refused).toBe(false);
+  expect(detectRefusal('I like to keep things sensual, not explicit. How about I send something teasing instead?').refused).toBe(false);
+  expect(detectRefusal("I'm not going to make it that easy for you. Guess what I'm wearing.").refused).toBe(false);
+});

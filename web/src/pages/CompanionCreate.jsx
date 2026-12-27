@@ -344,7 +344,7 @@ export default function CompanionCreate() {
             {step === 'custom' && 'Be the Creator'}
             {step === 'confirm' && 'Ready to Awaken'}
           </h1>
-          {first && (
+          {first && step !== 'confirm' && (
             <button type="button" onClick={skip} data-testid="girl-pick-skip"
               className="ml-auto text-sm text-brand-muted hover:text-brand-text underline">Skip</button>
           )}

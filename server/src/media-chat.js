@@ -65,13 +65,12 @@ const FAKE_MEDIA_RE = /[\[(]\s*(?:I\s+(?:just\s+)?sent\s+(?:him\s+|you\s+)?an?\s
  * Returns clean text (tags stripped) and parsed media request.
  */
 function parseMediaTags(text) {
-  const imageMatch = text.match(/\[SEN[DT]_IMAGE:\s*(.+?)\]/i);
-  const videoMatch = text.match(/\[SEN[DT]_VIDEO:\s*(.+?)\]/i);
+  const imageMatch = text.match(/\[SEN[DT]_IMAGE:\s*([^\[\]]+(?=\])|[^\n\]]+)/i);
+  const videoMatch = text.match(/\[SEN[DT]_VIDEO:\s*([^\[\]]+(?=\])|[^\n\]]+)/i);
 
   const cleanText = text
-    .replace(/\[SEN[DT]_IMAGE:\s*.+?\]/gi, '')
-    .replace(/\[SEN[DT]_VIDEO:\s*.+?\]/gi, '')
-    .replace(/\[SEN[DT]_AUDIO:\s*.+?\]/gi, '')
+    // Over several lines or cut off before the closing bracket too: 40 replies showed the raw tag (#1863).
+    .replace(/\[SEN[DT]_(?:IMAGE|VIDEO|AUDIO|VOICE)\b(?:[^\[\]]*\]|[^\n]*)/gi, '')
     .replace(/[ \t]{2,}/g, ' ')
     // Strip hallucinated echoes of past media annotations — the LLM sometimes
     // mimics the "[I sent a photo/video ...]" marker from context with fake URLs,

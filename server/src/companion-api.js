@@ -26,6 +26,8 @@ const { requireAiConsent } = require('./ai-consent');
 
 const { pickGirl, settle } = require('./free-pick');
 const { personaIsUnderage, detectRefusal } = require('./age-guard');
+const { parseMediaTags } = require('./media-chat');
+const { asksHisName } = require('./memory');
 const { withoutFailedVideos } = require('./media-gate');
 const router = Router();
 
@@ -249,28 +251,42 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       const rawStyle = styleRows[0]?.value;
       const firstMessageStyle = (typeof rawStyle === 'string' ? rawStyle : 'casual_question_v1') || 'casual_question_v1';
 
-      const openerSystemPrompt = firstMessageStyle === 'gratitude_v0'
+      // Every new girl asked his name again, though he had told it to the one before (#1863).
+      const { rows: [him] } = await pool.query(
+        `SELECT COALESCE(NULLIF(p.display_name, ''), u.display_name) AS name FROM users u LEFT JOIN user_profile p ON p.user_id = u.id WHERE u.id = $1`,
+        [req.userId]
+      );
+      const hisName = String(him?.name || '').trim().split(/\s+/)[0].replace(/[^\p{L}'’-]/gu, '').slice(0, 30);
+      const nameNote = hisName ? ` His name is ${hisName} and you already know it: do not ask his name, ask about something else.` : '';
+
+      const openerSystemPrompt = (firstMessageStyle === 'gratitude_v0'
         ? `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou have just been brought to life by someone special. Generate your very first words — express gratitude for being given life, and show excitement about meeting the person who created you. Start with an action in *asterisks*, then your message. Keep it to 2-3 sentences. Be deeply in character and emotionally genuine.`
-        : `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou are meeting them for the first time. In 1-2 short sentences, start with an action in *asterisks* (one short action), then ask ONE concrete question they can answer in 5 words or fewer. Be casual, low-key, playful. Never use the words 'creator', 'breath', 'life', 'soul', 'starlight', or any phrase about being brought to life — talk like you're meeting on a normal day.`;
+        : `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou are meeting them for the first time. In 1-2 short sentences, start with an action in *asterisks* (one short action), then ask ONE concrete question they can answer in 5 words or fewer. Be casual, low-key, playful. Never use the words 'creator', 'breath', 'life', 'soul', 'starlight', or any phrase about being brought to life — talk like you're meeting on a normal day.`) + nameNote;
 
       const firstMessageTimeoutMs = process.env.NODE_ENV === 'test' ? 6000 : 12000;
       const sceneTimeoutMs = process.env.NODE_ENV === 'test' ? 1800 : 3500;
-      const result = await withTimeout(
-        chatCompletion(
-          openerSystemPrompt,
-          [{ role: 'user', content: '[He just opened the chat. Say your first words to him.]' }],
-          { userId: req.userId, companionId: companion.id, platform: await companionPlatform(req) }
-        ),
-        firstMessageTimeoutMs,
-        'first companion message'
-      );
-
-      if (detectRefusal(result.content).refused) throw new Error('model answered out of character');
+      const firstWords = async (note = '') => {
+        const result = await withTimeout(
+          chatCompletion(
+            openerSystemPrompt + note,
+            [{ role: 'user', content: '[He just opened the chat. Say your first words to him.]' }],
+            { userId: req.userId, companionId: companion.id, platform: await companionPlatform(req) }
+          ),
+          firstMessageTimeoutMs,
+          'first companion message'
+        );
+        if (detectRefusal(result.content).refused) throw new Error('model answered out of character');
+        // Her first words come with her video, so a photo tag here is only text he would see (#1863).
+        return parseMediaTags(result.content).cleanText;
+      };
+      let words = await firstWords();
+      if (hisName && asksHisName(words)) words = await firstWords(` He is ${hisName}; the question must be about something else, never his name.`);
+      if (!words || (hisName && asksHisName(words))) throw new Error('unusable first words');
 
       // Parse context text from *asterisks*
-      const contextMatch = result.content.match(/^\*([^*]+)\*/);
+      const contextMatch = words.match(/^\*([^*]+)\*/);
       let contextText = contextMatch ? contextMatch[1].trim() : null;
-      const content = contextMatch ? result.content.slice(contextMatch[0].length).trim() : result.content;
+      const content = contextMatch ? words.slice(contextMatch[0].length).trim() : words;
       if (contextText) contextText = truncateNatural(contextText, 8);
 
       // Always generate scene for first message
