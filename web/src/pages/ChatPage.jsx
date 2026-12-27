@@ -17,6 +17,7 @@ import { getAppPageHeight } from '../lib/layout';
 import api from '../lib/api';
 import { playAudio as globalPlayAudio, stopAudio as globalStopAudio, isAudioPlaying, setOnStopCallback } from '../lib/audioManager';
 import { waitForMessageAudio } from '../lib/tts';
+import { track } from '../lib/track';
 
 export default function ChatPage() {
   const { companionId } = useParams();
@@ -120,10 +121,15 @@ export default function ChatPage() {
 
         setAudioPlaying(true);
         globalPlayAudio(audioUrl, {
+          meta: { source: 'auto', message_id: lastAssistantMessageId },
           onEnded: () => { if (!cancelled) playNext(); },
           onError: () => setAudioPlaying(false),
         });
-      } catch {
+      } catch (err) {
+        track('voice_failed', {
+          source: 'auto', message_id: lastAssistantMessageId,
+          reason: err.response?.data?.code === 'media_blocked' ? 'resting' : 'not_ready',
+        });
         playedAutoIdsRef.current.delete(lastAssistantMessageId);
         if (!cancelled) setAudioPlaying(false);
       }

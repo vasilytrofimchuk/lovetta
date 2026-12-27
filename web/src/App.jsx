@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ToastProvider } from './components/Toast'
 import usePwaInstall from './hooks/usePwaInstall'
@@ -24,6 +24,7 @@ import DesktopShell from './components/DesktopShell'
 import PaywallGate from './components/PaywallGate'
 import PushAsk from './components/PushAsk'
 import api from './lib/api'
+import { track } from './lib/track'
 import AiConsentGate from './components/AiConsent'
 
 function Loading() {
@@ -226,6 +227,51 @@ function getDeviceType() {
   return 'Desktop'
 }
 
+// Every screen, every leaving and coming back, every crash of the page (#1863).
+function StepTracker() {
+  const { user } = useAuth()
+  const { pathname } = useLocation()
+  const userId = user?.id
+
+  useEffect(() => {
+    if (!userId) return
+    const girl = pathname.match(/^\/chat\/([^/]+)/)
+    track('screen_view', girl ? { path: '/chat', companion_id: girl[1] } : { path: pathname })
+  }, [userId, pathname])
+
+  useEffect(() => {
+    if (!userId) return
+    track('app_opened', {})
+    let leftAt = 0
+    let errors = 0
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        leftAt = Date.now()
+        track('app_left', { path: window.location.pathname.replace(/^\/my/, '').replace(/^(\/chat)\/.*/, '$1') })
+      } else if (leftAt) {
+        track('app_returned', { away_sec: Math.round((Date.now() - leftAt) / 1000) })
+        leftAt = 0
+      }
+    }
+    const report = (message) => {
+      // A loop of the same crash must not flood the journal.
+      if (++errors <= 5) track('client_error', { message: String(message || 'unknown').slice(0, 200) })
+    }
+    const onError = (e) => { if (e.message) report(e.message) }
+    const onRejection = (e) => { if (!e.reason?.isAxiosError) report(e.reason?.message || e.reason) }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onRejection)
+    }
+  }, [userId])
+
+  return null
+}
+
 function VisitorTracker() {
   const { user, loading } = useAuth()
   const sentRef = useRef(false)
@@ -298,7 +344,7 @@ function AppRoutes() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/" element={<PaidRoute><CompanionList /></PaidRoute>} />
-      <Route path="/create" element={<PaidRoute><CompanionCreate /></PaidRoute>} />
+      <Route path="/create" element={<ProtectedRoute><AiConsentGate><CompanionCreate /></AiConsentGate></ProtectedRoute>} />
       <Route path="/chat/:companionId" element={<PaidRoute><ChatPage /></PaidRoute>} />
       <Route path="/pricing" element={<ProtectedRoute><Pricing /></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
@@ -346,6 +392,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
           <VisitorTracker />
+          <StepTracker />
           <RevenueCatInitializer />
           <PushInitializer />
           <TimezoneSync />

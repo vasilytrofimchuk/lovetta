@@ -7,6 +7,7 @@ import api from '../lib/api'
 import { getAppPageHeight } from '../lib/layout'
 import { isCapacitor, isAppStore } from '../lib/platform'
 import { syncIosSubscription } from '../lib/revenuecat'
+import { girlPickSkipped } from '../lib/girlPick'
 import PlanModal from './PlanModal'
 
 // Opening the app with messages left leads to her chat — once per launch, so «back» still shows the plans and the account links.
@@ -36,7 +37,7 @@ let ledToChat = false
 export default function PaywallGate({ children }) {
   const navigate = useNavigate()
   const { companionId } = useParams()
-  const { logout } = useAuth()
+  const { user, logout } = useAuth()
   const pageHeight = getAppPageHeight(isCapacitor())
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -89,12 +90,18 @@ export default function PaywallGate({ children }) {
   const blocked = !!status && !status.hasSubscription && status.freeTierAvailable === false
   if (!blocked) return children
 
+  // He chooses her before he sees the plans (#1863): the plans then talk about the girl he picked.
+  if (status.pickGirl === 'first' && !girlPickSkipped(user?.id)) return <Navigate to="/create?first=1" replace />
+
   // The «taste» half of the test (#1772): three messages with her come before the plans.
   if (inHerChat) return children
   if (taste && !ledToChat) return <Navigate to={`/chat/${taste.companionId}`} replace />
 
   const footer = (
-    <div className="flex items-center justify-center gap-4 pt-1 text-[0.72rem] text-brand-muted">
+    <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 pt-1 text-[0.72rem] text-brand-muted">
+      {status.pickGirl && (
+        <button type="button" onClick={() => navigate('/create')} data-testid="choose-another-girl" className="underline">Choose another girl</button>
+      )}
       <button type="button" onClick={() => navigate('/support')} className="underline">Support</button>
       <button type="button" onClick={() => navigate('/profile')} className="underline">Account</button>
       <button type="button" onClick={() => logout()} className="underline">Sign out</button>
