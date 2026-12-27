@@ -1857,6 +1857,29 @@ const MIGRATIONS = [
        WHERE key IN ('enable_avatar_age_filter', 'enable_avatar_skin_filter');
     `,
   },
+  {
+    // With the filters on, wrong labels show: a fair girl under «Dark», a dark one under «Light» (#1863).
+    name: 'v102_avatar_labels_match_the_pictures',
+    sql: `
+      UPDATE custom_avatars a SET hair = v.hair, skin = v.skin
+        FROM (VALUES
+          ('07ad8f8f-47b8-4550-ba88-03d450b8c960', 'other', 'light'),
+          ('5580f18d-0ead-403f-9e35-4e02ab3f04d6', 'black', 'dark'),
+          ('05f74a7f-db7c-4151-aed0-c96dd90aca19', 'black', 'asian'),
+          ('33bdc7e6-d0e2-4f4a-b415-eab3ae5d734b', 'black', 'asian'),
+          ('d3fb787c-c222-4b64-acd8-b848b83ce1d4', 'brunette', 'asian'),
+          ('42e57b22-83a0-46d9-a968-a3a472d8e9a3', 'black', 'asian'),
+          ('0c383558-e595-452a-8179-ecf6ed679404', 'black', 'dark'),
+          ('d635aa3f-38b5-4fa0-bfca-f14be668a252', 'brunette', 'light'),
+          ('7df9390d-4dd0-47b6-8303-34caa28612a7', 'blonde', 'light'),
+          ('e2d0327f-c888-48d4-b73e-83b531dc3cd6', 'brunette', 'light'),
+          ('5e668591-5d1b-447c-83b8-1bdde3b3818a', 'blonde', 'light'),
+          ('250ad133-7ecb-420d-b216-1fdb6fb44ed3', 'other', 'light'),
+          ('13a09187-d1f4-4ebe-b173-64832332b9e7', 'black', 'medium')
+        ) AS v(file, hair, skin)
+       WHERE a.image_url LIKE '%' || v.file || '%';
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

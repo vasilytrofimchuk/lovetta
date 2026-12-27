@@ -32,6 +32,12 @@ test('«Skip» leads to the plans, and the choice is one tap away', async ({ pag
   await expect(page.getByTestId('companion-create-page')).toBeVisible();
 });
 
+test('the plans address opened first still starts with choosing a girl', async ({ page, request }) => {
+  await open(page, request);
+  await page.goto(`${BASE}/my/pricing?onboarding=1`);
+  await expect(page.getByTestId('companion-create-page')).toBeVisible();
+});
+
 test('a girl of his own: the look filters work, then the plans; every step is sent', async ({ page, request }) => {
   test.setTimeout(45000);
   const steps = [];
