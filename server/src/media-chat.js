@@ -3,6 +3,7 @@
  * Handles [SEND_IMAGE: ...] and [SEND_VIDEO: ...] tags from LLM output.
  */
 
+const { sceneFits } = require('./photo-request');
 const gate = require('./media-gate');
 const { getPool } = require('./db');
 const ai = require('./ai');
@@ -169,7 +170,8 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 
   // At least 2 tags in common, and everything specific he asked for — and it passes the check.
   return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
-    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))), maxLevel);
+    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))
+    && sceneFits(r.prompt, description)), maxLevel);
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */

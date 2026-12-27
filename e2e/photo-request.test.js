@@ -216,3 +216,34 @@ test('an answer out of her role is caught, a coy one is not (#1863)', () => {
   expect(detectRefusal('I like to keep things sensual, not explicit. How about I send something teasing instead?').refused).toBe(false);
   expect(detectRefusal("I'm not going to make it that easy for you. Guess what I'm wearing.").refused).toBe(false);
 });
+
+test.describe('He asks to hear her (#1863)', () => {
+  const { asksToHearHer, voiceNote } = require('../server/src/voice-request');
+  test('real asks get the note about the play button', () => {
+    for (const t of ['Send me a voice message', 'I don’t see you voice note', 'How come I can’t hear your', 'Mmmm baby I want to hear your voice though sweetheart', 'Quiero escuchar tu voz', 'Пришли голосовое']) {
+      expect(asksToHearHer(t), t).toBe(true);
+      expect(voiceNote(t)).toContain('play button');
+    }
+  });
+  test('praise and ordinary words do not', () => {
+    for (const t of ['You voice is so sexy', 'I can hear your heart beating', 'Just excited to hear your adventures', 'I hear you', '', null]) {
+      expect(asksToHearHer(t), String(t)).toBe(false);
+      expect(voiceNote(t)).toBe('');
+    }
+  });
+});
+
+test.describe('The photo is taken where she says she is (#1863)', () => {
+  const { withPlace, sceneFits } = require('../server/src/photo-request');
+  test('her place goes into the description', () => {
+    expect(withPlace('wearing a red dress', 'it moves when I turn, which is dangerous in a kitchen this small.')).toContain('in the kitchen');
+    expect(withPlace('wearing a red dress, on the beach', 'in the kitchen')).toBe('wearing a red dress, on the beach');
+    expect(withPlace('wearing a red dress', 'Do you like the beach?')).toBe('wearing a red dress');
+  });
+  test('a ready photo from elsewhere or from a holiday does not stand in', () => {
+    expect(sceneFits('at the waterline on a night beach in a red dress', 'wearing a red dress, in the kitchen')).toBe(false);
+    expect(sceneFits('red dress, small kitchen', 'wearing a red dress, in the kitchen')).toBe(true);
+    expect(sceneFits('selfie in a red Santa dress, Christmas tree', 'wearing a red dress')).toBe(false);
+    expect(sceneFits('selfie in a red dress', 'wearing a red dress')).toBe(true);
+  });
+});
