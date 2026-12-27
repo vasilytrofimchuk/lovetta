@@ -650,6 +650,7 @@ async function plainChatCompletion(systemPrompt, messages, opts = {}) {
 
   const extraParams = {};
   if (opts.max_tokens) extraParams.max_tokens = opts.max_tokens;
+  if (opts.temperature != null) extraParams.temperature = opts.temperature;
   const result = await _chatRequest(systemPrompt, messages, model, extraParams);
   return {
     content: result.fullText,
