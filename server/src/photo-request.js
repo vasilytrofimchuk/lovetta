@@ -150,4 +150,35 @@ function tooSoonForUnasked(recentMessages = [], now = Date.now()) {
   return false;
 }
 
-module.exports = { alignPhotoRequest, asksClothes, photoClothesNote, closestOutfit, namedOutfit, tooSoonForUnasked, UNASKED_GAP_MESSAGES, UNASKED_GAP_MS };
+// Where she is: "a kitchen this small" went out under a photo from the night beach.
+const PLACES = {
+  kitchen: /\bkitchen\b/i,
+  beach: /\b(?:beach|seaside|seashore|waterline|ocean)\b/i,
+  cafe: /\b(?:caf[eé]|coffee shop|restaurant)\b/i,
+  park: /\b(?:park|garden|forest|meadow)\b/i,
+  balcony: /\b(?:balcony|terrace|rooftop)\b/i,
+  street: /\b(?:street|sidewalk|downtown)\b/i,
+  office: /\boffice\b/i,
+  car: /\b(?:in|inside) (?:the|my|her|a) car\b/i,
+  gym: /\bgym\b/i,
+  pool: /\b(?:pool|poolside)\b/i,
+};
+const HOLIDAY_RE = /\b(?:christmas|santa|xmas|new year'?s?|halloween|valentine'?s?|easter)\b/i;
+const placesIn = (text) => Object.keys(PLACES).filter((name) => PLACES[name].test(String(text || '')));
+
+/** Her words name the one place she is in and the photo description names none: the photo is taken there. */
+function withPlace(description, spoken) {
+  if (placesIn(description).length) return description;
+  const here = placesIn((String(spoken || '').match(/\b(?:in|on|at|by) (?:the|my|this|a|our) (?:[a-z]+ ){0,2}[a-zé]+/gi) || []).join('. '));
+  if (here.length !== 1) return description;
+  return `${description}, ${{ beach: 'on the beach', balcony: 'on the balcony', street: 'on the street', pool: 'by the pool' }[here[0]] || `in the ${here[0]}`}`;
+}
+
+/** Whether a ready photo (by the prompt it was made with) can stand in: same place, no holiday he did not ask for. */
+function sceneFits(prompt, description) {
+  const wanted = placesIn(description);
+  if (wanted.length && !wanted.some((name) => PLACES[name].test(String(prompt || '')))) return false;
+  return !HOLIDAY_RE.test(String(prompt || '')) || HOLIDAY_RE.test(String(description || ''));
+}
+
+module.exports = { withPlace, sceneFits, alignPhotoRequest, asksClothes, photoClothesNote, closestOutfit, namedOutfit, tooSoonForUnasked, UNASKED_GAP_MESSAGES, UNASKED_GAP_MS };

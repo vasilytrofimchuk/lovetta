@@ -7,7 +7,7 @@ const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
 const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
-const { alignPhotoRequest, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
+const { alignPhotoRequest, withPlace, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { sendCompanionEmail, sendAppleReviewerTranscriptAlert } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
@@ -47,6 +47,7 @@ const {
 } = require('./chat-intelligence');
 
 const { requireAiConsent } = require('./ai-consent');
+const { voiceNote } = require('./voice-request');
 
 const router = Router();
 
@@ -236,12 +237,12 @@ function mediaFailureReason(errMsg) {
  * The photo she is about to send, brought in line with his words and with what she sent a moment ago
  * (#1863). null — nobody asked and one just went out: seven pictures in two minutes read as a robot.
  */
-async function fitMediaRequest(request, { asked = false, userText = '', recentMessages = [], platform, userId }) {
+async function fitMediaRequest(request, { asked = false, userText = '', spoken = '', recentMessages = [], platform, userId }) {
   if (!request) return null;
   if (!asked && tooSoonForUnasked(recentMessages)) return null;
   const level = await getEffectiveImageLevel(platform, userId);
   const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level);
-  return { ...request, description, closest, asked };
+  return { ...request, description: withPlace(description, spoken), closest, asked };
 }
 
 function replyFailed(userId, details) {
@@ -760,6 +761,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId));
     }
 
+    systemPrompt += voiceNote(trimmedContent);
+
     const selfie = taste ? await tasteTest.selfieFor(pool, {
       userId: req.userId, girl: companion, n: taste, asked: !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent)),
     }) : null;
@@ -843,7 +846,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       }
       const wantedMedia = effectiveMediaRequest;
       effectiveMediaRequest = await fitMediaRequest(wantedMedia, {
-        asked: !!requestedMediaType, userText: photoAsk, recentMessages, platform, userId: req.userId,
+        asked: !!requestedMediaType, userText: photoAsk, spoken: cleanText, recentMessages, platform, userId: req.userId,
       });
       // The photo is held back, so she must not say "here's me in…"; if she said nothing else, it goes.
       if (wantedMedia && !effectiveMediaRequest) {
@@ -1197,7 +1200,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         && (!videoEnabledNext || isUnaskedVideoRepeat('', recentMessages))) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { recentMessages, platform, userId: req.userId });
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { spoken: cleanText, recentMessages, platform, userId: req.userId });
       if (doneData.crisis) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
@@ -1510,7 +1513,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       if (effectiveMediaRequest.type === 'video' && !videoEnabledForMedia) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, recentMessages, platform, userId: req.userId });
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, spoken: parsed.content, recentMessages, platform, userId: req.userId });
       if (aiResult.crisis) effectiveMediaRequest = null;
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
