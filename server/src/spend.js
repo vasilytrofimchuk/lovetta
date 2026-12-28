@@ -79,4 +79,29 @@ async function watchWaste(pool) {
   if (w.usd >= WASTE_ALARM_USD) alarm('generation-waste', `Впустую на генерацию за сутки: $${w.usd.toFixed(2)} (${w.n} негодных или потерянных). Смотреть generation_spend: где повторяется отказ.`);
 }
 
-module.exports = { assertMaySpend, recordSpend, spendOutcome, REFUSED_LIMIT };
+/**
+ * Lowers each alarm once its own condition is gone. Called by the scheduler: after a stop nobody may
+ * generate anything for a day. An «ok» with no alarm up changes nothing in the tracker.
+ */
+async function clearAlarms(pool = getPool(), send = require('./tracker-alert').trackerAlert) {
+  if (!pool) return;
+  const { rows: [now] } = await pool.query(
+    `SELECT COALESCE(SUM(cost_usd), 0)::float AS total,
+            COALESCE(SUM(cost_usd) FILTER (WHERE background), 0)::float AS background,
+            COALESCE(SUM(cost_usd) FILTER (WHERE outcome <> 'made'), 0)::float AS waste,
+            EXISTS (SELECT 1 FROM generation_spend WHERE ${DAY} AND companion_id IS NOT NULL AND kind <> 'voice' GROUP BY companion_id, kind
+                    HAVING COUNT(*) FILTER (WHERE outcome IN ('rejected', 'blank')) >= ${REFUSED_LIMIT}
+                       AND COUNT(*) FILTER (WHERE outcome IN ('rejected', 'blank')) > 2 * COUNT(*) FILTER (WHERE outcome = 'made')) AS refused,
+            EXISTS (SELECT 1 FROM user_events WHERE event_type = 'video_retry' AND ${DAY}) AS video_retries,
+            (SELECT value #>> '{}' FROM app_settings WHERE key = 'generation_daily_limit_usd') AS day_limit,
+            (SELECT value #>> '{}' FROM app_settings WHERE key = 'generation_background_limit_usd') AS background_limit
+       FROM generation_spend WHERE ${DAY}`);
+  const ok = (key, text) => send({ key, level: 'ok', text });
+  if (now.waste < WASTE_ALARM_USD) await ok('generation-waste', `впустую за сутки $${now.waste.toFixed(2)}, ниже порога $${WASTE_ALARM_USD}`);
+  if (now.total < (Number(now.day_limit) || DAY_LIMIT_USD)) await ok('generation-limit', `генерация снова идёт: за сутки $${now.total.toFixed(2)}`);
+  if (now.background < (Number(now.background_limit) || BACKGROUND_LIMIT_USD)) await ok('generation-background', `фоновая генерация снова идёт: за сутки $${now.background.toFixed(2)}`);
+  if (!now.refused) await ok('generation-refused', 'девушек с одними отказами за сутки нет');
+  if (!now.video_retries) await ok('video-limit', 'дополнительные попытки видео снова доступны всем');
+}
+
+module.exports = { clearAlarms, assertMaySpend, recordSpend, spendOutcome, REFUSED_LIMIT };

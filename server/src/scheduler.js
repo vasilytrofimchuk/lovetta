@@ -330,6 +330,11 @@ function startScheduler() {
   setInterval(() => runDeferredVerification().catch((e) => console.error('[verify-later]', e.message)), 5 * ONE_MINUTE);
 
   setInterval(runProactiveMessages, THIRTY_MINUTES);
+
+  // Spending alarms go down by themselves when the day is back under the limits
+  const clearSpendAlarms = () => require('./spend').clearAlarms().catch((e) => console.error('[scheduler] spend alarms:', e.message));
+  setInterval(clearSpendAlarms, THIRTY_MINUTES);
+  setTimeout(clearSpendAlarms, ONE_MINUTE);
   setTimeout(runProactiveMessages, 2 * 60 * 1000);
 
   // Payer retention notes (cancelled auto-renew / quiet on day 2) — every 30 min
