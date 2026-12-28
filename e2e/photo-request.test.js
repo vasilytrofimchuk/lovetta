@@ -98,6 +98,12 @@ test('while photos go back and forth, naming the look asks for the next one', ()
   expect(nextLookAsk('Same outfit stand up', sent('Same outfit stand up'))).toContain('mini skirt');
 });
 
+test('"send me your boots" asks for a photo without the word (#2082)', () => {
+  const { detectMediaIntent } = require('../server/src/chat-intelligence');
+  for (const s of ['send me your boots', 'Send me your red heels please', 'babe, send me ur legs', 'can you send me your smile', 'send me your beautiful body and tell me more', 'send me you in a red dress']) expect(detectMediaIntent(s), s).toBe('image');
+  for (const s of ['send me your love', 'send me your number', 'send me your address', 'send me your dress size', 'send me your thoughts about heels', "don't send me your legs", 'I will send you my boots', 'send me your love and your heels story', 'you sent me your heart', 'send me your boots by mail']) expect(detectMediaIntent(s), s).toBe(null);
+});
+
 test('one outfit in the photo, the one that was asked for', () => {
   const one = align('change into a bra', 'black lace bralette and soft grey shorts, sitting by the window', 1).description;
   expect(one).toMatch(/^wearing a (?:black|red|white) off-the-shoulder top and a mini skirt, sitting by the window$/);
