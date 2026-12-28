@@ -490,26 +490,38 @@ function getMediaFailureLine(reason, companion) {
 
 // The lines above are English. In a German (French, Russian…) chat one of them looked like a system
 // message (#1297), so it is put into the player's language first.
-const FOREIGN_WORDS_RE = /(?<![\p{L}'])(ich|nicht|du|und|bitte|mir|mich|dir|dich|dein|deine|deinen|wie|wegen|auch|ein|eine|ist|je|tu|pas|est|moi|toi|avec|pour|veux|para|como|hola|quiero|eres|por|que|foto|bild|você|voce|não|sei|sono|ciao|cosa|fai|stai|stasera|oggi|grazie|gaat|het|jou|jij|niet|een|vandaag|schat|kochanie|robisz|jestem|dzisiaj|nie|jak)(?![\p{L}'])/giu;
+// Words that give a language away without special letters. English look-alikes («was», «come», «per», «las») are left out.
+const FOREIGN_WORDS = {
+  de: 'ich nicht du und bitte mir mich dir dich dein deine deinen wie wegen auch ein eine ist heute machst schatz bist hast kannst schick abend mein meine kein sehr hallo guten noch aber wir liebe bin habe willst gerne bild',
+  nl: 'ik je mij jij jou jouw wat waar niet een het gaat bent doet ook maar voor vandaag vanavond schat stuur lief lieve mooi mooie hoi goed graag heb hebt naar zijn',
+  nordic: 'jeg jag dig deg mig meg hvad hva vad ikke inte og och det hvor laver savner saknar elsker skat aften kveld billede bilde godnat smuk vacker',
+  fr: 'tu pas est moi toi avec pour veux coucou salut bonjour bonsoir quoi fais soir suis une mais envoie merci aime belle vas',
+  es: 'para como hola quiero eres por que foto haces estoy una amor gracias buenas noches tienes muy pero donde',
+  pt: 'você voce não sei oi tudo bem fazendo linda meu minha obrigado uma eu muito quero saudade',
+  it: 'sono ciao cosa fai stai stasera oggi grazie che bella amore mio mia tuo tua manda bene buongiorno buonasera',
+  pl: 'kochanie robisz jestem dzisiaj nie jak jest mnie ciebie moja kocham dla bardzo czy',
+  ro: 'ce faci esti sunt vreau iubito buna frumoasa noapte iubesc',
+  tr: 'sen seni bir canim askim merhaba nasilsin selam yapiyorsun',
+};
+const wordsRe = (list) => new RegExp(`(?<![\\p{L}'’])(${[...new Set(list.split(' '))].join('|')})(?![\\p{L}'’])`, 'giu');
+const FOREIGN_WORDS_RE = wordsRe(Object.values(FOREIGN_WORDS).join(' '));
+const ENGLISH_WORDS_RE = /(?<![\p{L}'’])(the|you|your|and|this|that|with|my|just|here|what|want|for|are|how|is|have|send|today|tonight|i['’]m|it['’]s)(?![\p{L}])/giu;
+const distinct = (text, re) => new Set((String(text || '').match(re) || []).map((w) => w.toLowerCase())).size;
+/** Two words of another language, and more of them than English ones («ciao bella, how are you» is English). */
+const foreignWords = (text) => distinct(text, FOREIGN_WORDS_RE) >= 2 && distinct(text, FOREIGN_WORDS_RE) > distinct(text, ENGLISH_WORDS_RE);
 function looksNonEnglish(text) {
-  const value = String(text || '');
-  if (/(?![a-z])\p{L}/iu.test(value)) return true;
-  return new Set((value.match(FOREIGN_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+  return /(?![a-z])\p{L}/iu.test(String(text || '')) || foreignWords(text);
 }
-
-const ENGLISH_WORDS_RE = /(?<![\p{L}'’])(the|you|your|and|this|that|with|my|just|here|what|want|for|i['’]m|it['’]s)(?![\p{L}])/giu;
 /** The translator handed the line back in English. */
 function stillEnglish(text, line) {
   const flat = (t) => String(t).toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
   if (flat(text) === flat(line)) return true;
   if (looksNonEnglish(text)) return false;
-  return new Set((text.match(ENGLISH_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+  return distinct(text, ENGLISH_WORDS_RE) >= 2;
 }
 /** No doubt about it: another alphabet, or two words of another language ("café" alone is not enough). */
 function surelyNonEnglish(text) {
-  const value = String(text || '');
-  return /(?!\p{Script=Latin})\p{L}/u.test(value)
-    || new Set((value.match(FOREIGN_WORDS_RE) || []).map((w) => w.toLowerCase())).size >= 2;
+  return /(?!\p{Script=Latin})\p{L}/u.test(String(text || '')) || foreignWords(text);
 }
 
 const SCRIPTS = ['Han', 'Hangul', 'Hiragana', 'Katakana', 'Cyrillic', 'Arabic', 'Hebrew', 'Greek', 'Thai', 'Devanagari', 'Bengali']
@@ -526,23 +538,22 @@ async function localizeLine(line, userText) {
   const actions = line.includes('*')
     ? 'The words between *asterisks* are what she does: translate them too, no English word left inside, and keep the asterisks. '
     : '';
-  // «bites her lip» came back half English («bite la lèvre»); said this way it is translated in every language.
-  const source = line.replace(/\bbit(es|ing) (her|my) (?:lower |bottom )?lip\b/gi, (_, end, whose) => `catch${end} ${whose} lower lip between ${whose} teeth`);
   const ask = async (system) => {
     const result = await plainChatCompletion(
-      `${system} The LINE is said by a woman about herself: every word about "I" takes the feminine form (French "je me suis habillée", Russian "я устала", Polish "ubrałam się", Spanish "estoy lista"). She says it to a man, so words about "you" are masculine (Portuguese "você é meu", Italian "sei mio", never "minha"/"mia") unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with the line only.`,
-      [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${source}` }],
+      // No sample words of any language here: French ones pulled Dutch lines into French (#1937).
+      `${system} The LINE is said by a woman about herself: where the language has grammatical gender, every word about "I" is feminine. She says it to a man, so every word about "you" (also "mine", said of him) is masculine, unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with exactly two lines:\nLANGUAGE: <the language of the MESSAGE, named in English>\nLINE: <the LINE in that language>`,
+      [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
       // 0: at the usual 0.7 it breaks words now and then («d'attend jud») (#1937)
-      { max_tokens: Math.max(90, Math.ceil(line.length * 0.9)), temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }
+      { max_tokens: Math.max(110, Math.ceil(line.length * 0.9) + 20), temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }
     );
-    const text = String(result.content || '').trim().replace(/^LINE:\s*/i, '');
+    const text = String(result.content || '').trim().replace(/^LANGUAGE:[^\n]*\n+/i, '').replace(/^LINE:\s*/i, '').trim();
     return text && !detectRefusal(text).refused ? text : line;
   };
   try {
-    let text = await ask('Translate the LINE into the language of the MESSAGE. If the MESSAGE is in English, return the LINE unchanged.');
+    let text = await ask('First work out which language the MESSAGE is written in (close ones are easy to mix up: Dutch is not German or French, Danish is not Norwegian). Then translate the LINE into that language. If the MESSAGE is in English, return the LINE unchanged.');
     // The model sometimes hands the English back (#1665): ask once more, with no way out.
     if (surelyNonEnglish(userText) && (stillEnglish(text, line) || strayLetters(text, userText, line))) {
-      text = await ask('The MESSAGE is NOT in English. Name its language to yourself, then rewrite the whole LINE in that language. An English answer is wrong.');
+      text = await ask('The MESSAGE is NOT in English. Name its language, then rewrite the whole LINE in that language. An English answer is wrong.');
     }
     return strayLetters(text, userText, line) ? line : text;
   } catch (err) {
