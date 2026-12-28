@@ -103,12 +103,18 @@ function parseMediaTags(text) {
 
 // -- Tag extraction -----------------------------------------------
 
+// Short tags sit inside other words: "barefoot" is not a bar, a scarf is not a car (daily review 28.12, #2079).
+const WHOLE_WORD = {
+  bar: /(?<!\p{L})bar(?:s|stools?)?(?!\p{L})/u, car: /(?<!\p{L})cars?(?!\p{L})/u, wink: /(?<!\p{L})wink(?:s|ing|ed)?(?!\p{L})/u,
+  rain: /(?<!\p{L})rain(?:y|ing|drops?)?(?!\p{L})/u, dress: /(?<!\bun)dress(?!er)/,
+};
+
 /**
  * Extract matching tags from a scene description, then expand with synonyms.
  */
 function extractTags(description) {
   const lower = description.toLowerCase();
-  const matched = TAG_VOCABULARY.filter(tag => lower.includes(tag));
+  const matched = TAG_VOCABULARY.filter(tag => (WHOLE_WORD[tag] ? WHOLE_WORD[tag].test(lower) : lower.includes(tag)));
   // Also extract any multi-word patterns
   if (/look(ing|s)?\s*(at\s*)?camera/i.test(lower)) matched.push('selfie');
   if (/lying|laying|stretched/i.test(lower)) matched.push('bed');
