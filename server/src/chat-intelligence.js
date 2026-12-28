@@ -62,7 +62,7 @@ function dropSentAlready(text) {
 function detectMediaIntent(text) {
   const value = dropSentAlready(MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || ''));
   if (MEDIA_VIDEO_RE.test(value)) return 'video';
-  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksToWear(value) ? 'image' : null;
+  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksForHers(value) || asksToWear(value) ? 'image' : null;
 }
 
 // "can I see you in a mini skirt", "show me your legs" — a photo request without the word "photo" (#1863).
@@ -72,6 +72,19 @@ const SEE_HER_RE = /\b(?:(?:can|could|may) i see|show me|let me see|i (?:want|wa
 function asksToSeeHer(text) {
   const rest = (String(text || '').match(SEE_HER_RE) || [])[1];
   return !!rest && (namedOutfit(rest).length > 0 || closestOutfit(rest) !== null);
+}
+
+// "send me your boots", "send me your smile" — a photo request too: she answered as if one had gone (#2082).
+// "send me your love / number / dress size" is not one: right after "your" comes something to look at.
+const SEND_HERS_RE = /(?<!\b(?:don['’]?t|do not|never|not|stop) (?:\w+ )?)\bsend me (?:you|your|yourself|u|ur)\b([^.,!?;\n]*)/i;
+const HERS_RE = /\b(?:body|pussy|nipples|curves|hips|waist|tummy|belly|lips|smile|eyes|hair|shoes|sneakers|nails|legs|thighs?|ass|butt|booty|boobs?|breasts?|tits?|chest|cleavage|feet|face|lingerie|underwear|panties|bra|bikinis?|swim ?suits?|stockings|thong)\b/i;
+const NOT_A_LOOK_RE = /\b(?:sizes?|link|measurements|brand|address|by mail|by post|in the mail)\b/i;
+
+function asksForHers(text) {
+  const rest = (String(text || '').match(SEND_HERS_RE) || [])[1];
+  if (!rest || NOT_A_LOOK_RE.test(rest)) return false;
+  const near = ` ${rest.trim().split(/\s+/).slice(0, 5).join(' ')}`.split(/\s(?:and|when|while|to|if|so|but|about|of|for|on|with)\s/i)[0];
+  return HERS_RE.test(near) || namedOutfit(near).length > 0;
 }
 
 // "can you do bikini", "you in lingerie", "I bet you look good in just that sweater" (#1863).
