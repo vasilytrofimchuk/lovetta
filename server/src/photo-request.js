@@ -168,7 +168,9 @@ const PLACES = {
   gym: /\bgym\b/i,
   pool: /\b(?:pool|poolside)\b/i,
 };
-const HOLIDAY_RE = /\b(?:christmas|santa|xmas|new year'?s?|halloween|valentine'?s?|easter)\b/i;
+const HOLIDAY_RE = /\b(?:christmas|santa|xmas|new year['’]?s?|last night of the year|sparklers?|halloween|valentine['’]?s?|easter)\b/i;
+// Made for one man's particular wish (#2074): out of place for anyone who did not ask.
+const SPECIAL_RE = /\b(?:soles?|foot|feet|toes?|barefoot|boots|written|handwritten|holding (?:a |up a )?(?:sign|paper|note)|lehenga|saree|sari|kimono|costume|uniform|cosplay|maid|nurse)\b/i;
 const placesIn = (text) => Object.keys(PLACES).filter((name) => PLACES[name].test(String(text || '')));
 
 /** Her words name the one place she is in and the photo description names none: the photo is taken there. */
@@ -179,11 +181,27 @@ function withPlace(description, spoken) {
   return `${description}, ${{ beach: 'on the beach', balcony: 'on the balcony', street: 'on the street', pool: 'by the pool' }[here[0]] || `in the ${here[0]}`}`;
 }
 
+/** A holiday picture (by its mark or by the prompt) goes only to someone who asked for that holiday (#2075). */
+function holidayFits(row, description = '') {
+  return !(row.holiday || HOLIDAY_RE.test(String(row.prompt || ''))) || HOLIDAY_RE.test(String(description || ''));
+}
+
+/**
+ * Whether a ready file may go to someone who asked for nothing (#2074): no holiday, nothing made for
+ * another man's wish; with `spoken` (her words it is attached to) — no place she has not named.
+ */
+function fitsUnasked(row, spoken = null) {
+  if (!holidayFits(row) || SPECIAL_RE.test(String(row.prompt || ''))) return false;
+  if (spoken === null) return true;
+  const here = placesIn(spoken);
+  return placesIn(row.prompt).every((name) => here.includes(name));
+}
+
 /** Whether a ready photo (by the prompt it was made with) can stand in: same place, no holiday he did not ask for. */
 function sceneFits(prompt, description) {
   const wanted = placesIn(description);
   if (wanted.length && !wanted.some((name) => PLACES[name].test(String(prompt || '')))) return false;
-  return !HOLIDAY_RE.test(String(prompt || '')) || HOLIDAY_RE.test(String(description || ''));
+  return holidayFits({ prompt }, description);
 }
 
-module.exports = { withPlace, sceneFits, alignPhotoRequest, asksClothes, photoClothesNote, closestOutfit, namedOutfit, tooSoonForUnasked, UNASKED_GAP_MESSAGES, UNASKED_GAP_MS };
+module.exports = { withPlace, sceneFits, holidayFits, fitsUnasked, alignPhotoRequest, asksClothes, photoClothesNote, closestOutfit, namedOutfit, tooSoonForUnasked, UNASKED_GAP_MESSAGES, UNASKED_GAP_MS };

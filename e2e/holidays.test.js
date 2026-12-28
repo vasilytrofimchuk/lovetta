@@ -136,6 +136,38 @@ test.describe.serial('Holidays and drops', () => {
     } finally { ai.plainChatCompletion = real; }
   });
 
+  test('a surprise with her reply waits for its moment and suits it (#2074)', async ({ request }) => {
+    const { milestoneMedia } = require('../server/src/drops');
+    await set('media_drops_enabled', true);
+    const him = await createTestUser(request);
+    const avatar = `https://cdn.test/step-${Date.now()}.jpg`;
+    await pool.query(`DELETE FROM subscriptions WHERE user_id = $1`, [him.userId]);
+    await pool.query(`INSERT INTO subscriptions (user_id, plan, payment_provider, status, purchased_at) VALUES ($1, 'monthly', 'revenuecat', 'active', NOW() - INTERVAL '1 hour')`, [him.userId]);
+    const { rows: [her] } = await pool.query(`INSERT INTO user_companions (user_id, name, personality, avatar_url) VALUES ($1, 'Ava', 'warm', $2) RETURNING *`, [him.userId, avatar]);
+    const { rows: [talk] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [him.userId, her.id]);
+    const file = async (name, prompt) => {
+      const url = `https://cdn.test/images/${her.id}/${name}`;
+      await pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, content_level) VALUES ($1, $2, 'image', $3, 0)`, [her.id, url, prompt]);
+      return url;
+    };
+    const say = (n) => pool.query(`INSERT INTO messages (conversation_id, role, content) SELECT $1, 'user', 'hey' FROM generate_series(1, $2::int)`, [talk.id, n]);
+    const step = (said, replyText = 'I am at home, thinking of you') => milestoneMedia(pool, { userId: him.userId, conversationId: talk.id, girl: her, replyText, said, platform: 'web' });
+    await file('1.jpg', 'showing the soles of her feet');
+    await file('2.jpg', 'red dress on the beach');
+    await file('3.jpg', 'on the last night of the year with a sparkler');
+    await say(3);
+    expect(await step('hey')).toBeNull();
+    await say(1);
+    expect(await step('hey')).toBeNull(); // nothing that suits
+    const plain = await file('4.jpg', 'smiling selfie on the sofa');
+    expect(await step('My father passed away last week')).toBeNull();
+    await say(1);
+    expect((await step('hey'))?.url).toBe(plain); // the 5th message brings what the 4th could not
+    await file('5.jpg', 'smiling selfie in a sweater');
+    await say(1);
+    expect(await step('hey')).toBeNull(); // once
+  });
+
   test('a drop from the library is never the same file twice', async () => {
     const { drop, unseenMedia, currentGirl } = require('../server/src/drops');
     const url = `https://cdn.test/images/${girl}/lib.jpg`;

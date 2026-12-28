@@ -2,7 +2,7 @@
  * What she sends without being asked (#1529, #1530): photos and videos from the media library,
  * never twice to the same man, never generated here.
  *   first day — a photo and a video right after he pays, one more when he goes quiet (30 min, 3 h),
- *               and on his 4th, 9th and 16th message.
+ *               and on his 4th, 9th and 16th message (later when that moment does not suit one).
  *   every day — a photo in his morning and evening, a video every third day; every other day once
  *               he has been silent for three.
  */
@@ -11,6 +11,14 @@ const { logEvent } = require('./events');
 
 const FIRST_DAY_MS = 24 * 3600000;
 const MILESTONES = [4, 9, 16];
+// No surprise photo while he tells her about something painful (#2074).
+const HEAVY_RE = new RegExp([
+  "\\b(?:died|dying|passed away|funeral|grie(?:f|ving)|cancer|hospital|suicid\\w*|kill myself|depress\\w*|divorc\\w*|crying|in tears|my tears|heart ?broken|abus(?:e|ed|ive)|miscarriage|lonely|hopeless|panic attack|lost my (?:\\w+ )?(?:wife|husband|mom|mother|dad|father|son|daughter|brother|sister|friend|dog|cat|job|home))\\b",
+  "\\b(?:gestorben|beerdigung|krebs|krankenhaus|weine|traurig|einsam|overleden|begrafenis|kanker|ziekenhuis|verdrietig|eenzaam|huil)\\b",
+  "\\b(?:muri[oó]|falleci[oó]|funeral|c[aá]ncer|llorando|divorcio|morreu|faleceu|chorando|mort[eo]?|d[ée]c[ée]d[ée]e?|enterrement|pleure|[eè] morto|funerale|piango)\\b",
+  'умер|похорон|онколог|рак[аеу]?(?= )|больниц|плачу|развод|одинок|помер|лікарн',
+  'مات|توفي|جنازة|أبكي|মারা গে',
+].join('|'), 'i');
 const LINES = {
   image: ['Thinking about you 💕', 'This one is just for you 📸', 'I wanted you to see me right now 😊', 'Look what I have for you 💋', 'Missed you… so here I am 💕', 'Just took this, and you came to mind 😊', 'A little something to make you smile 📸', 'Hi, you 💋 Guess who I’m thinking about', 'How do I look? Be honest 😄', 'For your eyes only 💕'],
   video: ['Couldn’t send just a photo this time 🎬', 'A little moving hello for you 💕', 'Press play… this one is yours 😘', 'Hi from me, in motion 😊', 'I made you a tiny video 💕'],
@@ -30,10 +38,13 @@ async function currentGirl(pool, userId) {
   return girl || null;
 }
 
-/** A file of her face that he has not seen and that his store allows. Unrated files stay out. */
-async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null }) {
+/**
+ * A file of her face that he has not seen and that his store allows. Unrated files stay out. He did not
+ * ask for it, so it must suit anyone; `spoken` — her words it goes with, the place must agree (#2074).
+ */
+async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null, spoken = null }) {
   const { rows } = await pool.query(
-    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags FROM companion_media cm
+    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags, cm.prompt, cm.holiday FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
         AND ($5::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $5)
@@ -42,9 +53,10 @@ async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], ho
         AND NOT EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                          WHERE c.user_id = $4 AND m.media_url = cm.media_url)
       ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($6::text[]))) DESC, random()
-      LIMIT 8`,
+      LIMIT 200`,
     [avatarUrl, type, level, userId, holiday, tags]);
-  return require('./media-gate').firstPassed(pool, rows, level);
+  const fits = holiday ? rows : rows.filter((r) => require('./photo-request').fitsUnasked(r, spoken));
+  return require('./media-gate').firstPassed(pool, fits.slice(0, 8), level);
 }
 
 async function levelFor(user) {
@@ -170,10 +182,12 @@ async function runDrops({ userId = null, now = new Date() } = {}) {
 }
 
 /**
- * His 4th, 9th and 16th message of the first paid day gets a file with her reply. Returns
- * { url, type } to attach to the reply, or null.
+ * His 4th, 9th and 16th message of the first paid day gets a file with her reply. When that message
+ * is no moment for one (a heavy talk, nothing that suits), the next good message gets it. Returns
+ * { url, type } to attach to the reply, or null. `said` — his last words.
  */
-async function milestoneMedia(pool, { userId, conversationId, girl, replyText, platform }) {
+async function milestoneMedia(pool, { userId, conversationId, girl, replyText, said = '', platform }) {
+  if (HEAVY_RE.test(`${said} ${replyText || ''}`)) return null;
   const { settingOn } = require('./holidays');
   if (!(await settingOn(pool, 'media_drops_enabled'))) return null;
   const { rows: [sub] } = await pool.query(
@@ -184,18 +198,21 @@ async function milestoneMedia(pool, { userId, conversationId, girl, replyText, p
   const { rows: [count] } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM messages WHERE conversation_id = $1 AND role = 'user' AND created_at >= $2`,
     [conversationId, sub.bought_at]);
-  if (!MILESTONES.includes(count.n)) return null;
+  const step = MILESTONES.filter((n) => n <= count.n).pop();
+  if (!step) return null;
+  const key = `first:msg${step}`;
+  if ((await pool.query('SELECT 1 FROM media_drops WHERE user_id = $1 AND key = $2', [userId, key])).rows.length) return null;
   const { getEffectiveImageLevel } = require('./content-levels');
   const { extractTags } = require('./media-chat');
   const level = await getEffectiveImageLevel(platform, userId);
-  const type = count.n === 9 ? 'video' : 'image';
+  const type = step === 9 ? 'video' : 'image';
   const tags = extractTags(replyText || '');
-  const media = await unseenMedia(pool, { userId, avatarUrl: girl.avatar_url, type, level, tags })
-    || await unseenMedia(pool, { userId, avatarUrl: girl.avatar_url, type: 'image', level, tags });
+  const media = await unseenMedia(pool, { userId, avatarUrl: girl.avatar_url, type, level, tags, spoken: replyText || '' })
+    || await unseenMedia(pool, { userId, avatarUrl: girl.avatar_url, type: 'image', level, tags, spoken: replyText || '' });
   if (!media) return null;
   const { rows: [claim] } = await pool.query(
     `INSERT INTO media_drops (user_id, key, media_url) VALUES ($1, $2, $3) ON CONFLICT (user_id, key) DO NOTHING RETURNING id`,
-    [userId, `first:msg${count.n}`, media.media_url]);
+    [userId, key, media.media_url]);
   return claim ? { url: media.media_url, type: media.media_type } : null;
 }
 

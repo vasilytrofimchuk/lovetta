@@ -456,7 +456,7 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
 
   // Find unseen catalog images for same avatar (reuse without generation cost)
   const { rows: unseenCatalog } = await pool.query(
-    `SELECT cm.media_url FROM companion_media cm
+    `SELECT cm.media_url, cm.prompt, cm.holiday FROM companion_media cm
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
      JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
      WHERE uc_self.id = $1 AND cm.media_type = 'image'
@@ -465,9 +465,9 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
     [companionId, level]
   );
   const reusableUrls = [];
-  for (const { media_url: url } of unseenCatalog) {
+  for (const { media_url: url, ...row } of unseenCatalog) {
     if (reusableUrls.length >= count) break;
-    if (!seenUrls.has(url) && await require('./media-gate').passed(url, 'image', pool, level)) reusableUrls.push(url);
+    if (require('./photo-request').fitsUnasked(row) && !seenUrls.has(url) && await require('./media-gate').passed(url, 'image', pool, level)) reusableUrls.push(url);
   }
 
   // Use reusable images first, generate new for the rest

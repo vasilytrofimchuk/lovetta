@@ -257,6 +257,22 @@ test.describe('The photo is taken where she says she is (#1863)', () => {
     expect(sceneFits('selfie in a red Santa dress, Christmas tree', 'wearing a red dress')).toBe(false);
     expect(sceneFits('selfie in a red dress', 'wearing a red dress')).toBe(true);
   });
+  test('nobody gets a holiday or another man\'s wish without asking (#2074, #2075)', () => {
+    const { holidayFits, fitsUnasked } = require('../server/src/photo-request');
+    const party = { prompt: 'selfie at home on the last night of the year, holding a sparkler' };
+    expect(holidayFits(party, 'smiling selfie')).toBe(false);
+    expect(holidayFits(party, 'a New Year selfie')).toBe(true);
+    expect(holidayFits({ prompt: 'smiling selfie', holiday: 'newyear2027' }, 'smiling selfie')).toBe(false);
+    expect(fitsUnasked({ prompt: 'smiling selfie on the sofa' })).toBe(true);
+    for (const prompt of ['showing the soles of her feet', 'his name written on paper', 'nurse costume', party.prompt]) expect(fitsUnasked({ prompt }), prompt).toBe(false);
+    expect(fitsUnasked({ prompt: 'red dress on the beach' }, 'I am curled up at home')).toBe(false);
+    expect(fitsUnasked({ prompt: 'red dress on the beach' }, 'Walking along the beach now')).toBe(true);
+  });
+  test('praise for a photo he already has is not a request (#2075)', () => {
+    const { detectMediaIntent } = require('../server/src/chat-intelligence');
+    for (const t of ['The first photo you sent me is beautiful', 'I keep looking at that picture you sent', "those pics you've shared made my day"]) expect(detectMediaIntent(t), t).toBeNull();
+    for (const t of ['Send another like the photo you sent', 'can I see the photo you sent again', 'send me a photo', 'where is the picture you sent?']) expect(detectMediaIntent(t), t).toBe('image');
+  });
 });
 
 test('a girl cannot be changed into a minor later (#2068)', async ({ request }) => {
