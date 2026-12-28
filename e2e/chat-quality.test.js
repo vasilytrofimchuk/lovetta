@@ -318,7 +318,27 @@ test('she speaks of herself as a woman in every language (#1937)', async () => {
   };
   try { await localizeLine('I dressed up for you', 'Coucou, je pense à toi'); } finally { ai.plainChatCompletion = real; }
   expect(systems).toHaveLength(2);
-  for (const system of systems) expect(system).toContain('feminine form');
+  for (const system of systems) expect(system).toContain('is feminine');
+});
+
+test('a line goes into the language of his message, small languages too (#1937)', async () => {
+  const ai = require('../server/src/ai');
+  const { localizeLine } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  let system = null;
+  ai.plainChatCompletion = async (s) => { system = s; return { content: 'LANGUAGE: Dutch\nLINE: Ik heb me voor jou aangekleed' }; };
+  const run = async (message) => { system = null; return localizeLine('I dressed up for you', message); };
+  try {
+    for (const his of ['Ik mis je zo, waar ben je?', 'Hoi schat, stuur je een foto?', 'Jeg savner dig', 'Hvad laver du i aften, skat?', 'Was machst du heute, Schatz?', 'Coucou, tu fais quoi ce soir ?']) {
+      expect(await run(his), his).toBe('Ik heb me voor jou aangekleed'); // the name of the language never reaches him
+      expect(system).not.toMatch(/habill|ubrała|estoy/); // sample words pulled Dutch into French
+    }
+    // English with a foreign word or two stays English, without asking the model
+    for (const his of ['ciao bella, how are you today?', 'You are my amore mio, what do you want?', 'Send me a photo']) {
+      expect(await run(his), his).toBe('I dressed up for you');
+      expect(system).toBeNull();
+    }
+  } finally { ai.plainChatCompletion = real; }
 });
 
 test('a translation with letters of another script is never sent (#1937)', async () => {
