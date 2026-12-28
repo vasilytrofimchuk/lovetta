@@ -67,7 +67,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
   const toast = useToast()
   const [loading, setLoading] = useState(null)
   const [restoring, setRestoring] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState('yearly')
+  const [selectedPlan, setSelectedPlan] = useState('monthly') // owner's decision 27.12.2026 (#1987): the yearly one was tapped as often and bought 8 times less
   const [error, setError] = useState('')
   const [loadingMessage, setLoadingMessage] = useState('')
   const [offerings, setOfferings] = useState(null)
@@ -94,6 +94,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         has_girl: !!g,
         girl_is_own: !!g?.isOwn,
         has_voice: !!g?.voiceUrl,
+        default_plan: selectedPlan,
         offerings: o ? 'store' : (isAppStore() ? 'fallback' : 'web'),
         path: typeof window !== 'undefined' ? window.location.pathname : null,
       })
