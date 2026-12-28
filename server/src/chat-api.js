@@ -7,7 +7,7 @@ const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
 const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
-const { alignPhotoRequest, withPlace, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
+const { alignPhotoRequest, asksClothes, withPlace, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { sendCompanionEmail, sendAppleReviewerTranscriptAlert } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
@@ -31,6 +31,7 @@ const {
   buildAntiRepetitionPrompt,
   buildSceneContext,
   buildTabooPolicyPrompt,
+  familyRoleNote,
   detectMediaIntent,
   repeatedPhotoAsk,
   nextLookAsk,
@@ -237,12 +238,14 @@ function mediaFailureReason(errMsg) {
  * The photo she is about to send, brought in line with his words and with what she sent a moment ago
  * (#1863). null — nobody asked and one just went out: seven pictures in two minutes read as a robot.
  */
-async function fitMediaRequest(request, { asked = false, userText = '', spoken = '', recentMessages = [], platform, userId }) {
+async function fitMediaRequest(request, { asked = false, userText = '', spoken = '', recentMessages = [], platform, userId, companionId = '' }) {
   if (!request) return null;
   if (!asked && tooSoonForUnasked(recentMessages)) return null;
   const level = await getEffectiveImageLevel(platform, userId);
-  const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level);
-  return { ...request, description: withPlace(description, spoken), closest, asked };
+  const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level, companionId);
+  // Something particular was expected: he asked in words, or she told him what she has on.
+  const named = !!(asked && userText) || asksClothes(spoken);
+  return { ...request, description: withPlace(description, spoken), closest, asked, named };
 }
 
 function replyFailed(userId, details) {
@@ -270,7 +273,7 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
       if (mediaResult && mediaResult.url) {
         // A video that came as a photo is said out loud, in her voice (#809).
         // Nothing specific was asked for (photo of the day): another shot needs no apology.
-        const followUp = mediaRequest.quiet ? null : mediaFollowUpReason({ ...mediaResult, closest: mediaRequest.closest });
+        const followUp = mediaRequest.quiet ? null : mediaFollowUpReason({ ...mediaResult, closest: mediaRequest.closest, named: mediaRequest.named });
         const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserText(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
@@ -745,7 +748,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       });
     }
     let systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
-      buildAdaptivePrompt({ analysis: turnAnalysis, recentMessages }) + tabooPolicy.prompt;
+      buildAdaptivePrompt({ analysis: turnAnalysis, recentMessages }) + tabooPolicy.prompt + familyRoleNote(companion, { platform, level });
 
     // When we know nothing about the user yet, guide AI to ask discovery questions
     if (!memoryContext && !userContext) {
@@ -758,7 +761,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
     const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
     if (mediaEnabled && !taste) {
-      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId));
+      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId), companion.id);
     }
 
     systemPrompt += voiceNote(trimmedContent);
@@ -846,13 +849,13 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       }
       const wantedMedia = effectiveMediaRequest;
       effectiveMediaRequest = await fitMediaRequest(wantedMedia, {
-        asked: !!requestedMediaType, userText: photoAsk, spoken: cleanText, recentMessages, platform, userId: req.userId,
+        asked: !!requestedMediaType, userText: photoAsk, spoken: cleanText, recentMessages, platform, userId: req.userId, companionId: companion.id,
       });
       // The photo is held back, so she must not say "here's me in…"; if she said nothing else, it goes.
       if (wantedMedia && !effectiveMediaRequest) {
         const rest = dropHandover(cleanText);
         if (rest) cleanText = rest;
-        else effectiveMediaRequest = await fitMediaRequest(wantedMedia, { asked: true, userText: '', platform, userId: req.userId });
+        else effectiveMediaRequest = await fitMediaRequest(wantedMedia, { asked: true, userText: '', platform, userId: req.userId, companionId: companion.id });
       }
       if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
       const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
@@ -1114,7 +1117,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       buildSceneContext(pool, conversation.id, { level: nextLevel }),
     ]);
     let systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
-      buildAdaptivePrompt({ analysis: nextAnalysis, recentMessages }) + replyLanguageNote(recentMessages);
+      buildAdaptivePrompt({ analysis: nextAnalysis, recentMessages }) + familyRoleNote(companion, { platform: nextPlatform, level: nextLevel }) + replyLanguageNote(recentMessages);
 
     // Discovery mode vs normal mode based on memory state
     const hasMemory = !!(memoryContext || userContext);
@@ -1200,7 +1203,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         && (!videoEnabledNext || isUnaskedVideoRepeat('', recentMessages))) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { spoken: cleanText, recentMessages, platform, userId: req.userId });
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { spoken: cleanText, recentMessages, platform, userId: req.userId, companionId: companion.id });
       if (doneData.crisis) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
@@ -1464,7 +1467,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       buildSceneContext(pool, conversation.id, { level }),
     ]);
     const systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
-      buildAdaptivePrompt({ analysis: mediaAnalysis, recentMessages }) + replyLanguageNote(recentMessages);
+      buildAdaptivePrompt({ analysis: mediaAnalysis, recentMessages }) + familyRoleNote(companion, { platform, level }) + replyLanguageNote(recentMessages);
 
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);
 
@@ -1513,7 +1516,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       if (effectiveMediaRequest.type === 'video' && !videoEnabledForMedia) {
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
-      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, spoken: parsed.content, recentMessages, platform, userId: req.userId });
+      effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, spoken: parsed.content, recentMessages, platform, userId: req.userId, companionId: companion.id });
       if (aiResult.crisis) effectiveMediaRequest = null;
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;

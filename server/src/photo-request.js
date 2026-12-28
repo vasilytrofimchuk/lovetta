@@ -31,22 +31,27 @@ const JUST_RE = /\b(?:just|only|nothing (?:else|but|under(?:neath)?))\b/i;
 const asksClothes = (text) => namedOutfit(text).length > 0 || BEACH_RE.test(text)
   || /\b(?:bras?|topless|nudes?|naked|lingerie|underwear|panties|thong|stockings|nightgown)\b/i.test(text);
 
-/** One of the colours, always the same for the same request: "same outfit, stand up" must not change it. */
-function colorFor(text, colors) {
-  const source = String(text || '').split(' — ')[0].toLowerCase();
+/**
+ * One of the looks, always the same for the same request: "same outfit, stand up" must not change it.
+ * `who` — the girl: three girls in a row answered "bikini" in one and the same yellow dress (#2069).
+ */
+function colorFor(text, colors, who = '') {
+  const source = `${who}${String(text || '').split(' — ')[0].toLowerCase()}`;
   let sum = 0;
   for (const ch of source) sum = (sum * 31 + ch.codePointAt(0)) % 9973;
   return colors[sum % colors.length];
 }
 
+const BEACH_LOOKS = ['summer dress and a straw hat', 'long sundress and sandals', 'linen shirt and wide linen trousers', 'maxi skirt and a summer blouse'];
+
 /** The nearest outfit the photo rules allow, for a request they do not; null when nothing bold was asked. */
-function closestOutfit(text, level = 1) {
+function closestOutfit(text, level = 1, who = '') {
   const value = String(text || '');
   if (![BEACH_RE, TOP_RE, LEGS_RE, EXPLICIT_RE].some((re) => re.test(value))) return null;
   const color = (value.match(COLOR_RE) || [''])[0].toLowerCase();
-  const paint = (rest, ...colors) => `a ${color || colorFor(value, colors)} ${rest}`.replace(/^a (?=[aeio])/, 'an ');
+  const paint = (rest, ...colors) => `a ${color || colorFor(value, colors, who)} ${rest}`.replace(/^a (?=[aeio])/, 'an ');
   // Google Play: a pretty dress, nothing short.
-  if (level <= 0) return BEACH_RE.test(value) ? paint('summer dress and a straw hat', 'white', 'yellow', 'blue') : paint('elegant evening dress', 'red', 'black', 'blue', 'green');
+  if (level <= 0) return BEACH_RE.test(value) ? paint(colorFor(value, BEACH_LOOKS, `${who}look`), 'white', 'yellow', 'blue', 'coral') : paint('elegant evening dress', 'red', 'black', 'blue', 'green');
   if (BEACH_RE.test(value)) return `${paint('summer top', 'white', 'yellow', 'pink')} and denim shorts`;
   if (TOP_RE.test(value)) return `${paint('off-the-shoulder top', 'black', 'red', 'white')} and a mini skirt`;
   if (LEGS_RE.test(value)) return `${paint('mini skirt', 'black', 'red', 'white')} and heels`;
@@ -74,12 +79,12 @@ const HAS_LOOK_RE = new RegExp(`\\b(?:${COLOR}|leather|denim|silk|satin|floral)\
 const POINTS_AT_HERS_RE = /\b(?:that|same|your|this|those)\b/i;
 
 /** The clothes he named, worded for the photo at this level; null when he named none. */
-function namedLook(userText, level) {
+function namedLook(userText, level, who = '') {
   const named = namedOutfit(userText);
   if (!named.length) return null;
   const asked = String(userText).split(' — ')[0];
   const paint = (n) => (/(?:skirt|dress|top|blouse)s?$/.test(n) && !HAS_LOOK_RE.test(n) && !POINTS_AT_HERS_RE.test(asked)
-    ? `${colorFor(asked, ['black', 'red', 'white', 'blue'])} ${n}` : n);
+    ? `${colorFor(asked, ['black', 'red', 'white', 'blue'], who)} ${n}` : n);
   let outfit = (level <= 0 ? named.map((n) => n.replace(/\b(?:mini|short|tight)[\s-]?/g, '').trim()) : named).map(paint)
     .map((n) => (/s$/.test(n) && !/dress$/.test(n) ? n : `${/^[aeio]/.test(n) ? 'an' : 'a'} ${n}`)).join(' and ');
   // "just that sweater, nothing else" — the sweater, with something under it.
@@ -91,9 +96,9 @@ function namedLook(userText, level) {
  * Told to the model before it answers: she wrote «my denim skirt» or «this little slip» while the
  * photo was drawn in an evening dress. `userText` — his request, empty when he asked for no photo.
  */
-function photoClothesNote(userText, level = 1) {
+function photoClothesNote(userText, level = 1, who = '') {
   if (level >= 2) return '';
-  const outfit = userText ? namedLook(userText, level) || closestOutfit(userText, level) : null;
+  const outfit = userText ? namedLook(userText, level, who) || closestOutfit(userText, level, who) : null;
   if (outfit) {
     return `\n\nHe is asking for a photo and gets one with this reply. In it you are wearing ${outfit}. Whenever you mention what you have on, in your words and in the photo description, it is exactly this and nothing else. Do not say that you will not send it.`;
   }
@@ -104,14 +109,14 @@ function photoClothesNote(userText, level = 1) {
  * The model's photo description brought in line with his words.
  * @returns {{ description: string, closest: boolean }} closest — he asked for more than the rules allow
  */
-function alignPhotoRequest(userText, description, level = 1) {
+function alignPhotoRequest(userText, description, level = 1, who = '') {
   if (level >= 2) return { description, closest: false };
-  const bold = closestOutfit(userText, level);
+  const bold = closestOutfit(userText, level, who);
   const named = namedOutfit(userText);
   const has = (item) => String(description || '').toLowerCase().includes(item);
   // "a sexy photo in a red dress" — the dress is the answer, nothing is refused.
   if (named.length) {
-    return { description: named.every(has) && !closestOutfit(description, level) ? description : withOutfit(description, namedLook(userText, level)), closest: false };
+    return { description: named.every(has) && !closestOutfit(description, level) ? description : withOutfit(description, namedLook(userText, level, who)), closest: false };
   }
   if (bold) {
     // "You in lingerie — same outfit, stand up": said once, not under every next photo.
@@ -125,7 +130,7 @@ function alignPhotoRequest(userText, description, level = 1) {
     return { description: withOutfit(description, bold), closest: strong };
   }
   // He asked for nothing in particular, the model described too much: the same swap.
-  const own = closestOutfit(String(description || '').replace(/\b(?:hot|sexy|chest|legs)\b/gi, ' '), level);
+  const own = closestOutfit(String(description || '').replace(/\b(?:hot|sexy|chest|legs)\b/gi, ' '), level, who);
   return { description: own ? withOutfit(description, own) : description, closest: false };
 }
 
