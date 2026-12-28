@@ -70,7 +70,7 @@ async function isActiveUser(userId) {
   if (hit && Date.now() - hit.at < ACTIVE_TTL) return hit.active;
   const pool = getPool();
   if (!pool) return true;
-  const { rows } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]);
+  const { rows } = await pool.query('SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL AND blocked_at IS NULL', [userId]);
   const active = rows.length > 0;
   activeCache.set(userId, { active, at: Date.now() });
   if (activeCache.size > 50_000) activeCache.clear();

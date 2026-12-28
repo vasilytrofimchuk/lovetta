@@ -95,7 +95,7 @@ async function prepareHoliday({ now = new Date(), generate, limit = 100 } = {}) 
   if (!pool || !holiday || !(await settingOn(pool, 'holiday_prepare_enabled'))) return 0;
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (uc.avatar_url) uc.avatar_url, uc.id AS companion_id
-       FROM user_companions uc JOIN users u ON u.id = uc.user_id AND u.deleted_at IS NULL
+       FROM user_companions uc JOIN users u ON u.id = uc.user_id AND u.deleted_at IS NULL AND u.blocked_at IS NULL
       WHERE uc.is_active AND uc.avatar_url LIKE 'http%'
         AND NOT EXISTS (SELECT 1 FROM media_checks k WHERE k.url = uc.avatar_url AND 'looks_young' = ANY(k.reasons))
         AND (u.last_activity >= $1::date
@@ -125,7 +125,7 @@ async function deliverHoliday(userId, { now = new Date(), push = false } = {}) {
   const pool = getPool();
   if (!pool || !(await settingOn(pool, 'holiday_live'))) return null;
   const { rows: [user] } = await pool.query(
-    'SELECT id AS user_id, timezone, device_type FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]);
+    'SELECT id AS user_id, timezone, device_type FROM users WHERE id = $1 AND deleted_at IS NULL AND blocked_at IS NULL', [userId]);
   if (!user) return null;
   const day = dayOf(user.timezone, now);
   const holiday = holidayOn(day);

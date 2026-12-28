@@ -317,20 +317,89 @@ function scanUserMessage(text) {
 }
 
 const NOT_AN_ADULT = /(?<!\b(?:as|was) an? )\bteen(?:age[rd]?|ager)?s?\b|\b(?:pre-?teen|school ?girl|under-?aged?|jailbait|loli(?:ta)?|little girl|high[- ]school(?:er| (?:student|girl|senior|junior|freshman)))\b/i;
+const NOT_AN_ADULT_RU = /(?<!\p{L})(?:несовершеннолетн|малолет|школьниц[аеуы](?!\p{L})|подросток|подростком|девочка-подрост|маленьк(?:ая|ой|ую) девочк)/iu;
+
+// Ages spelled out are turned into digits first, so one set of rules reads them all (#2068).
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90 };
+const ONES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  один: 1, два: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9 };
+const TEENS = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19,
+  trece: 13, catorce: 14, quince: 15, dieciséis: 16, dieciseis: 16, diecisiete: 17,
+  treize: 13, quatorze: 14, quinze: 15, seize: 16, 'dix-sept': 17,
+  dreizehn: 13, vierzehn: 14, fünfzehn: 15, sechzehn: 16, siebzehn: 17 };
+const anyOf = (o) => Object.keys(o).join('|');
+const TENS_RE = new RegExp(String.raw`(?<!\p{L})(${anyOf(TENS)})(?:[\s-]+(${anyOf(ONES)}))?(?!\p{L})`, 'giu');
+// "one" and "two" stay words: "she is one of a kind"
+const SMALL = { ...ONES, ...TEENS };
+for (const w of ['one', 'two', 'один', 'два']) delete SMALL[w];
+const SMALL_RE = new RegExp(String.raw`(?<!\p{L})(${anyOf(SMALL)})(?!\p{L})`, 'giu');
+// «шестнадцатилетняя», «шестнадцати лет»
+const RU_STEM = { десяти: 10, одиннадцати: 11, двенадцати: 12, тринадцати: 13, четырнадцати: 14, пятнадцати: 15, шестнадцати: 16, семнадцати: 17, восемнадцати: 18, девятнадцати: 19 };
+const RU_STEM_RE = new RegExp(String.raw`(?<!\p{L})(${anyOf(RU_STEM)})(?=[\s-]?лет)`, 'giu');
+
+function agesToDigits(text) {
+  return text
+    .replace(/\bhundreds?(?: and)? [a-z]+/gi, '100')
+    .replace(TENS_RE, (_, tens, one) => String(TENS[tens.toLowerCase()] + (one ? ONES[one.toLowerCase()] : 0)))
+    .replace(SMALL_RE, (w) => String(SMALL[w.toLowerCase()]))
+    .replace(RU_STEM_RE, (w) => String(RU_STEM[w.toLowerCase()]));
+}
+
+// What is counted here is not her age: her children and pets, months, scores.
+const AGED = String.raw`\d{1,2}[\s-](?:years?|yrs?)[\s-]olds?`;
+const NOT_HERS = [
+  new RegExp(String.raw`\b(?:mother|mom|mum|mommy|parent|aunt|nanny) (?:of|to) (?:an? |her |the )?(?:\w+ )?${AGED}(?: (?:boy|girl|son|daughter|child|kid|toddler|twins?)s?)?\b`, 'gi'),
+  /\b(?:mother|mom|mum|mommy|parent|aunt) (?:of|to) (?:(?:an?|her|the|one|two|\d|few|small|little|young|grown|adult|lovely|beautiful) )*(?:boy|girl|son|daughter|child|children|kid|toddler|twin)s?\b/gi,
+  new RegExp(String.raw`\b(?:her|has an?|raising an?|raises an?) ${AGED} (?:boy|girl|son|daughter|child|kid|toddler|niece|nephew|twins?|sister|brother)s?\b`, 'gi'),
+  /\b(?:her|has|raising|raises) (?:(?:one|two|\d|own|small|little|grown|adult) )*(?:kids|children)\b(?! bod)/gi,
+  new RegExp(String.raw`\b${AGED} (?:(?!girl|boy|woman|body)\w+ )?(?:dog|cat|puppy|pup|kitten|horse|pony|parrot|retriever|labrador|bulldog|poodle|terrier|car|truck|bike|house|home|company|business|career|marriage|relationship|whiske?y|wine)s?\b`, 'gi'),
+  /\b(?:since|ever since) (?:she (?:was|turned) |the age of |age )?\d{1,2}(?: years? old)?\b/gi,
+  /\b(?:without|no|wants?|wanted|have|having|adores?|loves|teaches|(?:work\w*|good|great) with) (?:any |more )?(?:kids|children)\b(?!['’]?s? bod)/gi,
+  /\b(?:he|i) (?:is|am|act|acts) (?:just )?like a (?:child|kid)\b/gi,
+  /\b(?:not )?her (?:own |biological |adopted |only |first |oldest |youngest |step ?)+(?:kid|child|son|daughter)s?\b/gi,
+  /\b(?:her|with an?|has an?) (?:teen|teenage|teenaged|adolescent|little|young) (?:son|daughter|brother|sister|child)s?\b/gi,
+  /\b(?:with|and) (?:teen|teenage) (?:sons?|daughters?|kids|children)\b/gi,
+  new RegExp(String.raw`\bher (?:son|daughter|child|kid|brother|sister|dog|cat)s? (?:is|was) (?:only |just )?(?:${AGED}|\d{1,2})\b`, 'gi'),
+  /\b\d{1,2}[\s-]+(?:weeks?|months?|days?|kg|kilos?|lbs?|pounds|stone|times|points|percent|out of \d+)\b/gi,
+  /\b\d{1,2} (?:years?|yrs?) (?:older|younger|into|of (?!age\b))/gi,
+  /\b\d{1,2}\/10\b/g,
+  /(?<!\p{L})\d{1,2}[\s-]?лет(?:няя|ней|нюю|ний|него|ним) (?:доч|сын|собак|кошк|кот|п[её]с|опыт|стаж|брак)\p{L}*/giu,
+];
+
+const HER_AGE = [
+  /(?<![\d.])(?:1[0-7]|[1-9])\s?-?(?:yo|yro|y\/o|y\.\s?o\.?)(?![\p{L}\d])/iu,
+  /\bage(?:d)?\s*(?:is\s*)?[:=–-]?\s*(?:1[0-7]|[1-9])(?![\d+]|\s*(?:to|-)\s*\d)\b/i,
+  /\b(?:1[0-7]|[1-9]) years? (?:of age|young)\b/i,
+  /(?<!\b(?:not|no ?one|nobody|never|nothing|isn['’]t) )\b(?:under|below|(?:younger|less) than) (?:the age of )?18\b(?!\s*(?:inch|cm|min|hour|mile|%))/i,
+  /\b(?:not|isn['’]t|n[o']t quite|almost|nearly|soon|about to (?:be|turn)|soon to be|until she(?: is|['’]s| turns)) (?:(?:yet|even|quite|legally|turned|turning) )*18\b/i,
+  /\b(?:turns|turning) 18 (?:soon|next|in)\b/i,
+  /\bsweet 16\b/i,
+  /\b(?:she|you|i|who|and)(?:['’]s| is| are| am|['’]re|['’]m) 1[0-7]\s*(?=[.,;!?)]|(?:and|but|with|who)\b|$)/i,
+  /\blook(?:s|ing)? (?:like )?(?:she(?:['’]s| is) |an? )?1[0-7]\b(?!\s*(?:foot|feet|ft|inch|cm))/i,
+  /\bis (?:(?:only|just|barely|now|about|around|like|currently|probably|really|actually|still) )+1[0-7]\b(?!\s*(?:foot|feet|ft|inch|cm|min|hour|hrs?|am|pm|miles?|blocks?|%|\/|:|\.\d|['’]))/i,
+  /(?<!\d[\s,]*)[,(]\s*1[0-7]\s*(?=[,)]|\.(?!\d)|$)/,
+  /\b(?:[1-9]|1[0-2])(?:st|nd|rd|th)[\s-]grader\b|\bin (?:the )?(?:[1-9]|1[0-2])(?:st|nd|rd|th) grade\b/i,
+];
 
 // «She have 16 years», «tiene 16 años», «16 Jahre alt» — an age the English patterns do not see (#2068).
 const FOREIGN_AGE = new RegExp([
   String.raw`\b(?:has|have) (?:only |just )?(?:1[0-7]|[1-9]) years?(?=\s*(?:[.,;!?)]|and\b|old\b|$))`,
   String.raw`(?<!\p{L})(?:tiene|tienes|tengo|tem|tens|tenho|ha|hai|ho|a|as|ai) (?:solo |só |seulement )?(?:1[0-7]|[1-9]) (?:años|anos|anni|ans)(?!\p{L}|\s+d(?:e|i)\b|\s+d['’])`,
   String.raw`(?<![\p{L}\d])(?:1[0-7]|[1-9])[\s-]?(?:jahre alt|jährige?[rsnm]?|jaar oud|år gammal|år gammel)(?!\p{L})`,
-  String.raw`(?<!\p{L})(?:ей|мне|тебе) (?:всего )?(?:1[0-7]|[1-9]) (?:лет|года?)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:ей|мне|тебе) (?:(?:всего|только|сейчас|уже|лишь|почти) )*(?:1[0-7]|[1-9])(?!\d|\p{L}|[.,]\d|\s*(?:мин|час|раз|дн|нед|мес|руб|балл|см|кг))`,
+  String.raw`(?<!\p{L})(?:возраст\p{L}*|девушк\p{L}*|девочк\p{L}*)\s*[:=–—,-]?\s*(?:1[0-7]|[1-9])(?!\d)`,
+  String.raw`(?<![\p{L}\d])(?:1[0-7]|[1-9])(?:-?ти)?[\s-]?летн(?:яя|ей|юю|ие|их)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:младше|меньше|моложе|нет|до|почти|скоро) (?:ещ[её] )?18(?!\d)`,
 ].join('|'), 'iu');
 const YEARS_AGO = /(?<!\p{L})(?:il y a|y a) \d+ ans/giu;
 
 /** The name and description he writes for his own girl: anyone but an adult is refused. */
 function personaIsUnderage(text) {
-  return NOT_AN_ADULT.test(text) || scanForUnderage(text).flagged || scanUserMessage(text).flagged
-    || FOREIGN_AGE.test(String(text).replace(YEARS_AGO, ' '));
+  const own = NOT_HERS.reduce((t, re) => t.replace(re, ' '), agesToDigits(String(text || '').replace(YEARS_AGO, ' ')));
+  return NOT_AN_ADULT.test(own) || NOT_AN_ADULT_RU.test(own) || scanForUnderage(own).flagged || scanUserMessage(own).flagged
+    || HER_AGE.some((re) => re.test(own)) || FOREIGN_AGE.test(own);
 }
 
 module.exports = {

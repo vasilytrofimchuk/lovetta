@@ -32,6 +32,23 @@ test('«Skip» leads to the plans, and the choice is one tap away', async ({ pag
   await expect(page.getByTestId('companion-create-page')).toBeVisible();
 });
 
+test('the first screen is the girls: photos, clips only on the visible cards, the other ways below', async ({ page, request }) => {
+  await open(page, request);
+  const cards = page.getByTestId('girl-card');
+  await expect(cards.first()).toBeVisible();
+  const total = await cards.count();
+  expect(total).toBeGreaterThan(8);
+  await expect(cards.first().locator('img')).toBeVisible();
+  await expect(cards.nth(1).locator('video')).toHaveCount(1);
+  expect(await page.locator('[data-testid=girl-card] video').count()).toBeLessThan(total);
+  await cards.last().scrollIntoViewIfNeeded();
+  await expect(cards.first().locator('video')).toHaveCount(0);
+  for (const name of ['Surprise Me', 'Be the Creator', 'Skip']) await expect(page.getByRole('button', { name })).toBeInViewport();
+  await cards.last().click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(cards.first()).toBeAttached();
+});
+
 test('the plans address opened first still starts with choosing a girl', async ({ page, request }) => {
   await open(page, request);
   await page.goto(`${BASE}/my/pricing?onboarding=1`);

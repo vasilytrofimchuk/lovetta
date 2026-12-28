@@ -13,7 +13,7 @@ const CHAT = `SELECT sc.id, sc.user_id, u.marketing_unsubscribed, sc.unread_by_u
     (SELECT MAX(m.created_at) FROM support_messages m JOIN support_chats c ON c.id = m.chat_id WHERE c.user_id = sc.user_id AND m.sender_type = 'user')
   ) AS last_seen_at
   FROM support_chats sc JOIN users u ON u.id = sc.user_id
-  WHERE sc.id = $1 AND u.deleted_at IS NULL`;
+  WHERE sc.id = $1 AND u.deleted_at IS NULL AND u.blocked_at IS NULL`;
 
 async function supportOpen(req, res) {
   const token = (req.get('X-Tracker-Token') || '').trim();
@@ -32,7 +32,7 @@ async function supportOpen(req, res) {
     }
     const userId = String(req.body?.userId || '');
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) return res.status(400).json({ error: 'userId required' });
-    const { rows: [user] } = await pool.query('SELECT email, real_email, email_disabled FROM users WHERE id = $1 AND deleted_at IS NULL', [userId]);
+    const { rows: [user] } = await pool.query('SELECT email, real_email, email_disabled FROM users WHERE id = $1 AND deleted_at IS NULL AND blocked_at IS NULL', [userId]);
     if (!user) return res.status(404).json({ error: 'User not found' });
     let { rows: [chat] } = await pool.query(
       `SELECT id FROM support_chats WHERE user_id = $1 AND status != 'resolved' ORDER BY created_at DESC LIMIT 1`, [userId]);

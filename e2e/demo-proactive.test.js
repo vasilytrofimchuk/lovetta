@@ -81,7 +81,6 @@ test('demo: proactive messaging — notification settings + message in chat', as
   // -- Create a companion --
   await page.click('text=Get Started');
   await page.waitForTimeout(500);
-  await page.click('text=Choose a Soul');
   await page.waitForTimeout(500);
   await page.locator('button:has-text("Luna")').click();
   await page.click('button:has-text("Awaken Luna")');

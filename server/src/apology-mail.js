@@ -56,7 +56,7 @@ async function firstWave(pool, { exclude = [] } = {}) {
     `SELECT u.id AS user_id, COALESCE(u.real_email, u.email) AS email, u.email AS account_email, u.real_email,
             u.email_disabled, u.marketing_unsubscribed, u.email_type
        FROM bak_explicit_content_1802 b JOIN users u ON u.id = b.user_id
-      WHERE b.explicit_content = FALSE AND u.deleted_at IS NULL AND u.email_verified = TRUE
+      WHERE b.explicit_content = FALSE AND u.deleted_at IS NULL AND u.blocked_at IS NULL AND u.email_verified = TRUE
         AND u.last_activity > NOW() - INTERVAL '90 days'
         AND COALESCE(u.user_agent, '') NOT ILIKE '%lovetta-android%'
         AND u.id <> ALL($1::uuid[])

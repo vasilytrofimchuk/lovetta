@@ -159,7 +159,7 @@ async function seed() {
     };
     const go = async p => { await page.goto(`${BASE}/my${p}`, { waitUntil: 'load' }); await page.waitForTimeout(2500); };
     const screens = {
-      async gallery(style) { await go('/create'); await page.getByText('Choose a Soul').first().click(); if (style) await page.getByRole('button', { name: style, exact: true }).click(); },
+      async gallery(style) { await go('/create'); if (style) await page.getByRole('button', { name: style, exact: true }).click(); },
       async chat(name) { await go(`/chat/${ids[name]}`); },
       async profile(name) { await go(`/chat/${ids[name]}`); await page.getByText(name, { exact: true }).first().click(); },
       async home() {

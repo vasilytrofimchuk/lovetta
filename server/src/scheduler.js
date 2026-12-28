@@ -95,6 +95,7 @@ async function runAbandonedPaymentReminders() {
         AND s.id IS NULL
         AND r.id IS NULL
         AND NOT EXISTS (SELECT 1 FROM email_reminders l WHERE l.user_id = u.id AND l.sent_at > NOW() - INTERVAL '12 hours')
+        AND u.blocked_at IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'
@@ -138,6 +139,7 @@ async function runWelcomeEmailSeries() {
       LEFT JOIN email_reminders r ON r.user_id = u.id AND r.reminder_type = 'welcome_day0'
       WHERE u.created_at > NOW() - INTERVAL '23 hours'
         AND r.id IS NULL
+        AND u.blocked_at IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'
@@ -175,6 +177,7 @@ async function runWelcomeEmailSeries() {
       WHERE u.created_at BETWEEN NOW() - INTERVAL '25 hours' AND NOW() - INTERVAL '23 hours'
         AND r.id IS NULL
         AND m.id IS NULL
+        AND u.blocked_at IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'
@@ -215,6 +218,7 @@ async function runWelcomeEmailSeries() {
       ) comp ON true
       WHERE u.created_at BETWEEN NOW() - INTERVAL '73 hours' AND NOW() - INTERVAL '71 hours'
         AND r.id IS NULL
+        AND u.blocked_at IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'
@@ -250,6 +254,7 @@ const RENEWAL_REMINDER_SQL = `
       LEFT JOIN email_reminders r ON r.user_id = u.id AND r.reminder_type = 'renewal_reminder'
       WHERE s.current_period_end BETWEEN NOW() + INTERVAL '71 hours' AND NOW() + INTERVAL '73 hours'
         AND r.id IS NULL
+        AND u.blocked_at IS NULL
         AND u.email NOT LIKE '%@apple.lovetta.ai'
         AND u.email NOT LIKE '%@example.com'
         AND u.email NOT LIKE '%@test.com'

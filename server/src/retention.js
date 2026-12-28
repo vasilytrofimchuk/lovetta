@@ -226,12 +226,12 @@ async function processTouch(pool, t, { ignoreDaytime = false } = {}) {
   }
 
   const { rows: prefRows } = await pool.query(
-    `SELECT u.timezone, u.deleted_at, up.proactive_messages, up.show_actions
+    `SELECT u.timezone, u.deleted_at, u.blocked_at, up.proactive_messages, up.show_actions
        FROM users u LEFT JOIN user_preferences up ON up.user_id = u.id WHERE u.id = $1`,
     [t.user_id]
   );
   const pref = prefRows[0];
-  if (!pref || pref.deleted_at) return skip(pool, t.id, 'user_gone');
+  if (!pref || pref.deleted_at || pref.blocked_at) return skip(pool, t.id, 'user_gone');
   if (!(await hasConsent(t.user_id))) return skip(pool, t.id, 'no_ai_consent');
   if (pref.proactive_messages === false) return skip(pool, t.id, 'proactive_off');
 

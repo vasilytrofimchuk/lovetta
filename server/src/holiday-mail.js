@@ -28,7 +28,7 @@ async function runHolidayMail({ now = new Date(), send, limit = PER_HOUR } = {})
           WHERE uc.user_id = u.id AND uc.is_active
           ORDER BY uc.created_at DESC, cm.holiday_scene LIMIT 1
        ) g ON TRUE
-      WHERE u.deleted_at IS NULL AND u.email_verified = TRUE
+      WHERE u.deleted_at IS NULL AND u.blocked_at IS NULL AND u.email_verified = TRUE
         AND COALESCE(u.marketing_unsubscribed, FALSE) = FALSE AND COALESCE(u.email_disabled, FALSE) = FALSE
         AND NOT EXISTS (SELECT 1 FROM media_drops d WHERE d.user_id = u.id AND d.key = $2)
         AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.status IN ('active','canceling','trialing') AND s.current_period_end > NOW())

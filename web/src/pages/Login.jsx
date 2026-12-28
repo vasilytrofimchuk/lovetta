@@ -43,7 +43,7 @@ export default function Login() {
     const nextPath = searchParams.get('next')
 
     if (oauthError) {
-      setError('Google sign-in failed. Please try again.')
+      setError(oauthError === 'account_closed' ? 'This account is closed. Write to support if you think it is a mistake.' : 'Google sign-in failed. Please try again.')
     } else if (oauth === 'success' && accessToken && refreshToken) {
       ;(async () => {
         localStorage.setItem('lovetta-token', accessToken)
