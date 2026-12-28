@@ -1900,6 +1900,18 @@ const MIGRATIONS = [
        );
     `,
   },
+  {
+    // "barefoot" was labelled a bar, a scarf a car, twinkling lights a wink (#2079): a ready photo is picked by labels.
+    name: 'v104_labels_from_whole_words',
+    sql: `
+      UPDATE companion_media SET tags = array_remove(tags, 'bar')
+       WHERE 'bar' = ANY(tags) AND prompt ~* '\\ybare' AND prompt !~* '\\ybars?(\\y|stool)|evening';
+      UPDATE companion_media SET tags = array_remove(tags, 'car')
+       WHERE 'car' = ANY(tags) AND prompt !~* '\\ycars?\\y';
+      UPDATE companion_media SET tags = array_remove(tags, 'wink')
+       WHERE 'wink' = ANY(tags) AND prompt !~* '\\ywink';
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

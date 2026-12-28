@@ -1063,6 +1063,11 @@ test.describe('Media Tags — extractTags', () => {
     expect(tags).toContain('outdoor'); // synonym
   });
 
+  test('a word that only contains a tag is not that tag', () => {
+    expect(extractTags('barefoot on wet sand, bare shoulders, a red scarf, twinkling lights, a rainbow, un carnet, débardeur')).toEqual([]);
+    expect(extractTags('at the bar in a sundress, winking, rainy window')).toEqual(expect.arrayContaining(['bar', 'dress', 'wink', 'rain', 'window']));
+  });
+
   test('returns empty array for unrecognized input', () => {
     const tags = extractTags('something completely unrelated to any vocabulary');
     expect(tags).toEqual([]);
