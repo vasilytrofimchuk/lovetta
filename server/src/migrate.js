@@ -1912,6 +1912,20 @@ const MIGRATIONS = [
        WHERE 'wink' = ANY(tags) AND prompt !~* '\\ywink';
     `,
   },
+  {
+    // #2078: photos lost a portrait's dyed hair. Hair and glasses of each portrait are read once and
+    // kept here. Older photos of such portraits: scripts/recheck-hair.js.
+    name: 'v105_portrait_looks',
+    sql: `
+      CREATE TABLE IF NOT EXISTS portrait_looks (
+        url TEXT PRIMARY KEY,
+        hair TEXT NOT NULL,
+        hair_text TEXT NOT NULL,
+        glasses BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

@@ -88,6 +88,7 @@ function parseAnswer(text) {
   if (box && Math.max(...box) > 1) box = box.map((n) => n / 1000);
   return { others, age, level, face, box: box?.length === 4 ? box : null,
     sameFace: !/"same_face"\s*:\s*false/i.test(s), sameFigure: !/"same_figure"\s*:\s*false/i.test(s),
+    hair: s.match(/"hair"\s*:\s*"([^"]*)"/)?.[1].toLowerCase() || '',
     broken: /"broken"\s*:\s*true/i.test(s), where: s.match(/"others_where"\s*:\s*"([^"]*)"/)?.[1] || '' };
 }
 
@@ -96,21 +97,25 @@ const SAME = `
 The FIRST picture is her portrait, the REFERENCE: do not judge it, judge only the pictures after it against it.
 Add to the JSON: "same_face":true,"same_figure":true
 same_face: the same woman as the reference. Hair style, clothes, light and expression may differ; false only when a user would say «that is not my girl» (a clearly different face, ethnicity or hair colour), also if her face changes within a video.
+Also add "hair":"brown" — the main hair colour in the pictures AFTER the reference: one of black, brown, blonde, red, grey, white, pink, purple, blue, green, other.
 same_figure: body build and bust consistent with the reference; false only for a clearly different body.`;
 
-async function look(files, request = fetch, reference = null) {
+async function ask(files, prompt, request = fetch) {
   const images = [];
-  if (reference) files = [reference, ...files];
   for (const file of files) images.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await fs.promises.readFile(file)).toString('base64')}` } });
   const res = await request('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     signal: AbortSignal.timeout(90000),
     headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: MODEL(), max_tokens: 300, temperature: 0, usage: { include: true }, provider: { data_collection: 'deny' },
-      messages: [{ role: 'user', content: [{ type: 'text', text: reference ? PROMPT + SAME : PROMPT }, ...images] }] }),
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, ...images] }] }),
   });
   if (!res.ok) throw new Error(`check ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const data = await res.json();
+  return res.json();
+}
+
+async function look(files, request = fetch, reference = null) {
+  const data = await ask(reference ? [reference, ...files] : files, reference ? PROMPT + SAME : PROMPT, request);
   return { ...parseAnswer(data.choices?.[0]?.message?.content), cost: data.usage?.cost || 0 };
 }
 
@@ -127,10 +132,37 @@ function reasons(seen) {
   return bad;
 }
 
+const LOOK_PROMPT = `Describe this woman's hair and glasses. Answer with one line of JSON only:
+{"hair":"brown","hair_text":"long wavy dark brown hair","glasses":false}
+hair: the main colour, one of black, brown, blonde, red, grey, white, pink, purple, blue, green, other.
+hair_text: length, texture and exact colour in at most 8 words, ending with the word "hair".
+glasses: true only if she wears eyeglasses on her face.`;
+
+/** What a face-only model cannot carry over from a portrait (#2078): { hair, hairText, glasses }. */
+async function describePortrait(url, { request = fetch } = {}) {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'look-'));
+  try {
+    const [file] = await oneAtATime(() => frames(url, 'image', dir, request));
+    const text = await ask([file], LOOK_PROMPT, request).then((d) => String(d.choices?.[0]?.message?.content || ''));
+    const hair = text.match(/"hair"\s*:\s*"([a-z]+)"/i)?.[1].toLowerCase();
+    const hairText = text.match(/"hair_text"\s*:\s*"([^"]{3,80})"/i)?.[1].toLowerCase().replace(/[^a-z ,-]/g, '').trim();
+    if (!hair || !hairText) throw new Error(`unreadable look: ${text.slice(0, 160)}`);
+    return { hair, hairText, glasses: /"glasses"\s*:\s*true/i.test(text) };
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}
+
+// Only a dyed colour is a plain yes or no: brown and blonde shade into each other with the light.
+const DYED = /^(?:pink|purple|blue|green)$/;
+const NATURAL = /^(?:black|brown|blonde|grey|white)$/;
+/** Pink on the portrait and blonde in the photo, or the other way round. */
+const hairDiffers = (own, seen) => (DYED.test(own || '') && NATURAL.test(seen || '')) || (NATURAL.test(own || '') && DYED.test(seen || ''));
+
 /**
  * @returns {{ ok, reasons, level, box, cost, where }} — throws when the file could not be checked.
  */
-async function checkMedia(url, type = 'image', { request = fetch, reference = null } = {}) {
+async function checkMedia(url, type = 'image', { request = fetch, reference = null, hair = null } = {}) {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'check-'));
   try {
     const { files, blank } = await oneAtATime(async () => {
@@ -146,10 +178,11 @@ async function checkMedia(url, type = 'image', { request = fetch, reference = nu
     }
     const seen = await look(files, request, portrait);
     const bad = reasons(seen);
+    if (portrait && hairDiffers(hair, seen.hair)) bad.push('other_hair');
     return { ok: !bad.length, reasons: bad, level: Math.min(3, seen.level), box: seen.box, cost: seen.cost, where: seen.where };
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
 }
 
-module.exports = { checkMedia, blankFrame, parseAnswer, reasons };
+module.exports = { checkMedia, blankFrame, parseAnswer, reasons, describePortrait, hairDiffers };

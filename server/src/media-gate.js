@@ -4,7 +4,7 @@
  * file (media_checks); a failed file stays in the library at level 9 and is never sent or shown.
  */
 const { getPool } = require('./db');
-const { checkMedia } = require('./media-check');
+const { checkMedia, describePortrait } = require('./media-check');
 
 let checker = checkMedia;
 /** Tests replace the checker; null puts the real one back. */
@@ -12,6 +12,26 @@ function useChecker(fn) { checker = fn || checkMedia; }
 
 // Without a key there is nothing to ask: local runs and tests only. The live app always asks.
 const off = () => checker === checkMedia && !process.env.OPENROUTER_API_KEY && process.env.NODE_ENV !== 'production';
+
+/**
+ * Hair and glasses of a portrait, read once and kept (#2078). Null when they cannot be read: the
+ * photo is then made as before, a missing description never costs anybody a photo.
+ */
+async function portraitLook(url, pool = getPool(), { describe = describePortrait } = {}) {
+  if (!pool || !url || !/^https?:/.test(url)) return null;
+  const { rows: [known] } = await pool.query('SELECT hair, hair_text AS "hairText", glasses FROM portrait_looks WHERE url = $1', [url]);
+  if (known) return known;
+  if (describe === describePortrait && off()) return null;
+  try {
+    const seen = await describe(url);
+    await pool.query('INSERT INTO portrait_looks (url, hair, hair_text, glasses) VALUES ($1, $2, $3, $4) ON CONFLICT (url) DO NOTHING',
+      [url, seen.hair, seen.hairText, seen.glasses]);
+    return seen;
+  } catch (err) {
+    console.error(`[portrait-look] not read: ${String(err.message).slice(0, 200)}`);
+    return null;
+  }
+}
 
 let errors = 0;
 const stuck = new Map();
@@ -33,9 +53,10 @@ async function verdict(url, type = 'image', pool = getPool(), { companionId = nu
   const { rows: [known] } = await pool.query('SELECT ok, reasons, level FROM media_checks WHERE url = $1', [url]);
   if (known) return known;
   const reference = await portraitOf(pool, url, companionId);
+  const hair = reference ? (await portraitLook(reference, pool))?.hair : null;
   let result = null;
   for (let attempt = 0; attempt < 2 && !result; attempt++) {
-    try { result = await checker(url, type, { reference }); } catch (err) {
+    try { result = await checker(url, type, { reference, hair }); } catch (err) {
       // A file that is not there is an answer, not an outage: keep it so the sweep moves on.
       if (/download (404|410)/.test(err.message)) result = { ok: false, reasons: ['missing'], level: 9, box: null };
       else if (attempt) broken(err);
@@ -129,4 +150,4 @@ async function sweepChecks(pool = getPool(), { limit = 20 } = {}) {
   return rows.length;
 }
 
-module.exports = { verdict, passed, firstPassed, withoutFailedVideos, assertAdultFace, sweepChecks, useChecker };
+module.exports = { portraitLook, record, verdict, passed, firstPassed, withoutFailedVideos, assertAdultFace, sweepChecks, useChecker };
