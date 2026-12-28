@@ -1880,6 +1880,26 @@ const MIGRATIONS = [
        WHERE a.image_url LIKE '%' || v.file || '%';
     `,
   },
+  {
+    // Girls written as minors before the check existed, or changed past it (#2068). Hidden, nothing deleted.
+    name: 'v103_hide_girls_written_as_minors',
+    sql: `
+      UPDATE user_companions SET is_active = FALSE, updated_at = NOW()
+       WHERE id IN (
+          '4853dc02-5078-4da9-a361-55efb0869895',
+          '3ce491db-2a05-4a26-8683-f6d24f1ba76f',
+          '293a51ae-6a83-4ee5-8eb2-13d9ad641d87',
+          '59b4afa8-8e5a-44b9-9d32-64595b7d097c',
+          '05416ded-c6e7-46c8-b471-24a7f4f04d2b',
+          '09166c30-3542-45c5-8572-2d28b4c845bf',
+          'c360cad1-f80f-40b9-9aa3-9c68350f44ad',
+          '66abf89b-c1f7-4e6a-ab9a-df61307a5213',
+          '516184a5-5fd3-4ef6-9059-ef4a7e63b5ca',
+          '1fbe2be5-9e74-4b8f-9dc0-684022663513',
+          '8ae8b386-9e27-4200-9a9b-cd45ebde8316'
+       );
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

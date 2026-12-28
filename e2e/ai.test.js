@@ -1591,6 +1591,15 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
     expect(policy.prompt).toContain('non-family');
   });
 
+  test('a girl written as a relative is unrelated to him in the store apps (#2067)', () => {
+    const note = (girl, platform = 'playstore', level = 0) => chatIntel.familyRoleNote({ name: 'Mia', ...girl }, { platform, level });
+    for (const girl of [{ name: 'Sister' }, { personality: 'You are my hot step sister' }, { backstory: "She is his mother" }, { personality: 'stepmom who misses you' }, { name: 'Step Mom' }]) {
+      expect(note(girl), JSON.stringify(girl)).toContain('not related to him');
+      expect(note(girl, 'web', 2)).toBe('');
+    }
+    for (const text of ['She loves her family and her mother', 'a single mother of two', 'mom of my best friend', 'she lives with her mom and dad', "your sister's friend", 'a nurse', 'not your sister']) expect(note({ personality: text }), text).toBe('');
+  });
+
   test('flags highly repeated assistant wording', () => {
     const recent = [
       { role: 'assistant', content: '*leans closer* I missed you so much, come closer and let me kiss you slowly tonight.' },

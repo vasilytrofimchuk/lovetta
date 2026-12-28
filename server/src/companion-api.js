@@ -154,12 +154,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
     let companionData;
     let opener = null;
 
-    const about = [name, personality, backstory, ...(Array.isArray(traits) ? traits : [])]
-      .filter((part) => typeof part === 'string').join('. ');
-    if (about && personaIsUnderage(about)) {
-      logEvent(req.userId, 'girl_create_failed', { reason: 'underage_text' });
-      return res.status(400).json({ error: 'She has to be an adult. Please change the name or description.' });
-    }
+    if (refuseUnderage(req, res, [name, personality, backstory, communicationStyle, traits])) return;
 
     if (templateId) {
       // Create from template
@@ -439,6 +434,15 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
+/** Anything he writes about his girl: she has to be an adult. True — the answer has been sent. */
+function refuseUnderage(req, res, parts) {
+  const about = parts.flat().filter((part) => typeof part === 'string').join('. ');
+  if (!about || !personaIsUnderage(about)) return false;
+  logEvent(req.userId, 'girl_create_failed', { reason: 'underage_text' });
+  res.status(400).json({ error: 'She has to be an adult. Please change the name or description.' });
+  return true;
+}
+
 // -- PATCH /api/companions/:id -------------------------------
 router.patch('/:id', authenticate, async (req, res) => {
   const pool = getPool();
@@ -446,6 +450,8 @@ router.patch('/:id', authenticate, async (req, res) => {
 
   try {
     const { name, personality, backstory, traits, communicationStyle, voiceId } = req.body || {};
+    // Creating was guarded, changing her later was not (#2068).
+    if (refuseUnderage(req, res, [name, personality, backstory, communicationStyle, traits])) return;
     const updates = [];
     const values = [];
     let idx = 1;
@@ -528,6 +534,7 @@ router.post('/imagine-personality', authenticate, requireAiConsent, async (req, 
     if (gate.blocked) return res.status(403).json({ error: gate.code, code: gate.code });
 
     const { text, filters } = req.body || {};
+    if (refuseUnderage(req, res, [text])) return;
     const hints = [];
     if (filters?.style === 'anime') hints.push('anime-inspired character');
     if (filters?.hair && filters.hair !== 'all') hints.push(`${filters.hair} hair`);

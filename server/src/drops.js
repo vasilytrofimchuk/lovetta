@@ -96,7 +96,7 @@ function dueDrops({ boughtAt, lastUserAt, hour, day, now }) {
   const due = [];
   if (age < FIRST_DAY_MS) {
     due.push({ key: 'first:photo', type: 'image', slot: 'first_day', line: LINES.welcome[0] });
-    due.push({ key: 'first:video', type: 'video', slot: 'first_day', line: LINES.welcome[1] });
+    due.push({ key: 'first:video', type: 'video', slot: 'first_day', line: LINES.welcome[1], follows: 'first:photo' });
     if (awake && silent >= 30 * 60000) due.push({ key: 'first:quiet30', type: 'image', slot: 'first_day', line: 'I was just thinking about you… 💕' });
     if (awake && silent >= 3 * 3600000) due.push({ key: 'first:quiet3h', type: 'video', slot: 'first_day', line: 'Still on my mind. Here, look 😘' });
     return due;
@@ -125,8 +125,16 @@ async function dropsFor(pool, user, now) {
   const girl = await currentGirl(pool, user.user_id);
   if (!girl) return 0;
   const level = await levelFor(user);
+  const silent = now - new Date(user.last_user_at || user.bought_at);
+  const justSent = new Set();
   let sent = 0;
-  for (const item of due.filter((d) => !done.has(d.key))) {
+  const pending = due.filter((d) => !done.has(d.key));
+  for (const item of pending) {
+    // «And a little more…» only right after the photo. With no video for that girl it used to come hours
+    // later from another one, in the middle of their talk (#2065): then it waits for a pause with nothing
+    // else due, and says its own words.
+    const follows = !item.follows || justSent.has(item.follows);
+    if (!follows && !(pending.length === 1 && hour >= 8 && hour < 22 && silent >= 30 * 60000)) continue;
     if (item.morning) {
       // Her morning note already came with a photo: that was the morning one.
       const { rows: note } = await pool.query(
@@ -136,8 +144,11 @@ async function dropsFor(pool, user, now) {
     }
     const media = await unseenMedia(pool, { userId: user.user_id, avatarUrl: girl.avatar_url, type: item.type, level });
     // Library captions describe the picture ("a woman on a sofa"): never her words.
-    const text = item.line || pick(LINES[item.type], dueSeed(user.user_id, item.key));
-    if (await drop(pool, { user, girl, key: item.key, media, text, slot: item.slot })) sent++;
+    const text = (follows && item.line) || pick(LINES[item.type], dueSeed(user.user_id, item.key));
+    if (await drop(pool, { user, girl, key: item.key, media, text, slot: item.slot })) {
+      justSent.add(item.key);
+      sent++;
+    }
   }
   return sent;
 }

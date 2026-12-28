@@ -151,6 +151,7 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
       ]);
       let prompt = buildNotePrompt(girl.name, { task: INSTRUCTIONS[kind], facts, lastMessages, actionsEnabled });
       if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', userId);
+      prompt += require('./chat-intelligence').familyRoleNote(girl, { platform });
       const settings = await getAISettings();
       const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507' });
       if (result?.content && result.content.trim().length >= 5 && !detectRefusal(result.content).refused) {

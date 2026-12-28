@@ -479,7 +479,8 @@ This conversation is happening via email. Keep responses natural but don't menti
     buildMemoryContext(conversation.id, { level: emailLevel }),
     buildUserContext(userId, { level: emailLevel }),
   ]);
-  const fullSystemPrompt = systemPrompt + userContext + memoryContext;
+  const { familyRoleNote } = require('./chat-intelligence');
+  const fullSystemPrompt = systemPrompt + userContext + memoryContext + familyRoleNote(companion, { platform: emailPlatform, level: emailLevel });
 
   const { rows: recentMessages } = await pool.query(
     `SELECT role, content FROM messages WHERE conversation_id = $1

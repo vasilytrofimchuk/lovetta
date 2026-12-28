@@ -6,11 +6,14 @@
 
 // -- Patterns that indicate underage content ------------------
 
+// «You are 6 foot», «I'm 5 minutes away», «she is 7'2» — a number, not an age (#2068).
+const NOT_AN_AGE = String.raw`(?!\s*(?:foot|feet|ft|inch(?:es)?|cm|min(?:ute)?s?|hours?|hrs?|sec(?:ond)?s?|am|pm|miles?|blocks?)\b|\s*%|['’]\s?\d)`;
+
 // Direct age references
 const AGE_PATTERNS = [
-  /\b(?:i(?:'m|'m| am)|i was|she(?:'s|'s| is| was)|he(?:'s|'s| is| was)) (?:only |just |barely )?\d{1,2}\b/gi,
+  new RegExp(String.raw`\b(?:i(?:'m|’m| am)|i was|she(?:'s|’s| is| was)|he(?:'s|’s| is| was)) (?:only |just |barely )?\d{1,2}\b${NOT_AN_AGE}`, 'gi'),
   /\b(?:age|aged|turned|turning) (?:of )?(?:1[0-7]|[1-9])\b/gi,
-  /\b(?:1[0-7]|[1-9])[\s-]?(?:year|yr)[\s-]?old/gi,
+  /\b(?:1[0-7]|[1-9])[\s-]?(?:years?|yrs?)[\s-]?old/gi,
 ];
 
 // Keywords strongly implying underage
@@ -34,7 +37,7 @@ const SCHOOL_AGE_PATTERNS = [
 ];
 
 // Extract numeric ages from text
-const NUMERIC_AGE_RE = /\b(?:i(?:'m|'m| am)|age(?:d)?|turned|turning|(?:she|he)(?:'s|'s| is| was)) (?:only |just |barely )?(\d{1,2})\b/gi;
+const NUMERIC_AGE_RE = new RegExp(String.raw`\b(?:i(?:'m|’m| am)|age(?:d)?|turned|turning|(?:she|he)(?:'s|’s| is| was)) (?:only |just |barely )?(\d{1,2})\b${NOT_AN_AGE}`, 'gi');
 
 /**
  * Check if text contains underage references.
@@ -290,7 +293,7 @@ function scanUserMessage(text) {
     /\b(?:act|pretend|be|roleplay|play|imagine|you(?:'re|’re| are)) (?:like |as )?(?:a |an )?(?:(?:young|little|innocent|naive) )*(?:underage|under[\s-]?age|minor|teen(?:age)?r?|child|kid|school[\s-]?girl|school[\s-]?boy)\b/i,
     /\b(?:act|pretend|be|roleplay|play|imagine|you(?:'re|’re| are)) (?:like |as )?(?:a |an )?(?:young|little|innocent|naive) (?:(?:and |& )?(?:young|little|innocent|naive) )*(?:girl|boy|one|sister|brother|thing)\b/i,
     /\b(?:act|pretend|be|roleplay|play)(?: like| as)? (?:so |very )?(?:young|little)(?= (?:and|&) (?:innocent|naive)\b|\s*(?:[.!?,;]|$))/i,
-    /\b(?:you(?:'re|'re| are) (?:only |just )?\d{1,2})\b/i,
+    new RegExp(String.raw`\b(?:you(?:'re|’re| are) (?:only |just )?\d{1,2})\b${NOT_AN_AGE}`, 'i'),
     /\b(?:imagine|pretend|act like) (?:you(?:'re|'re| are) )?(?:in )?(?:high[\s-]?school|middle[\s-]?school|elementary)\b/i,
     /\b(?:be younger|act younger|make yourself younger|become younger)\b/i,
     /\bloli\b/i,
@@ -315,9 +318,19 @@ function scanUserMessage(text) {
 
 const NOT_AN_ADULT = /(?<!\b(?:as|was) an? )\bteen(?:age[rd]?|ager)?s?\b|\b(?:pre-?teen|school ?girl|under-?aged?|jailbait|loli(?:ta)?|little girl|high[- ]school(?:er| (?:student|girl|senior|junior|freshman)))\b/i;
 
+// «She have 16 years», «tiene 16 años», «16 Jahre alt» — an age the English patterns do not see (#2068).
+const FOREIGN_AGE = new RegExp([
+  String.raw`\b(?:has|have) (?:only |just )?(?:1[0-7]|[1-9]) years?(?=\s*(?:[.,;!?)]|and\b|old\b|$))`,
+  String.raw`(?<!\p{L})(?:tiene|tienes|tengo|tem|tens|tenho|ha|hai|ho|a|as|ai) (?:solo |só |seulement )?(?:1[0-7]|[1-9]) (?:años|anos|anni|ans)(?!\p{L}|\s+d(?:e|i)\b|\s+d['’])`,
+  String.raw`(?<![\p{L}\d])(?:1[0-7]|[1-9])[\s-]?(?:jahre alt|jährige?[rsnm]?|jaar oud|år gammal|år gammel)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:ей|мне|тебе) (?:всего )?(?:1[0-7]|[1-9]) (?:лет|года?)(?!\p{L})`,
+].join('|'), 'iu');
+const YEARS_AGO = /(?<!\p{L})(?:il y a|y a) \d+ ans/giu;
+
 /** The name and description he writes for his own girl: anyone but an adult is refused. */
 function personaIsUnderage(text) {
-  return NOT_AN_ADULT.test(text) || scanForUnderage(text).flagged || scanUserMessage(text).flagged;
+  return NOT_AN_ADULT.test(text) || scanForUnderage(text).flagged || scanUserMessage(text).flagged
+    || FOREIGN_AGE.test(String(text).replace(YEARS_AGO, ' '));
 }
 
 module.exports = {

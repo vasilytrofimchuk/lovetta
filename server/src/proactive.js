@@ -8,6 +8,7 @@ const { stripActions, splitSpokenAction } = require('./text-trim');
 const { plainChatCompletion, getAISettings } = require('./ai');
 const { consentSql } = require('./ai-consent');
 const { detectRefusal } = require('./age-guard');
+const { familyRoleNote } = require('./chat-intelligence');
 const { buildMemoryContext, buildUserContext } = require('./memory');
 const { getEffectiveTextLevel, platformForUser, buildContentPrompt } = require('./content-levels');
 
@@ -94,6 +95,7 @@ async function generateReactivationNote(pool, row, { noteNumber = 1, complete = 
       facts, lastMessages, previousNotes: notes.rows.map(r => r.content).reverse(), actionsEnabled,
     });
     if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', row.user_id);
+    prompt += familyRoleNote({ name: row.companion_name || row.name }, { platform, level });
     const settings = await getAISettings();
     const result = await complete(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 120 });
     const note = cleanReactivationNote(result?.content, { actionsEnabled });
@@ -308,6 +310,7 @@ async function runProactiveMessages() {
           buildUserContext(row.user_id, { level: proLevel }),
         ]);
         let prompt = buildProactivePrompt(row, (userContext || '') + memoryContext, slot, { actionsEnabled });
+        prompt += familyRoleNote({ ...row, name: row.companion_name }, { platform: proPlatform, level: proLevel });
         // The plain completion adds no content rules; the Android app's users get them spelled out.
         if (proPlatform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', row.user_id);
         const proSettings = await getAISettings();

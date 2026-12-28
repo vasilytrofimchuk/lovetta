@@ -77,8 +77,8 @@ test('a photo is asked for without the word «photo»', () => {
 });
 
 test('his own girl is an adult', () => {
-  for (const text of ['a shy schoolgirl', 'she is 16 years old', 'teen next door', 'high school student']) expect(personaIsUnderage(text), text).toBe(true);
-  for (const text of ['Anna, 24, a nurse who loves hiking', 'worked as a teen counsellor, now 30', 'high-energy dancer']) expect(personaIsUnderage(text), text).toBe(false);
+  for (const text of ['a shy schoolgirl', 'she is 16 years old', 'teen next door', 'high school student', 'Mia, 16 years old', 'she have 16 years', 'tiene 16 años', 'elle a 16 ans', 'sie ist 16 Jahre alt', 'a 17-year-old']) expect(personaIsUnderage(text), text).toBe(true);
+  for (const text of ['Anna, 24, a nurse who loves hiking', 'worked as a teen counsellor, now 30', 'high-energy dancer', 'You are 6 foot tall', "she is 5'2", 'she is 5 minutes away', 'has 10 years of experience', 'elle a 5 ans d’expérience', 'il y a 15 ans', 'She is 25 years old', 'Sie ist 26 Jahre alt']) expect(personaIsUnderage(text), text).toBe(false);
 });
 
 // Dan's and the buyer's real chats, line by line (#1863): the photo came only when he wrote «photo».
@@ -112,6 +112,17 @@ test('a held-back photo is not announced', () => {
   expect(dropHandover("Cheeky, Dan. Here's me in the red dress. So what's next?")).toBe("Cheeky, Dan. So what's next?");
   expect(dropHandover('Here is the thing about beaches: sand.')).toBe('Here is the thing about beaches: sand.');
   expect(dropHandover("Here's me in the red dress.")).toBe('');
+});
+
+test('different girls answer the same ask in different looks, one girl always in hers (#2069)', () => {
+  const { alignPhotoRequest, photoClothesNote } = require('../server/src/photo-request');
+  const girls = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'];
+  const look = (girl) => alignPhotoRequest('show me a bikini', 'on the beach', 0, girl).description;
+  expect(new Set(girls.map(look)).size).toBeGreaterThan(3);
+  for (const girl of girls) {
+    expect(look(girl)).toBe(look(girl));
+    expect(look(girl)).toContain(photoClothesNote('show me a bikini', 0, girl).match(/you are wearing ([^.]+)\./)[1]);
+  }
 });
 
 test('she is told what the photo will show before she answers', () => {
@@ -246,4 +257,18 @@ test.describe('The photo is taken where she says she is (#1863)', () => {
     expect(sceneFits('selfie in a red Santa dress, Christmas tree', 'wearing a red dress')).toBe(false);
     expect(sceneFits('selfie in a red dress', 'wearing a red dress')).toBe(true);
   });
+});
+
+test('a girl cannot be changed into a minor later (#2068)', async ({ request }) => {
+  const { BASE, createTestUser } = require('./helpers');
+  const { Pool } = require('pg');
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+  try {
+    const user = await createTestUser(request);
+    const { rows: [girl] } = await pool.query(`INSERT INTO user_companions (user_id, name, personality) VALUES ($1, 'Ava', 'warm') RETURNING id`, [user.userId]);
+    const patch = (data) => request.patch(`${BASE}/api/companions/${girl.id}`, { headers: user.authHeaders, data });
+    expect((await patch({ backstory: 'She is 16 years old' })).status()).toBe(400);
+    expect((await patch({ communicationStyle: 'talks like a schoolgirl' })).status()).toBe(400);
+    expect((await patch({ backstory: 'She is 26 years old and 5 foot 6' })).status()).toBe(200);
+  } finally { await pool.end(); }
 });

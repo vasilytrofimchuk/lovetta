@@ -398,6 +398,8 @@ test('store levels catch explicit replies the moderation model lets through (#14
 test('a ready photo stands in only when it has what he asked for (#1476)', () => {
   const media = require('../server/src/media-chat');
   expect(media.mediaFollowUpReason({ url: 'x', substitute: true })).toBe('photo_substitute');
+  // He only tapped the photo button: nothing was described, nothing to excuse (#2066).
+  expect(media.mediaFollowUpReason({ url: 'x', substitute: true, named: false })).toBeFalsy();
   expect(media.FAILURE_LINES.photo_substitute.playful).toHaveLength(1);
 });
 

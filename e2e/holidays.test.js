@@ -93,6 +93,35 @@ test.describe.serial('Holidays and drops', () => {
     expect(keys({ boughtAt: ago(900), lastUserAt: ago(96) }).length).toBeLessThanOrEqual(1);
   });
 
+  test('«a little more» follows the photo at once or waits for a pause (#2065)', async ({ request }) => {
+    const { runDrops } = require('../server/src/drops');
+    await set('media_drops_enabled', true);
+    const start = new Date('2026-12-26T10:00:00Z');
+    const at = (h) => new Date(start.getTime() + h * 3600000);
+    const him = await createTestUser(request);
+    const avatar = `https://cdn.test/day-${Date.now()}.jpg`;
+    await pool.query(`UPDATE users SET timezone = 'UTC' WHERE id = $1`, [him.userId]);
+    await pool.query(`DELETE FROM subscriptions WHERE user_id = $1`, [him.userId]);
+    await pool.query(`INSERT INTO subscriptions (user_id, plan, payment_provider, status, purchased_at) VALUES ($1, 'monthly', 'revenuecat', 'active', $2)`, [him.userId, start]);
+    const { rows: [her] } = await pool.query(`INSERT INTO user_companions (user_id, name, personality, avatar_url) VALUES ($1, 'Ava', 'warm', $2) RETURNING id`, [him.userId, avatar]);
+    const { rows: [talk] } = await pool.query('INSERT INTO conversations (user_id, companion_id) VALUES ($1, $2) RETURNING id', [him.userId, her.id]);
+    const file = (type, name) => pool.query(`INSERT INTO companion_media (companion_id, media_url, media_type, prompt, content_level, labeled_at) VALUES ($1, $2, $3, 'x', 0, NOW())`, [her.id, `https://cdn.test/images/${her.id}/${name}`, type]);
+    const keys = async (h) => {
+      await runDrops({ userId: him.userId, now: at(h) });
+      return (await pool.query('SELECT key FROM media_drops WHERE user_id = $1 ORDER BY id', [him.userId])).rows.map((r) => r.key).sort();
+    };
+    await file('image', '1.jpg');
+    expect(await keys(0.1)).toEqual(['first:photo']);
+    await file('image', '2.jpg');
+    await file('video', '1.mp4');
+    await pool.query(`INSERT INTO messages (conversation_id, role, content, created_at) VALUES ($1, 'user', 'hey', $2)`, [talk.id, at(2)]);
+    expect(await keys(2.05)).toEqual(['first:photo']); // in the middle of the talk — silence
+    expect(await keys(2.8)).toEqual(['first:photo', 'first:quiet30']); // one at a time
+    expect(await keys(2.9)).toEqual(['first:photo', 'first:quiet30', 'first:video']);
+    const { rows: [msg] } = await pool.query(`SELECT content FROM messages WHERE conversation_id = $1 AND media_type = 'video'`, [talk.id]);
+    expect(msg.content).not.toMatch(/a little more/i);
+  });
+
   test('her line comes in the language he writes (#1665)', async () => {
     const { drop, currentGirl } = require('../server/src/drops');
     const ai = require('../server/src/ai');

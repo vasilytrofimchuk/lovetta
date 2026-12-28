@@ -359,7 +359,7 @@ function getRewardImageCount(amountCents) {
 async function insertTipThankYou(pool, userId, companionId, amountCents = 0) {
   // Get companion personality + avatar for image generation
   const { rows: companionRows } = await pool.query(
-    'SELECT id, name, age, personality, communication_style, traits, avatar_url FROM user_companions WHERE id = $1 AND user_id = $2',
+    'SELECT id, name, age, personality, backstory, communication_style, traits, avatar_url FROM user_companions WHERE id = $1 AND user_id = $2',
     [companionId, userId]
   );
   if (!companionRows[0]) return;
@@ -382,6 +382,7 @@ async function insertTipThankYou(pool, userId, companionId, amountCents = 0) {
   const aiSettings = await getAISettings();
   const tipModel = aiSettings.tip_thankyou_model || 'qwen/qwen3-235b-a22b-2507';
   const traits = Array.isArray(companion.traits) ? companion.traits.join(', ') : '';
+  const familyNote = require('./chat-intelligence').familyRoleNote(companion, { platform: await require('./content-levels').platformForUser(userId, 'web') });
   const systemPrompt = `You are ${companion.name}, a ${companion.age}-year-old woman.
 
 ${companion.personality}
@@ -389,7 +390,7 @@ ${companion.personality}
 Communication style: ${companion.communication_style}
 ${traits ? 'Traits: ' + traits : ''}
 
-Response format: Always start with a brief action or emotional context in *asterisks*, then your message.`;
+Response format: Always start with a brief action or emotional context in *asterisks*, then your message.${familyNote}`;
 
   const moods = ['deeply emotional and grateful', 'flirty and teasing, promising a reward', 'over-the-top excited and playful', 'intimate and whispered, pulling him close', 'sassy and confident, impressed by his generosity', 'warm and loving, reflecting on how special he is'];
   const mood = moods[Math.floor(Math.random() * moods.length)];

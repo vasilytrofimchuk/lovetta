@@ -595,7 +595,8 @@ function mediaFollowUpReason(mediaResult) {
   if (mediaResult.videoFallback) return 'video_as_photo';
   if (mediaResult.downgradedFromVideo) return 'video_later';
   if (mediaResult.closest) return 'photo_closest';
-  if (mediaResult.substitute) return 'photo_substitute';
+  // «Not exactly what you described» needs a description: a tap on the photo button has none (#2066).
+  if (mediaResult.substitute && mediaResult.named !== false) return 'photo_substitute';
   return null;
 }
 
