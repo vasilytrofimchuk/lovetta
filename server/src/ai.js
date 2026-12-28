@@ -937,6 +937,10 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   // A drawn girl stays drawn: PuLID paints a photo of some other woman, which the check then
   // refuses (25.12: 148 refusals to 15 photos), so her portrait goes to the model that keeps the art.
   const drawn = await isDrawnCompanion(opts.companionId);
+  // PuLID carries over the face alone: a girl with pink hair came out blonde, one in glasses without
+  // them (#2078). So her portrait's hair and glasses are said in words.
+  const look = drawn ? null : await require('./media-gate').portraitLook(referenceImageUrl);
+  const herLook = look ? `, ${look.hairText}${look.glasses ? ', wearing eyeglasses' : ''}` : '';
   for (const scene of ladder) {
     if (drawn) {
       const frame = await falCharacterFrame('fal-ai/flux-pro/kontext', {
@@ -949,7 +953,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     }
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
-      prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties`,
+      prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties${herLook}`,
       image_size: 'portrait_4_3',
       // Stricter levels (the store apps) keep the provider's own nudity check on.
       enable_safety_checker: imageLevel < 2,
@@ -961,7 +965,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     // PuLID itself failed (down, timeout, bad reference) — the same wording on the other model.
     const kontext = await falCharacterFrame('fal-ai/flux-pro/kontext', {
       image_url: referenceImageUrl,
-      prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone.`,
+      prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone${herLook}.`,
     }, opts);
     if (kontext.url) { if (await take(kontext, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
     failures.push(`kontext: ${kontext.error}`);

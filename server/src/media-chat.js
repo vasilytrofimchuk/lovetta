@@ -3,7 +3,7 @@
  * Handles [SEND_IMAGE: ...] and [SEND_VIDEO: ...] tags from LLM output.
  */
 
-const { sceneFits } = require('./photo-request');
+const { sceneFits, holidayFits } = require('./photo-request');
 const gate = require('./media-gate');
 const { getPool } = require('./db');
 const ai = require('./ai');
@@ -161,7 +161,7 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
   }
 
   const { rows } = await pool.query(
-    `SELECT cm.id, cm.media_url, cm.media_type, cm.tags, cm.prompt,
+    `SELECT cm.id, cm.media_url, cm.media_type, cm.tags, cm.prompt, cm.holiday,
        (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($3)) AS overlap
      FROM companion_media cm
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
@@ -170,18 +170,18 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
        AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $4
      ${userExclude}
      ORDER BY overlap DESC, cm.created_at DESC
-     LIMIT 20`,
+     LIMIT 60`,
     params
   );
 
   // At least 2 tags in common, and everything specific he asked for — and it passes the check.
   return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
     && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))
-    && sceneFits(r.prompt, description)), maxLevel);
+    && holidayFits(r, description) && sceneFits(r.prompt, description)), maxLevel);
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
-async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags = []) {
+async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags = [], description = '') {
   // Closest to what he asked for first, then the newest (#1863).
   const params = [companionId, maxLevel, tags];
   let userExclude = '';
@@ -194,7 +194,7 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags
     )`;
   }
   const { rows } = await pool.query(
-    `SELECT cm.id, cm.media_url, cm.media_type
+    `SELECT cm.id, cm.media_url, cm.media_type, cm.prompt, cm.holiday
      FROM companion_media cm
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
      JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
@@ -202,10 +202,11 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags
        AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $2
      ${userExclude}
      ORDER BY (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($3::text[])) DESC, cm.created_at DESC
-     LIMIT 8`,
+     LIMIT 200`,
     params
   );
-  return gate.firstPassed(pool, rows, maxLevel);
+  // A photo from another place is still better than none; a holiday nobody mentioned is not (#2075).
+  return gate.firstPassed(pool, rows.filter((r) => holidayFits(r, description)).slice(0, 8), maxLevel);
 }
 
 // -- Rate limiting ------------------------------------------------
@@ -246,8 +247,8 @@ async function alreadySent(pool, userId, url) {
  * A ready photo of her he has not seen (nearest to the request first), else her portrait — once; null
  * when nothing new is left. `any` — for a video frame, where a picture he knows is still fine.
  */
-async function findSparePhoto(pool, companion, userId, level, { tags = [], any = false } = {}) {
-  const ready = await findAnyGalleryImage(pool, companion.id, userId, level, tags);
+async function findSparePhoto(pool, companion, userId, level, { tags = [], any = false, description = '' } = {}) {
+  const ready = await findAnyGalleryImage(pool, companion.id, userId, level, tags, description);
   if (ready) return ready;
   const portrait = companion.avatar_url || '';
   if (!/^https?:\/\//.test(portrait) || !(await gate.passed(portrait, 'image', pool))) return null;
@@ -317,7 +318,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
       // instead of a promise that nothing keeps.
       // Most girls have no unseen photo at the store level, so her own portrait is the last resort.
-      const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags });
+      const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, description });
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
       return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo, substitute: true };
@@ -354,7 +355,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
         sourceImage = { id };
       } catch (err) {
         if (rescue.MINOR_REFUSAL_RE.test(String(err.message))) throw err;
-        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, any: true });
+        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, any: true, description });
         rescue.raise('video-frame', `Для видео не получился исходный кадр (${rescue.failureKind(err)})${spare ? ', взято готовое фото' : ', готового фото нет'}; причина в журнале lovetta.`, 'video source frame is failing');
         if (!spare) throw err;
         sourceImage = spare.id ? spare : null;
@@ -372,7 +373,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     if (!videoResult) {
       console.warn(`[media] no video — sending the source photo instead (${description.slice(0, 60)})`);
       if (await alreadySent(pool, opts.userId, sourceImageUrl)) {
-        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags });
+        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, description });
         if (!spare) return { failed: true, reason: 'generation_error' };
         sourceImageUrl = spare.media_url;
       }

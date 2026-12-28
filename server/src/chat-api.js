@@ -1009,6 +1009,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis && !tooSoonForUnasked(recentMessages)) {
         surprise = await require('./drops').milestoneMedia(pool, {
           userId: req.userId, conversationId: conversation.id, girl: companion, replyText: parsed.content, platform,
+          said: [...recentMessages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content), content].join(' '),
         }).catch(err => { console.warn('[chat] surprise failed:', err.message); return null; });
         if (surprise) await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
       }

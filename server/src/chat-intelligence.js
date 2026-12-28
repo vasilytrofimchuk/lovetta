@@ -45,12 +45,22 @@ function detectLanguage(text) {
 const MEDIA_WORD = '(?:videos?|clips?|reels?|photos?|pics?|pictures?|images?|selfies?)';
 const MEDIA_NOT_ASKING_RES = [
   new RegExp(`(?<!\\b(?:don['’]?t|do not|never) )\\b(?:no more|no|stop(?: sending)?|(?:don['’]?t|do not)(?: want| need| send)(?: me)?|without)\\s+(?:(?:the|those|these|any|more|your|a|an|another)\\s+){0,2}(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
-  new RegExp(`(?<!(?:would|['’]d) )\\b(?:love[ds]?|like[ds]?|enjoy(?:ed|ing)?|thanks?(?: you)? for)\\s+(?:your|the|that|this|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
+  new RegExp(`(?<!(?:would|['’]d|another|one|more|something) )\\b(?:love[ds]?|like[ds]?|enjoy(?:ed|ing)?|thanks?(?: you)? for)\\s+(?:your|the|that|this|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
   new RegExp(`\\b(?:that|the|your|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\s+(?:was|were|(?:is|are)\\s+(?:so\\s+|very\\s+|really\\s+)?(?:hot|sexy|amazing|beautiful|great|nice|good|cute|lovely|gorgeous))\\b`, 'gi'),
 ];
 
+// "the first photo you sent me is beautiful" speaks of a photo he already has (#2075); with asking words
+// beside it ("send another like the photo you sent") it stays a request.
+const SENT_ALREADY_RE = new RegExp(`\\b(?:the|that|this|those|these|your|every|all)\\s+(?:\\w+\\s+){0,2}${MEDIA_WORD}\\s+(?:that\\s+|which\\s+)?(?:you|u)(?:['’]ve|\\s+have|\\s+had)?\\s+(?:just\\s+|already\\s+)?(?:sent|send|showed|shown|shared|gave|posted|took)(?:\\s+me)?\\b`, 'gi');
+const ASKING_RE = /\b(?:send|resend|show|give|another|more|again|want|wanna|see|need|please|pls|can|could|may|will|would|where|one)\b/i;
+
+function dropSentAlready(text) {
+  const rest = text.replace(SENT_ALREADY_RE, ' ');
+  return ASKING_RE.test(rest) ? text : rest;
+}
+
 function detectMediaIntent(text) {
-  const value = MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || '');
+  const value = dropSentAlready(MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || ''));
   if (MEDIA_VIDEO_RE.test(value)) return 'video';
   return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksToWear(value) ? 'image' : null;
 }

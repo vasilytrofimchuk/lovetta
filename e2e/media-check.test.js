@@ -2,7 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const { Pool } = require('pg');
 const { BASE, createTestUser } = require('./helpers');
-const { blankFrame, parseAnswer, reasons } = require('../server/src/media-check');
+const { blankFrame, parseAnswer, reasons, hairDiffers } = require('../server/src/media-check');
 
 const DB_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
 
@@ -38,6 +38,25 @@ test.describe.serial('Media check', () => {
     expect(reasons(seen)).toEqual(['other_people', 'face_cut', 'broken', 'looks_young']);
     expect(reasons(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":0}'))).toEqual([]);
     expect(() => parseAnswer('I cannot help with that')).toThrow();
+  });
+
+  test('dyed hair lost in a photo is a defect; brown against blonde is only light', () => {
+    expect(hairDiffers('pink', 'blonde')).toBe(true);
+    expect(hairDiffers('brown', 'purple')).toBe(true);
+    expect(hairDiffers('pink', 'purple')).toBe(false);
+    expect(hairDiffers('brown', 'blonde')).toBe(false);
+    expect(hairDiffers(undefined, 'pink')).toBe(false);
+    expect(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":0,"hair":"Pink"}').hair).toBe('pink');
+  });
+
+  test('a portrait is described once, and a failed description costs nobody a photo', async () => {
+    let asked = 0;
+    const describe = async () => { asked++; return { hair: 'pink', hairText: 'long pink hair', glasses: true }; };
+    for (let i = 0; i < 2; i++) {
+      expect(await gate.portraitLook(url('look'), pool, { describe })).toMatchObject({ hair: 'pink', hairText: 'long pink hair', glasses: true });
+    }
+    expect(asked).toBe(1);
+    expect(await gate.portraitLook(url('look-down'), pool, { describe: async () => { throw new Error('check 502'); } })).toBe(null);
   });
 
   test('a failed file goes to level 9 and the next one is picked', async () => {
