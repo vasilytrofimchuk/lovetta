@@ -73,6 +73,19 @@ test.describe.serial('Generation spending', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('each alarm goes down only when its own condition is gone', async () => {
+    const { clearAlarms } = require('../server/src/spend');
+    const cleared = async () => { const keys = []; await clearAlarms(pool, async (a) => { expect(a.level).toBe('ok'); keys.push(a.key); }); return keys.filter((k) => k !== 'video-limit'); };
+    const all = ['generation-waste', 'generation-limit', 'generation-background', 'generation-refused'];
+    expect(await cleared()).toEqual(all);
+    await pool.query(`INSERT INTO generation_spend (companion_id, model, kind, cost_usd, outcome) SELECT $1, 'm', 'image', 0.2, 'rejected' FROM generate_series(1, 9)`, [girl]);
+    expect(await cleared()).toEqual(['generation-limit', 'generation-background']);
+    await pool.query(`INSERT INTO generation_spend (model, kind, cost_usd, background) VALUES ('m', 'video', 20, TRUE)`);
+    expect(await cleared()).toEqual([]);
+    await pool.query(`UPDATE generation_spend SET created_at = NOW() - INTERVAL '25 hours'`);
+    expect(await cleared()).toEqual(all);
+  });
+
   test('while the check is down the holiday run pays for one picture, not for every face', async () => {
     gate.useChecker(async () => { throw new Error('check 502'); });
     const { HOLIDAYS, prepareFace } = require('../server/src/holidays');
