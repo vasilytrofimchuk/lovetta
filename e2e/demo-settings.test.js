@@ -93,7 +93,6 @@ test('demo: Google Ads compliance settings', async ({ page, request }) => {
   // Create companion
   await page.click('text=Get Started');
   await page.waitForTimeout(500);
-  await page.click('text=Choose a Soul');
   await page.waitForTimeout(500);
   await page.locator('button:has-text("Emma")').click();
   await page.waitForTimeout(500);

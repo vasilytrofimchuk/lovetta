@@ -377,7 +377,7 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
   // Find user by email (from address)
   const userEmail = fromAddr.replace(/^.*</, '').replace(/>.*$/, '').trim().toLowerCase();
   const { rows: userRows } = await pool.query(
-    'SELECT id FROM users WHERE LOWER(email) = $1', [userEmail]
+    'SELECT id FROM users WHERE LOWER(email) = $1 AND blocked_at IS NULL', [userEmail]
   );
   if (!userRows[0]) {
     console.warn(`[email] No user found for email ${userEmail}`);

@@ -67,22 +67,24 @@ function getGradient(name) {
   return GRADIENT_COLORS[Math.abs(hash) % GRADIENT_COLORS.length];
 }
 
+// Clips are about 0.6 MB each and only the cards on the screen load theirs; with the phone's data saver on she stays a photo.
+const SAVE_DATA = typeof navigator !== 'undefined' && !!navigator.connection?.saveData;
+
 function TemplateCard({ t, onSelect }) {
   const videoRef = useRef(null);
   const cardRef = useRef(null);
-  const [centered, setCentered] = useState(false);
+  const [onScreen, setOnScreen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [videoBroken, setVideoBroken] = useState(false); // her photo stays instead
-  const active = centered || hovered;
+  const active = (onScreen && !SAVE_DATA) || hovered;
 
   useEffect(() => {
     const card = cardRef.current;
     if (!card || !t.video_url) return;
 
-    // Active zone covers upper ~40% of viewport — 2 rows (4 cards) activate near the top
     const observer = new IntersectionObserver(
-      ([entry]) => setCentered(entry.isIntersecting),
-      { rootMargin: '-5% 0px -55% 0px', threshold: 0.1 }
+      ([entry]) => setOnScreen(entry.isIntersecting),
+      { threshold: 0.25 }
     );
     observer.observe(card);
     return () => observer.disconnect();
@@ -100,11 +102,11 @@ function TemplateCard({ t, onSelect }) {
   }, [active]);
 
   return (
-    <button ref={cardRef} onClick={() => onSelect(t)}
+    <button ref={cardRef} onClick={() => onSelect(t)} data-testid="girl-card"
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-      className="relative rounded-2xl overflow-hidden aspect-[3/4] group">
+      className="relative rounded-2xl overflow-hidden aspect-[3/4] group text-left">
       {t.avatar_url && (
-        <img src={t.avatar_url} alt={t.name}
+        <img src={t.avatar_url} alt={t.name} loading="lazy"
           onError={() => track('media_load_failed', { source: 'girl_card', template_id: t.id, media_type: 'image' })}
           className="absolute inset-0 w-full h-full object-cover" />
       )}
@@ -146,7 +148,7 @@ export default function CompanionCreate() {
   const { user } = useAuth();
   const [unpaid, setUnpaid] = useState(false);
   const { playingId, play: playVoice } = useVoicePreview();
-  const [step, setStep] = useState('choose'); // choose, templates, custom, confirm
+  const [step, setStep] = useState('choose'); // choose, custom, confirm
   const [templates, setTemplates] = useState([]);
   const [templateFilter, setTemplateFilter] = useState('all'); // all, realistic, anime
   const [selected, setSelected] = useState(null);
@@ -241,13 +243,13 @@ export default function CompanionCreate() {
   function selectSurprise() {
     if (!templates.length) return;
     const random = templates[Math.floor(Math.random() * templates.length)];
-    setSelected({ ...random, isTemplate: true, from: 'choose' });
+    setSelected({ ...random, isTemplate: true, from: 'choose', how: 'surprise' });
     setStep('confirm');
     if (random.demo_audio_url) playAudio(random.demo_audio_url, { meta: { source: 'girl_intro', template_id: random.id } });
   }
 
   function selectTemplate(t) {
-    setSelected({ ...t, isTemplate: true, from: 'templates' });
+    setSelected({ ...t, isTemplate: true, from: 'choose', how: 'template' });
     setStep('confirm');
     if (t.demo_audio_url) playAudio(t.demo_audio_url, { meta: { source: 'girl_intro', template_id: t.id } });
   }
@@ -291,6 +293,7 @@ export default function CompanionCreate() {
       voice_id: customVoice,
       isTemplate: false,
       from: 'custom',
+      how: 'custom',
     });
     setStep('confirm');
   }
@@ -308,7 +311,7 @@ export default function CompanionCreate() {
       const { data } = await api.post('/api/companions', body);
       stopAudio();
       track('girl_picked', {
-        how: selected.from === 'choose' ? 'surprise' : selected.isTemplate ? 'template' : 'custom',
+        how: selected.how,
         template_id: selected.isTemplate ? selected.id : undefined,
         companion_id: data.companion.id, first,
       });
@@ -340,7 +343,6 @@ export default function CompanionCreate() {
           </button>
           <h1 className="text-lg font-semibold text-brand-text">
             {step === 'choose' && (first ? 'Choose your girlfriend' : 'Bring Her to Life')}
-            {step === 'templates' && 'Choose a Soul'}
             {step === 'custom' && 'Be the Creator'}
             {step === 'confirm' && 'Ready to Awaken'}
           </h1>
@@ -352,32 +354,8 @@ export default function CompanionCreate() {
       </div>
 
       <div data-testid="companion-create-scroll-region" className="app-scroll-region flex-1 min-h-0 overflow-y-auto app-page-gutter py-6">
-        {/* Step: Choose path */}
+        {/* First screen: the girls themselves, photo and video (tracker #2091) */}
         {step === 'choose' && (
-          <div className="space-y-3">
-            <button onClick={selectSurprise} disabled={!templates.length}
-              className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left disabled:opacity-50">
-              <div className="text-2xl mb-2">💫</div>
-              <div className="font-semibold text-brand-text">Surprise Me</div>
-              <div className="text-sm text-brand-text-secondary mt-1">Let fate decide who comes to life</div>
-            </button>
-            <button onClick={() => setStep('templates')}
-              className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left">
-              <div className="text-2xl mb-2">💜</div>
-              <div className="font-semibold text-brand-text">Choose a Soul</div>
-              <div className="text-sm text-brand-text-secondary mt-1">{templates.length || 'Many'} unique souls waiting to be awakened</div>
-            </button>
-            <button onClick={() => setStep('custom')}
-              className="w-full p-5 rounded-xl bg-brand-card border border-brand-border hover:border-brand-accent/40 transition-colors text-left">
-              <div className="text-2xl mb-2">✨</div>
-              <div className="font-semibold text-brand-text">Be the Creator</div>
-              <div className="text-sm text-brand-text-secondary mt-1">Design her look, name, and personality yourself</div>
-            </button>
-          </div>
-        )}
-
-        {/* Step: Template grid — photo cards like dating app */}
-        {step === 'templates' && (
           <>
             {/* Style filter tabs */}
             <div className="flex gap-2 mb-4">
@@ -400,11 +378,6 @@ export default function CompanionCreate() {
                     <TemplateCard key={t.id} t={t} onSelect={selectTemplate} />
                   ))}
             </div>
-            <button onClick={() => setStep('custom')}
-              className="w-full mt-4 p-4 rounded-xl border border-dashed border-brand-accent/40 text-brand-accent hover:bg-brand-accent/10 transition-colors flex items-center justify-center gap-2">
-              <span className="text-xl leading-none">✨</span>
-              <span className="font-semibold">Be the Creator</span>
-            </button>
           </>
         )}
 
@@ -716,6 +689,23 @@ export default function CompanionCreate() {
           </div>
         )}
       </div>
+
+      {/* The other two ways, always at hand under the girls */}
+      {step === 'choose' && (
+        <div data-testid="other-ways" className="shrink-0 border-t border-brand-border bg-brand-bg app-page-gutter pt-2"
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
+          <div className="flex gap-2 max-w-md mx-auto">
+            <button onClick={selectSurprise} disabled={!templates.length}
+              className="flex-1 py-2.5 rounded-xl bg-brand-card border border-brand-border text-sm font-semibold text-brand-text hover:border-brand-accent/40 transition-colors disabled:opacity-50">
+              💫 Surprise Me
+            </button>
+            <button onClick={() => setStep('custom')}
+              className="flex-1 py-2.5 rounded-xl bg-brand-card border border-brand-border text-sm font-semibold text-brand-text hover:border-brand-accent/40 transition-colors">
+              ✨ Be the Creator
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Video preview popup — plays once then auto-closes */}
       {previewAvatar && previewAvatar.video_url && (

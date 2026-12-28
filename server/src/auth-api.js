@@ -29,6 +29,9 @@ const crypto = require('crypto');
 
 const router = Router();
 
+// An account that was closed by hand (users.blocked_at, #2068): nothing is deleted, it only cannot sign in.
+const ACCOUNT_CLOSED = 'This account is closed. Write to support if you think it is a mistake.';
+
 // -- Rate limiters (disabled in test mode) -----------------
 const isTest = process.env.NODE_ENV === 'test';
 const authLimiter = isTest ? (req, res, next) => next() : rateLimit({
@@ -242,6 +245,8 @@ router.post('/login', authLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
+    if (user.blocked_at) return res.status(403).json({ error: ACCOUNT_CLOSED });
+
     if (!user.ai_consent_at) {
       return res.status(400).json({ error: 'age_consent_required' });
     }
@@ -280,7 +285,7 @@ router.post('/refresh', async (req, res) => {
 
     // Check user not deleted
     const { rows: userRows } = await pool.query(
-      'SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL', [decoded.userId]
+      'SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL AND blocked_at IS NULL', [decoded.userId]
     );
     if (userRows.length === 0) {
       return res.status(401).json({ error: 'Account deleted' });
@@ -493,7 +498,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
     if (!email) return res.status(400).json({ error: 'Email is required' });
 
     // Always return success (don't leak whether email exists)
-    const { rows } = await pool.query('SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)', [email.trim()]);
+    const { rows } = await pool.query('SELECT id, email FROM users WHERE LOWER(email) = LOWER($1) AND blocked_at IS NULL', [email.trim()]);
     if (rows.length > 0) {
       const resetToken = generateResetToken(rows[0].email);
       await pool.query(
@@ -723,6 +728,7 @@ router.get('/google/callback', async (req, res) => {
       }
     }
 
+    if (user.blocked_at) return res.redirect('/my/login?error=account_closed');
     const accessToken = generateAccessToken(user.id);
     const refreshToken = generateRefreshToken(user.id);
     await storeRefreshToken(pool, user.id, refreshToken);
@@ -845,6 +851,7 @@ router.post('/google/token', async (req, res) => {
       }
     }
 
+    if (user.blocked_at) return res.status(403).json({ error: ACCOUNT_CLOSED });
     const accessToken = generateAccessToken(user.id);
     const refreshToken = generateRefreshToken(user.id);
     await storeRefreshToken(pool, user.id, refreshToken);
@@ -1041,6 +1048,7 @@ router.post('/apple', authLimiter, async (req, res) => {
       });
     }
 
+    if (user.blocked_at) return res.status(403).json({ error: ACCOUNT_CLOSED });
     const accessToken = generateAccessToken(user.id);
     const refreshToken = generateRefreshToken(user.id);
     await storeRefreshToken(pool, user.id, refreshToken);

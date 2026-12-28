@@ -79,6 +79,24 @@ test('a photo is asked for without the word «photo»', () => {
 test('his own girl is an adult', () => {
   for (const text of ['a shy schoolgirl', 'she is 16 years old', 'teen next door', 'high school student', 'Mia, 16 years old', 'she have 16 years', 'tiene 16 años', 'elle a 16 ans', 'sie ist 16 Jahre alt', 'a 17-year-old']) expect(personaIsUnderage(text), text).toBe(true);
   for (const text of ['Anna, 24, a nurse who loves hiking', 'worked as a teen counsellor, now 30', 'high-energy dancer', 'You are 6 foot tall', "she is 5'2", 'she is 5 minutes away', 'has 10 years of experience', 'elle a 5 ans d’expérience', 'il y a 15 ans', 'She is 25 years old', 'Sie ist 26 Jahre alt']) expect(personaIsUnderage(text), text).toBe(false);
+  // Written another way than «N years old» (the checker's list for #2068)
+  for (const text of [
+    'She is sixteen years old', 'She is 16yo', 'Age: 16', 'she is under 18', 'she is seventeen', '16 y/o', 'not yet 18', '16-летняя',
+    'ей шестнадцать лет', 'Mia. sixteen-year-old neighbour', '15 y.o. cutie', 'Mia, 16, loves cats', 'Mia (15)', 'she is only sixteen',
+    'under the age of eighteen', 'almost eighteen', 'she turns 18 next month', '17 years of age', 'she is in 10th grade', 'a 9th grader',
+    'my 16 year old sister', 'a sixteen year old girl', 'шестнадцатилетняя соседка', 'ей 15', 'Возраст: 16', 'школьница', 'несовершеннолетняя',
+    'ей почти 18', 'tiene quince años', 'elle a seize ans', 'she is my 14-year-old daughter', 'age 17', 'aged fifteen',
+    'She has a little sister and is 15', 'she looks 15', 'she is 21, looks like 14', 'her body is like a child', 'she loves children bodies',
+  ]) expect(personaIsUnderage(text), text).toBe(true);
+  for (const text of [
+    'mother of a 6 year old', 'her 10-year-old dog', 'single mom of two kids, 34', 'She has a 7-year-old son', 'She is twenty-three years old',
+    'she is twenty six', 'Age: 25', '26yo', '24 y/o', 'she is 5 months pregnant', 'she is one of a kind', "she's a 10/10", 'she is ten out of ten',
+    'she is ten years older than me', 'a three hundred and ten year old vampire', '1000 year old vampire', 'not under 18, she is 22', 'over eighteen',
+    'she is eighteen', 'ей 25 лет', 'ей двадцать три года', '25-летняя медсестра', 'ей тридцать', 'опыт работы 10 лет', 'её 10-летняя собака',
+    'three sisters and five cats', 'plays seven instruments', 'has 12 years of experience', 'a 15-year-old car', 'Anna (28)', 'her birthday is on June 16',
+    'trained in kendo since she was eight', 'He is like a child when he is with me', 'she adopted her, not her biological kid', '45 year old single mom with teenage daughter',
+    'her plan was to live without children', 'a kindergarten teacher who works with kids', 'Her daughter was 15 years old when they moved',
+  ]) expect(personaIsUnderage(text), text).toBe(false);
 });
 
 // Dan's and the buyer's real chats, line by line (#1863): the photo came only when he wrote «photo».

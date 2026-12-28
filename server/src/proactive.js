@@ -237,7 +237,7 @@ async function runProactiveMessages() {
         AND (s.current_period_end IS NULL OR s.current_period_end > NOW())
       JOIN conversations c ON c.user_id = u.id
       JOIN user_companions uc ON uc.id = c.companion_id AND uc.is_active = true
-      WHERE u.last_activity < NOW() - INTERVAL '${INACTIVITY_HOURS} hours'
+      WHERE u.blocked_at IS NULL AND u.last_activity < NOW() - INTERVAL '${INACTIVITY_HOURS} hours'
         AND ${consentSql('u')}
         AND COALESCE(up.proactive_messages, true) = true
         AND c.last_message_at IS NOT NULL
@@ -481,7 +481,7 @@ async function runFreeUserReactivation(pool) {
       LIMIT 1
     ) msg ON TRUE
     LEFT JOIN conversation_scene_state css ON css.conversation_id = c.id
-    WHERE u.deleted_at IS NULL
+    WHERE u.deleted_at IS NULL AND u.blocked_at IS NULL
       AND ${consentSql('u')}
       AND u.last_activity BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'
       AND c.last_user_at BETWEEN NOW() - INTERVAL '${WINBACK_MAX_AGE_DAYS} days' AND NOW() - INTERVAL '${WINBACK_DAYS[0]} days'

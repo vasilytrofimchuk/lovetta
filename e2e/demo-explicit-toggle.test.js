@@ -54,7 +54,6 @@ test('demo: explicit content toggle ON → chat → OFF → chat', async ({ page
   // Create companion from template
   await page.click('text=Get Started');
   await page.waitForTimeout(500);
-  await page.click('text=Choose a Soul');
   await page.waitForTimeout(500);
   await page.locator('button:has-text("Luna")').click();
   await page.click('button:has-text("Awaken Luna")');

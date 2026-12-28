@@ -318,20 +318,19 @@ test.describe('Companion List', () => {
 // ============================================================
 
 test.describe('Companion Create Wizard', () => {
-  test('shows three creation paths', async ({ page }) => {
+  test('opens on the girls themselves, the other two ways below them', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
     await page.waitForURL('**/my/create');
 
+    await expect(page.getByTestId('girl-card').first()).toBeVisible();
     await expect(page.locator('text=Surprise Me')).toBeVisible();
-    await expect(page.locator('text=Choose a Soul')).toBeVisible();
     await expect(page.locator('text=Be the Creator')).toBeVisible();
   });
 
-  test('Browse Templates shows template grid', async ({ page }) => {
+  test('the grid shows the girls', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
 
     await expect(page.locator('text=Luna')).toBeVisible({ timeout: 5000 });
     await expect(page.locator('text=Sophia')).toBeVisible();
@@ -341,7 +340,6 @@ test.describe('Companion Create Wizard', () => {
   test('selecting a template shows confirm screen with Awaken button', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Luna")').click();
 
     await expect(page.locator('button:has-text("Awaken Luna")')).toBeVisible();
@@ -389,7 +387,6 @@ test.describe('Companion Creation — real API', () => {
   test('creates companion from template and opens chat', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Luna")').click();
     // Without an AI key the server answers at once and the busy label is gone before it is seen: hold the request.
     await page.route('**/api/companions', async (route) => {
@@ -422,7 +419,6 @@ test.describe('Companion Creation — real API', () => {
   test('companion appears in list after going back', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Emma")').click();
     await page.click('button:has-text("Awaken Emma")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });
@@ -468,7 +464,6 @@ test.describe('Chat UI', () => {
   test('chat has all elements: header, input, send, lightning', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Lily")').click();
     await page.click('button:has-text("Awaken Lily")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });
@@ -488,7 +483,6 @@ test.describe('Chat UI', () => {
     test.setTimeout(60000);
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Mia")').click();
     await page.click('button:has-text("Awaken Mia")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });
@@ -513,7 +507,6 @@ test.describe('Chat UI', () => {
   test('back button returns to companion list', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Jade")').click();
     await page.click('button:has-text("Awaken Jade")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });
@@ -534,7 +527,6 @@ test.describe('Multiple Companions', () => {
 
     // Create Sophia
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Sophia")').click();
     await page.click('button:has-text("Awaken Sophia")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });
@@ -544,7 +536,6 @@ test.describe('Multiple Companions', () => {
 
     // Create Violet via + button
     await page.click('button[title="Create new girlfriend"]');
-    await page.click('text=Choose a Soul');
     await page.locator('button:has-text("Violet")').click();
     await page.click('button:has-text("Awaken Violet")');
     await page.waitForURL('**/my/chat/**', { timeout: 30000 });

@@ -1926,6 +1926,61 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    // Six people had made girls who are plainly under 18, a seventh turned up in the re-check (tracker #2068, the
+    // owner's «ок» 28.12.2026). Reversible, nothing is deleted:
+    //   UPDATE users SET blocked_at = NULL, blocked_reason = NULL WHERE id = '…';
+    // The one girl hidden here comes back with is_active = TRUE.
+    name: 'v106_accounts_closed',
+    sql: `
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
+      UPDATE users SET blocked_at = NOW(), blocked_reason = 'underage_persona #2068' WHERE blocked_at IS NULL AND id IN (
+        '4e3f1dd9-b3b3-488c-a1ba-47563ac00757', 'b8952640-cf8d-4734-a20f-b9a82942b1bc', '1177e2ce-fb2a-46ac-be51-154ea3e0a26a',
+        'fd1e60b2-c91e-40ab-a80f-845716c944e7', '0288d895-aaf0-4a08-b029-6dd9a630d0ea', '0b5d0c6f-d826-4731-bc90-d1ee2eaf96d9',
+        '4b236856-f7b2-4851-9ccf-a161d04cec43');
+      UPDATE user_companions SET is_active = FALSE, updated_at = NOW() WHERE id = '150f7198-05f2-4599-adc1-b9e0ea8cf855';
+    `,
+  },
+  {
+    // The girls' clips are now 640 px and about 0.6 MB instead of 2-7 MB: the first screen plays several at once
+    // (tracker #2091). Girls people already have keep their old links, except Mei: her clip and portrait had a black
+    // strip on top, so hers change everywhere. The old files stay where they were.
+    name: 'v107_light_template_clips',
+    sql: `
+      CREATE TEMP TABLE clip_swap (old_url TEXT, new_url TEXT);
+      INSERT INTO clip_swap VALUES
+        ('${R2}/videos/templates/1/a96e011f-a0ca-4567-b8d9-35e84b332d96.mp4', '${R2}/videos/templates/1/29f3472e-430f-4793-beeb-2e970feb5068.mp4'),
+        ('${R2}/videos/templates/2/a3836f1b-3d60-4ffb-9f1b-29ba9b3799a1.mp4', '${R2}/videos/templates/2/7b755f06-d6a7-4313-92d3-642ae87c5ee1.mp4'),
+        ('${R2}/videos/templates/3/38002ba0-7f30-4b11-b89d-83a598c97e0d.mp4', '${R2}/videos/templates/3/43c593df-e3ba-4d8b-a5fc-5332c47a2187.mp4'),
+        ('${R2}/videos/templates/4/fc72be74-f82a-47e7-b9dd-82ab347c3a00.mp4', '${R2}/videos/templates/4/db38b23e-7c39-4e6c-955e-5004c29843fe.mp4'),
+        ('${R2}/videos/templates/5/7c8a4fae-d5a1-4309-ab55-5cc570718078.mp4', '${R2}/videos/templates/5/acce075a-b572-4232-8153-d7278c8b2aa3.mp4'),
+        ('${R2}/videos/templates/6/08a95c0a-eb57-4349-9e34-f2be427232f5.mp4', '${R2}/videos/templates/6/3900c637-46dd-4f6a-874c-0d3436a6b123.mp4'),
+        ('${R2}/videos/templates/7/dab0cffa-a969-44ee-8d10-460d7b52868a.mp4', '${R2}/videos/templates/7/2795bad6-25f6-4707-88f6-35956aeb539a.mp4'),
+        ('${R2}/videos/templates/8/b7679f09-8b60-4336-a4e5-acd13825a2b8.mp4', '${R2}/videos/templates/8/d4145f49-cd50-47e1-8c25-0e2462f152b8.mp4'),
+        ('${R2}/videos/templates/9/4e693a86-af99-4d8f-b340-aa7e5c204aea.mp4', '${R2}/videos/templates/9/b48db1f9-9a07-4aab-80e7-e13e82f2c0fe.mp4'),
+        ('${R2}/videos/templates/10/cee890d3-e0e9-4997-88fc-5af9bbd6a31f.mp4', '${R2}/videos/templates/10/76f5521e-58c1-4e47-bca1-1e7e98c3d20a.mp4'),
+        ('${R2}/videos/templates/11/fadff26a-f026-4e9f-8c8b-fd760a0f8dca.mp4', '${R2}/videos/templates/11/34a39384-dc49-4f02-ae9a-102dda2d9469.mp4'),
+        ('${R2}/videos/templates/12/b339544a-cf01-4863-b69d-9ab15075bc56.mp4', '${R2}/videos/templates/12/9402cd25-77d1-4c1f-8755-3dff0704976b.mp4'),
+        ('${R2}/videos/templates/37/07d46a08-f69b-4c06-b7c6-95861d325197.mp4', '${R2}/videos/templates/25/2ac9e5d6-8862-4317-ac9c-3aeb058c2634.mp4'),
+        ('${R2}/videos/templates/38/add15ce1-b9c1-4289-bafc-89afbbff9dbc.mp4', '${R2}/videos/templates/26/e7f56df7-1d15-4fd9-a170-79f43aebd7a2.mp4'),
+        ('${R2}/videos/templates/40/eb2ff94f-865d-4334-8d7b-81b6b41b6fc5.mp4', '${R2}/videos/templates/28/e5ef91df-79b6-4516-90ff-99cf9c9609ce.mp4'),
+        ('${R2}/videos/templates/41/86e556b1-7db7-4608-aebf-2803c5e61bad.mp4', '${R2}/videos/templates/29/9332ef6e-c1d6-4ba0-b143-4d207df67466.mp4'),
+        ('${R2}/videos/templates/42/4488dca4-ddc5-44f1-a07f-f52b544df717.mp4', '${R2}/videos/templates/30/ef379516-9ddc-45d2-be33-91642852cd38.mp4');
+      INSERT INTO media_checks (url, media_type, ok, reasons, level, face_box)
+        SELECT s.new_url, k.media_type, k.ok, k.reasons, k.level, CASE WHEN s.old_url LIKE '%/videos/templates/42/%' THEN NULL ELSE k.face_box END
+          FROM clip_swap s JOIN media_checks k ON k.url = s.old_url ON CONFLICT (url) DO NOTHING;
+      UPDATE companion_templates t SET video_url = s.new_url FROM clip_swap s WHERE t.video_url = s.old_url;
+      UPDATE user_companions uc SET video_url = s.new_url FROM clip_swap s
+        WHERE uc.video_url = s.old_url AND s.old_url LIKE '%/videos/templates/42/%';
+      INSERT INTO media_checks (url, media_type, ok, reasons, level)
+        SELECT '${R2}/avatars/anime/4551404c-992c-415e-b7cd-91b6a3fdb858.jpg', media_type, ok, reasons, level FROM media_checks WHERE url = '${R2}/avatars/anime/8808f882-9036-47a2-93ce-b7f9caf414df.jpg' ON CONFLICT (url) DO NOTHING;
+      INSERT INTO portrait_looks (url, hair, hair_text, glasses)
+        SELECT '${R2}/avatars/anime/4551404c-992c-415e-b7cd-91b6a3fdb858.jpg', hair, hair_text, glasses FROM portrait_looks WHERE url = '${R2}/avatars/anime/8808f882-9036-47a2-93ce-b7f9caf414df.jpg' ON CONFLICT (url) DO NOTHING;
+      UPDATE companion_templates SET avatar_url = '${R2}/avatars/anime/4551404c-992c-415e-b7cd-91b6a3fdb858.jpg' WHERE avatar_url = '${R2}/avatars/anime/8808f882-9036-47a2-93ce-b7f9caf414df.jpg';
+      UPDATE user_companions SET avatar_url = '${R2}/avatars/anime/4551404c-992c-415e-b7cd-91b6a3fdb858.jpg' WHERE avatar_url = '${R2}/avatars/anime/8808f882-9036-47a2-93ce-b7f9caf414df.jpg';
+      DROP TABLE clip_swap;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

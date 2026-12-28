@@ -256,7 +256,7 @@ const PAYERS_SQL = `
        ORDER BY 3 DESC NULLS LAST, c.last_message_at DESC NULLS LAST
        LIMIT 1
     ) chat ON TRUE
-   WHERE u.deleted_at IS NULL
+   WHERE u.deleted_at IS NULL AND u.blocked_at IS NULL
      AND ${consentSql('u')}
      AND COALESCE(up.proactive_messages, TRUE) = TRUE
      AND ($1::uuid IS NULL OR u.id = $1)`;
@@ -569,7 +569,7 @@ async function runAnniversaryGifts({ userId = null, ignoreDaytime = false, now =
           LIMIT 1
        ) chat ON TRUE
        LEFT JOIN subscription_gifts g ON g.user_id = u.id
-      WHERE u.deleted_at IS NULL AND COALESCE(g.status, '') <> 'sent'
+      WHERE u.deleted_at IS NULL AND u.blocked_at IS NULL AND COALESCE(g.status, '') <> 'sent'
         AND ${consentSql('u')}
         AND COALESCE(g.attempts, 0) < ${GIFT_MAX_ATTEMPTS}
         AND ($1::uuid IS NULL OR u.id = $1)`,

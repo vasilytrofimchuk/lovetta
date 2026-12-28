@@ -52,21 +52,9 @@ test.describe('Wizard back button navigation', () => {
     await page.waitForSelector('text=Bring someone special to life', { timeout: 5000 });
   });
 
-  test('templates screen → back → choose screen', async ({ page }) => {
+  test('confirm screen (from template) → back → the girls', async ({ page }) => {
     await signupViaUI(page);
     await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
-    await page.waitForSelector('text=Luna', { timeout: 5000 });
-
-    // Back from templates → choose
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.waitForSelector('text=Surprise Me', { timeout: 5000 });
-  });
-
-  test('confirm screen (from template) → back → templates grid', async ({ page }) => {
-    await signupViaUI(page);
-    await page.click('text=Get Started');
-    await page.click('text=Choose a Soul');
     await page.waitForSelector('text=Luna', { timeout: 5000 });
     await page.locator('button:has-text("Luna")').click();
     await page.waitForSelector('text=Awaken Luna', { timeout: 5000 });
@@ -74,8 +62,7 @@ test.describe('Wizard back button navigation', () => {
     // Back from confirm → should see template grid (Luna, Sophia, etc.)
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.waitForSelector('text=Sophia', { timeout: 5000 });
-    // Verify we're on templates, not choose
-    await expect(page.locator('text=Choose a Soul')).toBeVisible();
+    await expect(page.getByTestId('girl-card').first()).toBeVisible();
   });
 
   test('custom form → back → choose screen', async ({ page }) => {
@@ -110,9 +97,7 @@ test.describe('Wizard back button navigation', () => {
     await page.click('text=Surprise Me');
     await page.waitForSelector('button:text-matches("^Awaken")', { timeout: 5000 });
 
-    // Surprise Me sets isTemplate=true, so back should go to templates
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    // Either templates or choose is acceptable for Surprise Me back (a fixed pause was flaky under load)
-    await expect(page.locator('text=Choose a Soul').or(page.locator('text=Surprise Me')).first()).toBeVisible();
+    await expect(page.getByTestId('girl-card').first()).toBeVisible();
   });
 });

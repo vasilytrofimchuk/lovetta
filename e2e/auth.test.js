@@ -230,3 +230,28 @@ test.describe('Deleted account', () => {
     expect(res.status()).toBe(404);
   });
 });
+
+// users.blocked_at (tracker #2068): closed by hand, nothing deleted, and opening it again brings everything back.
+test.describe('Closed account', () => {
+  const { Pool } = require('pg');
+  let pool;
+  test.beforeAll(() => { pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' }); });
+  test.afterAll(() => pool.end());
+
+  test('cannot sign in, refresh or use an old session until it is opened again', async ({ request }) => {
+    test.setTimeout(45000);
+    const u = await createTestUser(request);
+    const headers = { Authorization: `Bearer ${u.accessToken}` };
+    const login = () => request.post(`${BASE}/api/auth/login`, { data: { email: u.email, password: 'Test1234!' } });
+    await pool.query("UPDATE users SET blocked_at = NOW(), blocked_reason = 'test' WHERE id = $1", [u.userId]);
+    // The session check is remembered for a few seconds
+    await expect.poll(async () => (await request.get(`${BASE}/api/companions`, { headers })).status(), { timeout: 20000 }).toBe(401);
+    const refused = await login();
+    expect(refused.status()).toBe(403);
+    expect((await refused.json()).error).toContain('closed');
+    expect((await request.post(`${BASE}/api/auth/refresh`, { data: { refreshToken: u.refreshToken } })).status()).toBe(401);
+    expect((await request.post(`${BASE}/api/auth/forgot-password`, { data: { email: u.email } })).ok()).toBeTruthy();
+    await pool.query('UPDATE users SET blocked_at = NULL, blocked_reason = NULL WHERE id = $1', [u.userId]);
+    expect((await login()).ok()).toBeTruthy();
+  });
+});

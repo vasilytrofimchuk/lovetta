@@ -15,7 +15,7 @@ async function runDeferredVerification({ send = sendVerificationEmail, pool = ge
   const { rows } = await pool.query(`
     UPDATE users u SET verify_sent_at = NOW()
      WHERE u.auth_provider = 'email' AND u.email_verified = FALSE AND u.verify_sent_at IS NULL
-       AND COALESCE(u.email_disabled, FALSE) = FALSE AND u.deleted_at IS NULL
+       AND COALESCE(u.email_disabled, FALSE) = FALSE AND u.deleted_at IS NULL AND u.blocked_at IS NULL
        AND (EXISTS (SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id = c.id
                      WHERE c.user_id = u.id AND m.role = 'user')
             OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id))
