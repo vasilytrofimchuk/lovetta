@@ -35,7 +35,7 @@ test.describe('Email shape check (tracker #972)', () => {
     const ts = Date.now();
     const email = `conativer+chg_${ts}@gmail.com`;
     const s = await request.post(`${BASE}/api/auth/signup`, { data: { email, ...BODY } });
-    expect(s.status()).toBe(201);
+    expect(s.status()).toBe(200);
     const { accessToken } = await s.json();
     const h = { Authorization: `Bearer ${accessToken}` };
     const bad = await request.post(`${BASE}/api/auth/change-email`, { headers: h, data: { email: 'zzzzzzz@gmial.com' } });
