@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useBackButton } from '../lib/back-button';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
@@ -236,6 +237,8 @@ export default function CompanionCreate() {
     else if (step === 'confirm') setStep(selected?.from || 'choose');
     else setStep('choose');
   }
+
+  useBackButton(goBack); // Android's own «back» does what the arrow does (#2198)
 
   // Stop audio on unmount
   useEffect(() => () => stopAudio(), []);

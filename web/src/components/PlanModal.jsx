@@ -24,6 +24,11 @@ import { askForPush } from '../lib/pushState'
 const IOS_PURCHASE_ERROR_MESSAGE = "The App Store didn't open the purchase. Please try again in a minute."
 const ANDROID_PURCHASE_ERROR_MESSAGE = 'Unable to start the Google Play subscription. Check that you are signed in to Google Play and try again.'
 const purchaseErrorMessage = () => (isAndroid() ? ANDROID_PURCHASE_ERROR_MESSAGE : IOS_PURCHASE_ERROR_MESSAGE)
+// The store refuses every purchase on this device (parental limits, no billing): trying again never helps (#2200).
+const PURCHASE_NOT_ALLOWED = '3'
+const notAllowedMessage = () => (isAndroid()
+  ? "Google Play can't take payments on this device. Check that you're signed in to Google Play and that the Play Store app is up to date."
+  : 'Purchases are turned off on this device. To allow them, open Settings → Screen Time → Content & Privacy Restrictions → iTunes & App Store Purchases → In-app Purchases → Allow.')
 const PRODUCT_TIMEOUT_MS = 15_000
 
 function withTimeout(promise, ms, message) {
@@ -222,7 +227,9 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         })
         const message = paid
           ? 'Your purchase went through, but it is still being confirmed. Reopen the app or tap Restore Purchases.'
-          : err?.forPerson ? err.message : purchaseErrorMessage()
+          : err?.forPerson ? err.message
+          : String(details.code) === PURCHASE_NOT_ALLOWED ? notAllowedMessage()
+          : purchaseErrorMessage()
         console.error('[billing] subscribe failed', serializeRevenueCatError(err))
         setError(message)
         return
