@@ -6,7 +6,7 @@
 const { getPool } = require('./db');
 
 const SITE = 'https://lovetta.ai';
-const PROFILE_LINK = `${SITE}/my/?utm_source=email&utm_medium=email&utm_campaign=apology_1802`;
+const PROFILE_LINK = `${SITE}/my/chat/open?utm_source=email&utm_medium=email&utm_campaign=apology_1802`;
 
 const EVERYONE = {
   subject: "We're sorry, we fixed a bug in your chats",
