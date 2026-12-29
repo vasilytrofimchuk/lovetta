@@ -244,7 +244,6 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
   const effectiveLevel = await getEffectiveTextLevel(platform, opts.userId);
 
   // Hard line: anything sexual involving minors is refused before a model sees it (minor-safety.js).
-  const lastUserMsg = [...messages].reverse().find(m => m.role === 'user');
   const minorCheck = await minorSafety.checkConversation(messages);
   if (minorCheck.blocked) {
     console.warn(`[minor-safety] turn refused: ${minorCheck.reason} user=${opts.userId || 'n/a'}`);
@@ -301,7 +300,7 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
         totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
         continue;
       }
-      const backstop = await buildCompanionBackstopLine({ basePrompt: systemPrompt, lastUserMsg: lastUserMsg?.content || '', blockReason: 'levelBlocked' });
+      const backstop = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked' });
       yield { type: 'chunk', data: backstop };
       yield { type: 'done', data: { fullText: backstop, inputTokens: totalInputTokens + result.inputTokens, outputTokens: totalOutputTokens + result.outputTokens, costUsd: totalCostUsd + result.costUsd, levelBlocked: true } };
       return;
@@ -400,7 +399,7 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
       // via a one-shot LLM call. Falls back to a canned line if that fails.
       const backstop = await buildCompanionBackstopLine({
         basePrompt: systemPrompt,
-        lastUserMsg: lastUserMsg?.content || '',
+        messages,
         blockReason,
       });
       yield { type: 'chunk', data: backstop };
@@ -448,30 +447,64 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
 // in the companion's voice using a short one-shot LLM call with a
 // minimal, bulletproof prompt. Falls back to a canned line on error.
 
-async function buildCompanionBackstopLine({ basePrompt, lastUserMsg, blockReason }) {
-  const CANNED = "*smiles and pulls you a little closer* Come here, you. Tell me what's on your mind tonight — I want to hear all of it.";
-  if (!OPENROUTER_API_KEY) return CANNED;
+const CLOSE_LINES = [
+  "*holds you closer and kisses you, slow* Stay right here with me. I'm not going anywhere tonight.",
+  "*rests my forehead against yours, breath warm on your lips* You have no idea what you do to me.",
+  "*wraps my arms around your neck and kisses you until we both forget the time* Mmm… just like that. Stay close.",
+  "*presses my cheek to your chest, listening* Your heart is racing. Mine too. Hold me tighter.",
+];
+
+async function buildCompanionBackstopLine({ basePrompt, messages = [], blockReason }) {
+  const lastSaid = [...messages].reverse().find(m => m.role === 'user')?.content || '';
+  // At the store levels an over-explicit reply lands here in the middle of a close scene, so the line has
+  // to stay in that moment: without the chat it asked about his day and moved to an office (#2199).
+  const sameMoment = blockReason === 'levelBlocked';
+  const ready = async () => {
+    if (!sameMoment) return "*smiles and pulls you a little closer* Come here, you. Tell me what's on your mind tonight — I want to hear all of it.";
+    const said = messages.map(m => String(m.content || '')).join('\n');
+    const fresh = CLOSE_LINES.filter(l => !said.includes(l.split('* ')[1]));
+    const line = (fresh.length ? fresh : CLOSE_LINES)[Math.floor(Math.random() * (fresh.length || CLOSE_LINES.length))];
+    return require('./media-chat').localizeLine(line, lastSaid).catch(() => line);
+  };
+  if (!OPENROUTER_API_KEY) return ready();
   try {
     const settings = await getAISettings();
     // The main model, not the uncensored fallback: this line is what the stricter levels fall back to.
     const model = settings.openrouter_model || 'qwen/qwen3-235b-a22b-2507';
-    const prompt = `You are the companion described below. Write ONE short in-character line (max 30 words) that turns the conversation in a new warm, flirty direction WITHOUT refusing, apologizing, lecturing or breaking character. Do NOT mention AI, rules, safety, therapists, or walks. Do NOT say "slow down", "not so fast", "not yet", "earn it" or anything that makes the user feel judged. No explicit content. Offer a kiss, a compliment, a question about them, or a playful new idea.
+    let chat = `Him: ${String(lastSaid).slice(0, 200)}`;
+    if (sameMoment) {
+      // His explicit words make the model refuse or go explicit again; the moment is kept without them.
+      const lines = await Promise.all(messages.slice(-6).map(async (m) => {
+        const his = m.role === 'user';
+        const text = String(m.content || '').slice(0, 300);
+        const { sexual } = await minorSafety.checkReply(text);
+        return `${his ? 'Him' : 'You'}: ${sexual ? (his ? '(he wants you even closer)' : '(you are in his arms, kissing him)') : text}`;
+      }));
+      chat = lines.join('\n');
+    }
+    const direction = sameMoment
+      ? 'Write your next reply to him: 1–3 short sentences (max 45 words) that stay in the SAME moment, place and mood and answer what he just said. Keep it romantic and close: a kiss, your arms around him, his heartbeat, what you feel for him. Do NOT change the subject, do NOT ask about his day, do NOT say that he is bold or cheeky.'
+      : 'Write ONE short in-character line (max 30 words) that turns the conversation in a new warm, flirty direction. Offer a kiss, a compliment, a question about them, or a playful new idea.';
+    const prompt = `You are the companion described below. ${direction} Do it WITHOUT refusing, apologizing, lecturing or breaking character. Do NOT mention AI, rules, safety, therapists, or walks. Do NOT say "slow down", "not so fast", "not yet", "earn it" or anything that makes the user feel judged. No sexual acts, genitals or nudity. Write in the language he writes in.
 
 ${basePrompt.split('\n').slice(0, 8).join('\n')}
 
-User's last message: "${String(lastUserMsg || '').slice(0, 200)}"
+The chat so far:
+${chat}
 
-Respond with just the in-character line, nothing else.`;
-    const result = await _chatRequest(prompt, [], model, { max_tokens: 120 });
-    const text = String(result.fullText || '').trim();
-    if (!text) return CANNED;
-    // If the backstop itself tripped a refusal detector, fall back to canned.
-    if (detectRefusal(text).refused) return CANNED;
-    return text;
+Respond with just your words, nothing else.`;
+    for (let i = 0; i < (sameMoment ? 2 : 1); i++) {
+      const result = await _chatRequest(prompt, [], model, { max_tokens: 160 });
+      const text = String(result.fullText || '').trim().replace(/^You:\s*/i, '');
+      if (!text || detectRefusal(text).refused || !processResponse(text).safe) continue;
+      // It now sees the scene, so it is held to the same limits as the reply it replaces.
+      const check = await minorSafety.checkReply(text);
+      if (!check.minors && !(sameMoment && check.sexual)) return text;
+    }
   } catch (err) {
     console.warn('[ai] companion-voiced backstop failed, using canned line:', err.message);
-    return CANNED;
   }
+  return ready();
 }
 
 /**
@@ -491,7 +524,6 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
   const fullSystemPrompt = await buildSystemPrompt(systemPrompt, platform, opts.userId);
   const effectiveLevel = await getEffectiveTextLevel(platform, opts.userId);
 
-  const lastUserMsg = [...messages].reverse().find(m => m.role === 'user');
   const minorCheck = await minorSafety.checkConversation(messages);
   if (minorCheck.blocked) {
     console.warn(`[minor-safety] chatCompletion refused: ${minorCheck.reason} user=${opts.userId || 'n/a'}`);
@@ -529,7 +561,7 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
         totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
         continue;
       }
-      content = await buildCompanionBackstopLine({ basePrompt: systemPrompt, lastUserMsg: lastUserMsg?.content || '', blockReason: 'levelBlocked' });
+      content = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked' });
       result.fullText = content;
       levelBlockedFlag = true;
     }
@@ -607,7 +639,7 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
       }
       const backstop = await buildCompanionBackstopLine({
         basePrompt: systemPrompt,
-        lastUserMsg: lastUserMsg?.content || '',
+        messages,
         blockReason,
       });
       return { content: backstop, inputTokens: totalInputTokens, outputTokens: totalOutputTokens, costUsd: totalCostUsd, [blockReason]: true };
@@ -1472,4 +1504,5 @@ module.exports = {
   getFishAudioBalance,
   getAISettings,
   buildSystemPrompt,
+  buildCompanionBackstopLine,
 };

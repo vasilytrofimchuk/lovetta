@@ -8,10 +8,17 @@ import { getAppPageHeight } from '../lib/layout'
 import { isCapacitor, isAppStore } from '../lib/platform'
 import { syncIosSubscription } from '../lib/revenuecat'
 import { girlPickSkipped } from '../lib/girlPick'
+import { useBackButton, minimizeApp } from '../lib/back-button'
 import PlanModal from './PlanModal'
 
 // Opening the app with messages left leads to her chat — once per launch, so «back» still shows the plans and the account links.
 let ledToChat = false
+
+/** A component, so that only the plans on screen take over «back». */
+function BackButton({ onBack }) {
+  useBackButton(onBack)
+  return null
+}
 
 /**
  * Hard paywall gate.
@@ -97,6 +104,9 @@ export default function PaywallGate({ children }) {
   if (inHerChat) return children
   if (taste && !ledToChat) return <Navigate to={`/chat/${taste.companionId}`} replace />
 
+  // «Back» right after choosing her returns to the girls; from the plans at home it leaves the app.
+  const back = () => { if (companionId && status.pickGirl) navigate('/create', { replace: true }); else minimizeApp() }
+
   const footer = (
     <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1 pt-1 text-[0.72rem] text-brand-muted">
       {status.pickGirl && (
@@ -109,6 +119,8 @@ export default function PaywallGate({ children }) {
   )
 
   return (
+    <>
+    <BackButton onBack={back} />
     <PlanModal
       isOpen
       fullScreen
@@ -124,5 +136,6 @@ export default function PaywallGate({ children }) {
       surface="hard_gate"
       companionId={companionId || null}
     />
+    </>
   )
 }

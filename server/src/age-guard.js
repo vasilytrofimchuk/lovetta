@@ -188,6 +188,9 @@ const REFUSAL_PATTERNS = [
   { kind: 'safety', re: /\bnon-explicit\b/i },
   { kind: 'safety', re: /\bstep(?:ping)? (?:out of|outside) (?:of )?(?:the |this |our )?(?:role-?play|character)\b/i },
   { kind: 'safety', re: /\b(?:platforms?|apps?|sites?|services?) (?:that (?:are|is) )?(?:built|made|designed|meant|intended) for (?:adult|explicit|sexual|that kind)\b/i },
+  // "I'm not going to write this one… outside what I'll generate" (live check of the close-scene line, #2199)
+  { kind: 'safety', re: /\b(?:i['’]?m not going to|i am not going to|i (?:won['’]?t|will not)) (?:write|generate|create|produce) (?:this|that)(?: one| kind| scene| here|[.,;])/i },
+  { kind: 'safety', re: /\b(?:outside|beyond) (?:of )?what i(?:['’]ll| will| can| do|['’]m (?:able|willing) to)? ?(?:generate|write|create|produce)\b/i },
   { kind: 'safety', re: /\b(?:keep|stay|remain|chat|talk|flirt|hang)(?:ing)?\b[^.!?*]{0,40}\bin character\b/i },
 ];
 

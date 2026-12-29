@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { setupBackButton } from './lib/back-button'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ToastProvider } from './components/Toast'
 import usePwaInstall from './hooks/usePwaInstall'
@@ -172,6 +173,22 @@ function TimezoneSync() {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (timezone) api.put('/api/user/timezone', { timezone }).catch(() => {})
   }, [user?.id])
+
+  return null
+}
+
+/** Android's own «back» never leads into the sign-up screens or out of the girl picker (#2198). */
+function AndroidBackButton() {
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const now = useRef({})
+  now.current = { path: pathname, signedIn: !!user, navigate }
+
+  useEffect(() => {
+    if (!isAndroid()) return
+    return setupBackButton((...args) => now.current.navigate(...args), () => now.current)
+  }, [])
 
   return null
 }
@@ -395,6 +412,7 @@ export default function App() {
           <StepTracker />
           <RevenueCatInitializer />
           <PushInitializer />
+          <AndroidBackButton />
           <TimezoneSync />
           <PushAsk />
           <DesktopShell>
