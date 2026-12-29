@@ -377,6 +377,42 @@ test('her line is asked for again when the translator hands the English back (#1
   } finally { ai.plainChatCompletion = real; }
 });
 
+test('a short line without known words: his earlier messages decide, then the model names the language (#1942)', async () => {
+  const ai = require('../server/src/ai');
+  const { localizeLine, plainEnglish, hisLanguage } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  let asked = [];
+  let language = 'Danish';
+  ai.plainChatCompletion = async (system, messages) => {
+    asked.push(system);
+    if (system.startsWith('Name the language')) { if (language === null) throw new Error('down'); return { content: language }; }
+    return { content: 'LANGUAGE: x\nLINE: Kameraet driller' };
+  };
+  const line = 'My camera glitched, babe';
+  const run = async (said, name = 'Danish') => { asked = []; language = name; return [await localizeLine(line, said), asked.length]; };
+  try {
+    // named by the model, and the translator is told the language
+    for (const his of ['Hej smukke', 'Bom dia amor', 'Co robisz', 'Hoi lekker ding']) {
+      expect(await run(his), his).toEqual(['Kameraet driller', 2]);
+      expect(asked[1]).toContain('Translate the LINE into Danish');
+    }
+    // the phrases of the card that the words give away: no question about the language
+    for (const his of ['Salut, tu fais quoi ce soir ?', 'Bonjour ma belle', 'Envoie une photo de toi', 'Hallo, was machst du heute?', 'Guten Morgen mein Schatz']) {
+      expect(await run(his), his).toEqual(['Kameraet driller', 1]);
+    }
+    // his earlier messages decide, the newest of them first
+    expect(await run(['ok', 'Bonjour ma belle', 'what are you doing'])).toEqual(['Kameraet driller', 1]);
+    expect(await run(['ok lol', 'what are you doing', 'Bonjour ma belle'])).toEqual([line, 0]);
+    expect(await run(['Marco', 'send me a photo'])).toEqual([line, 0]);
+    // English, doubt, a strange answer or no answer: the line stays as it is
+    for (const name of ['English', 'English.', 'Slang', 'I am not sure', '', null]) expect(await run('wyd', name), String(name)).toEqual([line, 1]);
+    for (const none of ['', undefined, [], '😘', '69']) expect(await run(none)).toEqual([line, 0]);
+    expect(await hisLanguage(['Send nudes'])).toBeNull();
+  } finally { ai.plainChatCompletion = real; }
+  for (const t of ['what are you doing', 'omg yesss send nudes', "it's late, good night", 'nice tits']) expect(plainEnglish(t), t).toBe(true);
+  for (const t of ['Hej smukke', 'Mandami una foto', 'Bom dia amor', 'Hey baby', 'Du er dejlig', 'Me gusta', 'Ich will dich']) expect(plainEnglish(t), t).toBe(false);
+});
+
 test('a repeated action alone is cut, not rewritten', () => {
   const { needsRewrite } = require('../server/src/chat-intelligence');
   const action = 'leans closer';

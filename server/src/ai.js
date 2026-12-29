@@ -464,7 +464,7 @@ async function buildCompanionBackstopLine({ basePrompt, messages = [], blockReas
     const said = messages.map(m => String(m.content || '')).join('\n');
     const fresh = CLOSE_LINES.filter(l => !said.includes(l.split('* ')[1]));
     const line = (fresh.length ? fresh : CLOSE_LINES)[Math.floor(Math.random() * (fresh.length || CLOSE_LINES.length))];
-    return require('./media-chat').localizeLine(line, lastSaid).catch(() => line);
+    return require('./media-chat').localizeLine(line, require('./media-chat').hisWords(messages)).catch(() => line);
   };
   if (!OPENROUTER_API_KEY) return ready();
   try {
