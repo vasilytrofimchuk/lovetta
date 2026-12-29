@@ -467,7 +467,7 @@ Reply with the message only, no asterisks.`, [],
       { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 100 });
     const note = cleanReactivationNote(res?.content, { actionsEnabled: false });
     const last = await lastUserMessages(pool, row.conversation_id);
-    return await localizeLine(note && !isIntimate(note.content) ? note.content : fallback, last[last.length - 1]);
+    return await localizeLine(note && !isIntimate(note.content) ? note.content : fallback, [...last].reverse());
   } catch (err) {
     console.warn('[gift] line fell back:', err.message);
     return fallback;

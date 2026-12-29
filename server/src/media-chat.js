@@ -525,6 +525,20 @@ const foreignWords = (text) => distinct(text, FOREIGN_WORDS_RE) >= 2 && distinct
 function looksNonEnglish(text) {
   return /(?![a-z])\p{L}/iu.test(String(text || '')) || foreignWords(text);
 }
+// Words English does not share with its neighbours; the shared and the international ones (me, a, so, hey, ok, baby…) prove nothing.
+const PLAIN_ENGLISH = new Set(`the you your yours and this that these those with my mine just here there what when where who why how wanna from
+  i'm im it's its is are were been does did don't dont can't cant could would should will won't it he she they them our have has not but if or out
+  about get got going gonna gotta let let's like love need make take look looking show send tell give know think feel good great nice morning night evening today
+  tonight tomorrow now then than more some any all please thanks thank yes yeah yep nope okay girl beautiful pretty cute hot naked nude nudes boobs tits ass pussy dick
+  cock fuck fucking suck kiss miss wet picture pictures pics photos videos wearing wear dress body sure maybe really very too much big little back down
+  off again always never one two you're ur u i'll i've i'd that's doing done being say said talk ask work time day long wow god sorry sweet honey darling`.split(/\s+/));
+const SHARED_WORDS = new Set("me a an so no in on as am was die hey hi hello ok lol baby babe sexy video foto photo pic selfie haha hahaha mmm hmm bikini super come do be or go i for of at to up we over had hard bed still want".split(' '));
+/** English beyond doubt: no question to the model is needed. */
+function plainEnglish(text) {
+  const words = (String(text || '').toLowerCase().replace(/’/g, "'").match(/\p{L}[\p{L}']*/gu) || []).filter((w) => !SHARED_WORDS.has(w));
+  const english = words.filter((w) => PLAIN_ENGLISH.has(w)).length;
+  return english > 0 && english / words.length >= 0.4;
+}
 /** The translator handed the line back in English. */
 function stillEnglish(text, line) {
   const flat = (t) => String(t).toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
@@ -542,9 +556,38 @@ const SCRIPTS = ['Han', 'Hangul', 'Hiragana', 'Katakana', 'Cyrillic', 'Arabic', 
 /** Letters of a script nobody here writes in: «Naрядziłam», «d'attend游戏» (#1937). */
 const strayLetters = (text, ...sources) => SCRIPTS.some((re) => re.test(text) && !sources.some((s) => re.test(String(s))));
 
-/** Her line in the language he writes. English players and lines already in another language: unchanged. */
-async function localizeLine(line, userText) {
-  if (!line || !looksNonEnglish(userText) || surelyNonEnglish(line)) return line;
+const LANGUAGE_ASK = 'Name the language the MESSAGE is written in. Answer with one word, the English name of the language. If it is English, slang, a name, a single international word, or you are not sure, answer English.';
+/**
+ * The language he writes (#1942): `said` is his words, the newest first. The newest message that leaves no doubt decides;
+ * when none does («Co robisz», «Bom dia amor»), the model names the language. Returns null for English and when in doubt.
+ */
+async function hisLanguage(said) {
+  const list = [].concat(said || []).map((t) => String(t || '').trim()).filter((t) => /\p{L}/u.test(t)).slice(0, 10);
+  for (const text of list) {
+    if (looksNonEnglish(text)) return { text, name: null };
+    if (plainEnglish(text)) return null;
+  }
+  if (!list.length) return null;
+  const text = list.slice(0, 3).join(' / ').slice(0, 300);
+  try {
+    const { content } = await require('./ai').plainChatCompletion(LANGUAGE_ASK, [{ role: 'user', content: `MESSAGE: ${text}` }],
+      { max_tokens: 8, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' });
+    const name = String(content || '').trim().replace(/\.$/, '');
+    return /^[A-Z][a-z]{2,20}$/.test(name) && !/^(English|Unknown|Slang|None|Name|Uncertain|Unsure)$/.test(name) ? { text, name } : null;
+  } catch (err) {
+    console.warn('[media] language question failed:', err.message);
+    return null;
+  }
+}
+/** His messages out of a list in chat order, the newest first — what hisLanguage reads. */
+const hisWords = (messages) => messages.filter((m) => m.role === 'user' && m.content).map((m) => m.content).reverse().slice(0, 10);
+
+/** Her line in the language he writes. `said` is his message or his messages, the newest first. English players and lines already in another language: unchanged. */
+async function localizeLine(line, said) {
+  if (!line || surelyNonEnglish(line)) return line;
+  const his = await hisLanguage(said);
+  if (!his) return line;
+  const userText = his.text;
   const { plainChatCompletion } = require('./ai');
   const { detectRefusal } = require('./age-guard');
   // Only when there is an action to translate: told about actions, the model adds its own to a plain line.
@@ -563,9 +606,9 @@ async function localizeLine(line, userText) {
     return text && !detectRefusal(text).refused ? text : line;
   };
   try {
-    let text = await ask('First work out which language the MESSAGE is written in (close ones are easy to mix up: Dutch is not German or French, Danish is not Norwegian). Then translate the LINE into that language. If the MESSAGE is in English, return the LINE unchanged.');
+    let text = await ask(his.name ? `The MESSAGE is in ${his.name}. Translate the LINE into ${his.name}.` : 'First work out which language the MESSAGE is written in (close ones are easy to mix up: Dutch is not German or French, Danish is not Norwegian). Then translate the LINE into that language. If the MESSAGE is in English, return the LINE unchanged.');
     // The model sometimes hands the English back (#1665): ask once more, with no way out.
-    if (surelyNonEnglish(userText) && (stillEnglish(text, line) || strayLetters(text, userText, line))) {
+    if ((his.name || surelyNonEnglish(userText)) && (stillEnglish(text, line) || strayLetters(text, userText, line))) {
       text = await ask('The MESSAGE is NOT in English. Name its language, then rewrite the whole LINE in that language. An English answer is wrong.');
     }
     return strayLetters(text, userText, line) ? line : text;
@@ -627,4 +670,7 @@ module.exports = {
   getMediaFailureLine,
   localizeLine,
   looksNonEnglish,
+  plainEnglish,
+  hisLanguage,
+  hisWords,
 };

@@ -16,7 +16,7 @@ const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
 const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine } = require('./content-levels');
-const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
+const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, hisWords, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
@@ -64,7 +64,6 @@ const RATE_LIMIT_WINDOW = 60;    // seconds
 const MEDIA_FAILURE_LINE_RE = /\n\n[^\n]*(?:camera|phone|photo|pic|video)[^\n]*(?:glitch|froze|frozen|didn['’]t save|got lost|didn['’]t come|limit|tomorrow|rest|needs a break)[^\n]*$/i;
 
 /** His last lines: enough to tell the language he writes. */
-const saidLately = (messages) => messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join(' / ');
 
 let knownFailureLines = null;
 /** Drops the line the app appended after a photo/video (any FAILURE_LINES entry, or older wording). */
@@ -275,7 +274,7 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
         // A video that came as a photo is said out loud, in her voice (#809).
         // Nothing specific was asked for (photo of the day): another shot needs no apology.
         const followUp = mediaRequest.quiet ? null : mediaFollowUpReason({ ...mediaResult, closest: mediaRequest.closest, named: mediaRequest.named });
-        const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserText(pool, messageId)) : null;
+        const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserTexts(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
            SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = $4,
@@ -321,18 +320,18 @@ function replyLanguageNote(recentMessages) {
   return `\n\nThe last line of this request is a note from the app, not his words. Write your reply in the language of what he himself wrote earlier: «${said}»`;
 }
 
-/** What the player last wrote before this reply — the language her own lines should be in. */
-async function lastUserText(pool, messageId) {
+/** What the player wrote before this reply, the newest first — the language her own lines should be in. */
+async function lastUserTexts(pool, messageId) {
   const { rows } = await pool.query(
     `SELECT u.content FROM messages m JOIN messages u ON u.conversation_id = m.conversation_id AND u.role = 'user' AND u.created_at <= m.created_at
-      WHERE m.id = $1 ORDER BY u.created_at DESC LIMIT 1`,
+      WHERE m.id = $1 ORDER BY u.created_at DESC LIMIT 10`,
     [messageId]
   );
-  return rows[0]?.content || '';
+  return rows.map((r) => r.content);
 }
 
 async function appendFailureLineAndClear(pool, messageId, companion, reason, errMsg = null) {
-  const line = await localizeLine(getMediaFailureLine(reason, companion), await lastUserText(pool, messageId));
+  const line = await localizeLine(getMediaFailureLine(reason, companion), await lastUserTexts(pool, messageId));
   await pool.query(
     `UPDATE messages
      SET media_pending = FALSE,
@@ -812,7 +811,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         });
         // About one rewrite in six promises it again: then her ready line, in his language.
-        if (promisesTooMuch(aiResult?.content, level)) aiResult = { ...aiResult, content: await localizeLine(honestLine(level), trimmedContent) };
+        if (promisesTooMuch(aiResult?.content, level)) aiResult = { ...aiResult, content: await localizeLine(honestLine(level), hisWords(recentMessages)) };
       }
       // Still the same opening action after a rewrite: drop it rather than show it again.
       if (actionsEnabled && aiResult?.content && !aiResult.minorSafetyBlocked && findRepeatedAction(aiResult.content, recentMessages)) {
@@ -827,11 +826,11 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         aiResult = await chatCompletion(beforeTaste + tasteTest.promptFor({ n: taste, selfie, asked: true }), aiMessages, {
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         });
-        if (!selfie && await pretends(aiResult)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.NO_PHOTO_LINE, trimmedContent) };
+        if (!selfie && await pretends(aiResult)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.NO_PHOTO_LINE, hisWords(recentMessages)) };
       }
       // Last of all, so that no rewrite above can undo it: a sincere «are you an AI?» gets the truth (#2273).
       const honest = await keepHonest(aiResult, {
-        asked: asksWhatSheIs, said: trimmedContent,
+        asked: asksWhatSheIs, said: hisWords(recentMessages),
         again: (note) => chatCompletion(beforeTaste + (taste ? tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto }) : '') + note, aiMessages, {
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         }),
@@ -900,13 +899,13 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
       if (taste && askedForPhoto && !sendSelfie) cleanText = dropHandover(cleanText) || cleanText; // no photo goes with it (#2203)
       cleanText = sanitizeMediaPromise(cleanText, mediaPending || sendSelfie);
-      if (sendSelfie && !cleanText.trim()) cleanText = await localizeLine(tasteTest.SELFIE_LINE, trimmedContent);
+      if (sendSelfie && !cleanText.trim()) cleanText = await localizeLine(tasteTest.SELFIE_LINE, hisWords(recentMessages));
       // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
       // these in 14 days ended with neither a photo nor a word).
       const tipAsk = aiResult.mediaBlocked && !taste
         ? await askForTip(req.userId, { requestedPhoto: mediaBlocked && !!requestedMediaType, companionId: companion.id })
         : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), hisWords(recentMessages))}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       let parsed = parseContextText(cleanText);
@@ -1248,9 +1247,9 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
 
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
       // The turn he did not write himself is answered in his language too (#1665).
-      if (!doneData.crisis && !doneData.minorSafetyBlocked) cleanText = await localizeLine(cleanText, saidLately(recentMessages));
+      if (!doneData.crisis && !doneData.minorSafetyBlocked) cleanText = await localizeLine(cleanText, hisWords(recentMessages));
       const tipAsk = doneData.mediaBlocked ? await askForTip(req.userId, { companionId: companion.id }) : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), hisWords(recentMessages))}`;
       res.write(`data: ${JSON.stringify({ type: 'chunk', text: cleanText })}\n\n`);
 
       const parsed = parseContextText(cleanText);
@@ -1395,8 +1394,8 @@ router.post('/:companionId/daily-photo', authenticate, requireAiConsent, async (
     if (!claim) return res.status(409).json({ error: 'No photo right now', reason: 'taken' });
 
     const { rows: lastUser } = await pool.query(
-      `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 1`, [conversation.id]);
-    const caption = await localizeLine(DAILY_PHOTO_CAPTION, lastUser[0]?.content);
+      `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 10`, [conversation.id]);
+    const caption = await localizeLine(DAILY_PHOTO_CAPTION, lastUser.map((m) => m.content));
     const { rows: [msg] } = await pool.query(
       `INSERT INTO messages (conversation_id, role, content, media_type, media_pending)
        VALUES ($1, 'assistant', $2, 'image', TRUE) RETURNING id, role, content, media_type, media_pending, created_at`,
@@ -1554,10 +1553,10 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);
-      if (!aiResult.crisis && !aiResult.minorSafetyBlocked) cleanText = await localizeLine(cleanText, saidLately(recentMessages));
+      if (!aiResult.crisis && !aiResult.minorSafetyBlocked) cleanText = await localizeLine(cleanText, hisWords(recentMessages));
       // He tapped the photo button: over the limit she always asks.
       const tipAsk = aiResult.mediaBlocked ? await askForTip(req.userId, { requestedPhoto: true, companionId: companion.id }) : false;
-      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), [...recentMessages].reverse().find(m => m.role === 'user')?.content)}`;
+      if (mediaBlocked) cleanText = `${cleanText}${cleanText ? '\n\n' : ''}${await localizeLine(mediaPausedLine(companion, tipAsk), hisWords(recentMessages))}`;
       parsed = parseContextText(cleanText);
       if (!actionsEnabled) {
         parsed.contextText = null;
