@@ -34,7 +34,7 @@ export default function AddEmailPage() {
     try {
       await api.put('/api/user/real-email', { email: trimmed });
       refreshUser?.();
-      toast('Email saved');
+      toast('Email saved', { type: 'success' });
       navigate('/profile');
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to save email');
