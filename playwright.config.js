@@ -46,10 +46,11 @@ module.exports = defineConfig({
     {
       name: 'api',
       dependencies: ['girl-pick'],
-      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js', 'journal.test.js'],
+      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'email-check.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js', 'journal.test.js'],
     },
     {
-      name: 'ai',
+      name: 'ai', // настоящий ИИ не зовёт; после групп, которые меняют общие настройки (трекер #1823)
+      dependencies: ['girl-pick'],
       testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'close-scene.test.js', 'photo-request.test.js'],
     },
     {
