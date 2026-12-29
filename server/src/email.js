@@ -244,6 +244,11 @@ function unsubscribeHeaders(userId) {
   };
 }
 
+// The apps catch only links under /my/chat/ (app-links.js), so every page a letter opens has a name there;
+// web/src/lib/app-links.js turns the name into the page. Anything else lands in the store (#1577).
+const APP_PAGES = { home: 'open', pricing: 'plans', profile: 'account' };
+const appPage = (page) => `${SITE_URL}/my/chat/${APP_PAGES[page]}`;
+
 function addUtm(url, campaign) {
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}utm_source=email&utm_medium=email&utm_campaign=${campaign}`;
@@ -566,7 +571,7 @@ async function sendNewRegistrationNotification(user) {
 
 async function sendAbandonedPaymentReminder(email, displayName, userId, companionName, companionId) {
   const name = displayName || 'there';
-  const link = addUtm(`${SITE_URL}/my/`, 'abandoned_payment');
+  const link = addUtm(appPage('home'), 'abandoned_payment');
   const hasCompanion = companionName && companionId;
 
   return sendEmail({
@@ -596,7 +601,7 @@ async function sendAbandonedPaymentReminder(email, displayName, userId, companio
 
 async function sendWelcomeDay0(email, displayName, userId) {
   const name = displayName || 'there';
-  const link = addUtm(`${SITE_URL}/my/`, 'welcome_day0');
+  const link = addUtm(appPage('home'), 'welcome_day0');
   return sendEmail({
     to: email,
     headers: userId ? unsubscribeHeaders(userId) : undefined,
@@ -619,7 +624,7 @@ async function sendWelcomeDay0(email, displayName, userId) {
 
 async function sendWelcomeDay1(email, displayName, userId, companionName, companionId) {
   const name = displayName || 'there';
-  const link = addUtm(`${SITE_URL}/my/`, 'welcome_day1');
+  const link = addUtm(appPage('home'), 'welcome_day1');
   const hasCompanion = companionName && companionId;
 
   return sendEmail({
@@ -647,7 +652,7 @@ async function sendWelcomeDay1(email, displayName, userId, companionName, compan
 
 async function sendWelcomeDay3(email, displayName, userId, companionName, companionId) {
   const name = displayName || 'there';
-  const link = addUtm(`${SITE_URL}/my/pricing`, 'welcome_day3');
+  const link = addUtm(appPage('pricing'), 'welcome_day3');
   const hasCompanion = companionName && companionId;
 
   return sendEmail({
@@ -675,7 +680,7 @@ async function sendWelcomeDay3(email, displayName, userId, companionName, compan
 
 async function sendRenewalReminder(email, displayName, renewalDate) {
   const name = displayName || 'there';
-  const link = addUtm(`${SITE_URL}/my/profile`, 'renewal_reminder');
+  const link = addUtm(appPage('profile'), 'renewal_reminder');
   const dateStr = new Date(renewalDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   return sendEmail({
     to: email,

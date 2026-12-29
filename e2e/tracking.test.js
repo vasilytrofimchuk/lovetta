@@ -57,3 +57,15 @@ test('the phones are told that chat links belong to the apps (#1577)', async ({ 
   const android = await request.get(`${BASE}/.well-known/assetlinks.json`);
   expect((await android.json())[0].target.package_name).toBe('ai.lovetta.app');
 });
+
+test('every letter but the two browser pages links to a path the apps catch (#1577)', async () => {
+  const fs = require('fs');
+  const { chatPathFromLink } = await import('../web/src/lib/app-links.js');
+  const at = (p) => chatPathFromLink(`https://lovetta.ai/my/chat/${p}?utm_source=email`);
+  expect([at('open'), at('plans'), at('account'), at('nowhere')]).toEqual(['/', '/pricing', '/profile', null]);
+  expect(at('060f1853-2e7d-4e5d-acec-9831dc8de14c')).toBe('/chat/060f1853-2e7d-4e5d-acec-9831dc8de14c');
+  for (const file of ['email', 'apology-mail', 'holiday-mail']) {
+    const links = fs.readFileSync(`${__dirname}/../server/src/${file}.js`, 'utf8').match(/\}\/my\/[a-z-]*/g) || [];
+    expect(links.filter((l) => !/\/my\/(chat|verify-email|reset-password)$/.test(l))).toEqual([]);
+  }
+});

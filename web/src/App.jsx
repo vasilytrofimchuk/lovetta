@@ -27,6 +27,7 @@ import PushAsk from './components/PushAsk'
 import api from './lib/api'
 import { track } from './lib/track'
 import AiConsentGate from './components/AiConsent'
+import { LINK_PAGES } from './lib/app-links'
 
 function Loading() {
   const pageHeight = getAppPageHeight(isCapacitor())
@@ -362,6 +363,8 @@ function AppRoutes() {
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/" element={<PaidRoute><CompanionList /></PaidRoute>} />
       <Route path="/create" element={<ProtectedRoute><AiConsentGate><CompanionCreate /></AiConsentGate></ProtectedRoute>} />
+      {/* Letters' names for other pages (lib/app-links.js) */}
+      {Object.entries(LINK_PAGES).map(([name, to]) => <Route key={name} path={`/chat/${name}`} element={<Navigate to={to} replace />} />)}
       <Route path="/chat/:companionId" element={<PaidRoute><ChatPage /></PaidRoute>} />
       <Route path="/pricing" element={<ProtectedRoute><Pricing /></ProtectedRoute>} />
       <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
