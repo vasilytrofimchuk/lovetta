@@ -102,6 +102,18 @@ test.describe('Three messages before the paywall', () => {
     expect(asked.done.mediaPending).toBe(false);
   });
 
+  test('asked for a photo of a girl who has none: she does not act as if she sent it (#2203)', async ({ request }) => {
+    const u = await newcomer(request, { levels: [] });
+    reply = { content: "You caught me with paint on my hands. Here's me in the studio. What are you up to?" };
+    const asked = await say(u, 'send me a photo');
+    expect(asked.done.mediaUrl).toBeNull();
+    expect(prompts[prompts.length - 1]).toContain('none can go out with this reply');
+    const chat = await (await fetch(`${base}/api/chat/${u.girl}`, { headers: u.authHeaders })).json();
+    const hers = chat.messages[chat.messages.length - 1].content;
+    expect(hers).toContain('paint on my hands');
+    expect(hers).not.toContain("Here's me");
+  });
+
   test('only modest photos (level 0), a crisis reply none at all, the next one brings it', async ({ request }) => {
     const u = await newcomer(request, { levels: [1, 1, 0] });
     reply = { crisis: true };
