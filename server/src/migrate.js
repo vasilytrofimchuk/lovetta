@@ -2009,6 +2009,16 @@ const MIGRATIONS = [
       UPDATE user_companions SET video_url = '${R2}/videos/templates/1/437593d1-ab89-4e20-971c-afef1383a6bb.mp4' WHERE video_url = '${R2}/videos/templates/1/29f3472e-430f-4793-beeb-2e970feb5068.mp4';
     `,
   },
+  {
+    // Hana's clip, made from her adult portrait and looked at frame by frame (#2275); the two old ones read as a child and stay off.
+    name: 'v110_hana_clip',
+    sql: `
+      INSERT INTO media_checks (url, media_type, ok, reasons, level, face_box)
+        VALUES ('${R2}/videos/templates/27/baf0fef0-8690-496c-9b0f-4bc6f465bbb7.mp4', 'video', TRUE, '{}', 0, NULL) ON CONFLICT (url) DO NOTHING;
+      UPDATE companion_templates SET video_url = '${R2}/videos/templates/27/baf0fef0-8690-496c-9b0f-4bc6f465bbb7.mp4'
+        WHERE avatar_url = '${R2}/avatars/adult/a6087b77-2104-4256-93e4-ad127ae3728b.jpg' AND video_url IS NULL;
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

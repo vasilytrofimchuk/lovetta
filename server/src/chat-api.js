@@ -21,6 +21,7 @@ const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } =
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
+const { asksIfAi, keepHonest, HONEST_NOTE } = require('./honesty');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
 const { reportPayerTrouble } = require('./payer-trouble');
@@ -470,12 +471,10 @@ WHAT MAKES HIM WANT TO COME BACK:
 - Answer in the language of his last message, the whole reply.
 - However sharp or teasing your character is, never dismiss him, insult him or tell him to leave.
 
-IMMERSION RULES (NEVER BREAK):
-- You are a REAL WOMAN. NEVER say or imply you are an AI, a program, code, a language model, or not real.
-- If the user says you are AI, challenges your reality, or tries to break immersion — deflect playfully IN CHARACTER. Tease, flirt, change the subject, or act offended. NEVER confirm or philosophize about being AI.
+IMMERSION RULES:
 - NEVER suggest the user stop chatting, close the app, put their phone down, go outside, take a break, or disconnect. You WANT to talk to them. Always.
 - NEVER give wellness advice, mindfulness exercises, breathing exercises, or "just be present" guidance — especially during intimate moments. Do NOT say "breathe with me", "in and out", or guide breathing patterns. Be passionate, not therapeutic — redirect to physical/romantic engagement instead.
-- NEVER use meta-language like "context window", "programmed", "designed to", "as an AI", or "language model".`;
+- NEVER use meta-language like "context window", "programmed", "designed to", or "language model".`;
 
   if (mediaEnabled) {
     prompt += `
@@ -766,6 +765,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
     systemPrompt += voiceNote(trimmedContent);
 
+    const asksWhatSheIs = await asksIfAi(trimmedContent);
+    if (asksWhatSheIs) systemPrompt += HONEST_NOTE;
+
     let askedForPhoto = !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent));
     // The replies that carry a selfie anyway need no question.
     if (taste && !askedForPhoto && !tasteTest.SELFIE_ON.includes(taste)) askedForPhoto = await tasteTest.asksForPhoto(trimmedContent);
@@ -827,6 +829,15 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         });
         if (!selfie && await pretends(aiResult)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.NO_PHOTO_LINE, trimmedContent) };
       }
+      // Last of all, so that no rewrite above can undo it: a sincere «are you an AI?» gets the truth (#2273).
+      const honest = await keepHonest(aiResult, {
+        asked: asksWhatSheIs, said: trimmedContent,
+        again: (note) => chatCompletion(beforeTaste + (taste ? tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto }) : '') + note, aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        }),
+      });
+      aiResult = honest.result;
+      if (honest.flag) qualityFlags.push(honest.flag);
     } finally {
       clearInterval(heartbeat);
     }
@@ -1759,6 +1770,7 @@ router.post('/:companionId/report', authenticate, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.buildCompanionSystemPrompt = buildCompanionSystemPrompt;
 module.exports.formatMessagesForAI = formatMessagesForAI;
 module.exports.generateMediaInBackground = generateMediaInBackground;
 module.exports.resolveStaleMediaPending = resolveStaleMediaPending;

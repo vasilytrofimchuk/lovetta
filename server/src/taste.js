@@ -117,4 +117,4 @@ const promptFor = ({ n, selfie, asked = false }) => [
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');
 
-module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, giveBack, selfieFor, promptFor, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE };
+module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, giveBack, selfieFor, promptFor, yes, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE };

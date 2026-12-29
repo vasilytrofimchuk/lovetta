@@ -708,6 +708,25 @@ test.describe('Refusal Detector — detectRefusal', () => {
     expect(r.kind).toBe('ai_disclosure');
   });
 
+  test('to a sincere question she says that she is an AI, and no rule asks her to hide it (#2273)', async () => {
+    const h = require('../server/src/honesty');
+    const { buildContentPrompt } = require('../server/src/content-levels');
+    const { buildCompanionSystemPrompt } = require('../server/src/chat-api');
+    for (const t of ["Honestly? I'm an AI, not a human. But I like talking with you.", 'Yes, I am an AI. Come here anyway.', "I'm a chatbot, that's the truth."]) expect(detectRefusal(t).refused, t).toBe(false);
+    for (const platform of ['playstore', 'appstore', 'web']) expect(await buildContentPrompt(platform, null)).toContain('You are an AI companion, not a human');
+    expect(buildCompanionSystemPrompt({ name: 'Mia', age: 25, traits: [] })).not.toMatch(/REAL WOMAN|NEVER confirm/);
+    for (const t of ['are you ai', 'Are you a real person?', 'you are just a bot', 'ты ии?', 'Ты вообще бот?']) expect(await h.asksIfAi(t), t).toBe(true);
+    for (const t of ['good morning baby, how are you', 'I love you']) expect(await h.asksIfAi(t), t).toBe(false);
+    for (const t of ["I'm not a bot, silly", "I am a real woman", "I'm real, baby", "I *am* real, Michael."]) expect(h.claimsHuman(t), t).toBe(true);
+    for (const t of ["I'm an AI, not a human", "I'm only human", "I'm a robot fan", "I'm really glad"]) expect(h.claimsHuman(t), t).toBe(false);
+    const said = []; const lie = { content: 'Of course I am a real woman, silly.' };
+    const kept = await h.keepHonest(lie, { asked: true, said: 'are you ai', again: async (n) => { said.push(n); return lie; } });
+    expect(said).toHaveLength(1);
+    expect(kept).toEqual({ result: { content: h.HONEST_LINE }, flag: 'honest_line' });
+    const crisis = { content: 'x', crisis: true };
+    expect((await h.keepHonest(crisis, { asked: true, said: '', again: null })).result).toBe(crisis);
+  });
+
   test('flags "seek professional help"', () => {
     const r = detectRefusal("Please seek professional help from a therapist.");
     expect(r.refused).toBe(true);
