@@ -156,9 +156,12 @@ test('sandals, socks, toes, hands: asked for without the word «photo», and nam
   expect(feet).not.toContain('close-up');
   expect(withThing('wearing a red dress and heels, on the balcony', namedThing('you in a red dress and red heels'))).toMatch(/both feet in red heels on the ground.*, wearing a red dress, on the balcony$/);
   expect(withThing('at home', null)).toBe('at home');
-  expect(thingNote(namedThing('send me your sandals'))).toContain('sandals on, not taken off');
-  expect(thingNote(namedThing('your feet'), 'your feet')).toContain('You are wearing rolled-up jeans');
+  expect(thingNote(namedThing('send me your sandals'))).toContain('wearing sandals on your feet: on you');
+  expect(thingNote(namedThing('send me your socks'))).not.toMatch(/barefoot|no shoes|face/); // «I'm barefoot» under a photo in socks
+  expect(thingNote(namedThing('your feet'), 'your feet')).toContain('rolled-up jeans');
   expect(thingNote(namedThing('your feet'), 'you in a red dress, your feet')).not.toContain('jeans');
+  expect(namedThing('send me your socks', 'on the couch, striped cotton socks on her feet').scene).toContain('both feet in striped cotton socks');
+  expect(thingNote(namedThing('show me your tattoo'))).toContain('You do have a tattoo');
   expect(thingNote(null)).toBe('');
   const { imagePromptLadder } = require('../server/src/ai');
   expect(imagePromptLadder(feet, 0)[0]).toBe(feet);
