@@ -621,7 +621,7 @@ function isJunkFact(fact) {
 }
 
 // "User's name is X", "User is named X", "User goes by X" — one name per chat.
-const NAME_FACT_RE = /^user(?:'s|s)?\s+(?:(?:real |first |actual )?name\s+is|is\s+(?:named|called)|goes\s+by)\s+["']?(\p{L}[\p{L}\p{M}'’-]{0,19})["']?\s*\.?$/iu;
+const NAME_FACT_RE = /^user(?:'s|s)?\s+(?:(?:real |first |actual )?name\s+is|is\s+(?:named|called)|goes\s+by)\s+["']?(\p{L}[\p{L}\p{M}'’-]{1,19})["']?\s*\.?$/iu;
 
 function nameFromFact(fact) {
   const m = String(fact || '').trim().match(NAME_FACT_RE);

@@ -218,7 +218,8 @@ test.describe('Memory — lasting facts, near duplicates, the user\'s name', () 
       await memory.saveExtractedFacts(pool, conversationId, list.map((n) => ({ category: 'identity', fact: `User's name is ${n}` })), null);
       return (await facts()).map((f) => f.fact);
     };
-    expect(await names(['A', 'what', 'and', 'yours', 'whenever', 'Merhaba', 'مرحبا', 'こんにちは', 'Ola'])).toEqual([]);
+    expect(await names(['what', 'and', 'yours', 'whenever', 'Merhaba', 'مرحبا', 'こんにちは', 'Ola'])).toEqual([]);
+    expect(await names(['A'])).toEqual(["User's name is A"]); // «just call me A»
     expect(await names(['Мария'])).toEqual(["User's name is Мария"]);
     expect(await names(['محمد'])).toEqual(["User's name is محمد"]);
     expect(await names(['José', 'Dan'])).toEqual(["User's name is José"]);
