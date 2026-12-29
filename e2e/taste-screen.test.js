@@ -7,7 +7,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 const PHOTO = '/assets/brand/icon-512.png';
 const plans = (page) => page.getByRole('button', { name: 'Restore Purchases' });
 
-async function openApp(page, request, { taste, left = 3 }) {
+async function openApp(page, request, { taste, left = 3, pickGirl = null }) {
   const user = await createTestUser(request);
   await insideTheApp(page, { 'lovetta-token': user.accessToken, 'lovetta-refresh-token': user.refreshToken });
   const headers = user.authHeaders;
@@ -16,7 +16,7 @@ async function openApp(page, request, { taste, left = 3 }) {
   const his = { left };
   const state = () => (taste ? { companionId: companion.id, left: his.left } : null);
   const opener = { id: 'a0', role: 'assistant', content: 'Hi, I was waiting for you', created_at: new Date().toISOString() };
-  await page.route('**/api/billing/status', (r) => r.fulfill({ json: { hasSubscription: false, freeTierAvailable: false, taste: state() } }));
+  await page.route('**/api/billing/status', (r) => r.fulfill({ json: { hasSubscription: false, freeTierAvailable: false, taste: state(), pickGirl } }));
   await page.route('**/api/user/ai-consent', (r) => r.fulfill({ json: { granted: true } }));
   await page.route('**/api/billing/ios/sync', (r) => r.fulfill({ json: { hasSubscription: false } }));
   await page.route(`**/api/chat/${companion.id}`, (r) => r.fulfill({ json: { companion, conversation: { id: 'c' }, messages: [opener], taste: state() } }));
@@ -68,6 +68,34 @@ test('«back» from her chat shows the plans with the account links', async ({ p
   await page.locator('header button, button[aria-label*="ack"]').first().click();
   await expect(plans(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
+test('writing after the last free reply opens the plans at once and keeps his words (#2236)', async ({ page, request }) => {
+  await openApp(page, request, { taste: true, left: 1 });
+  await write(page, 'last one');
+  await expect(page.getByText('reply 1')).toBeVisible();
+  await write(page, 'and one more');
+  await expect(plans(page)).toBeVisible({ timeout: 2000 });
+  await expect(page.locator('textarea')).toHaveValue('and one more');
+});
+
+test('«Skip» on the choice of a girl leads to the chat, not to the plans (#2236)', async ({ page, request }) => {
+  const { girl } = await openApp(page, request, { taste: true, pickGirl: 'first' });
+  await expect(page).toHaveURL(/\/create/);
+  await page.getByTestId('girl-pick-skip').click();
+  await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
+  await expect(page.locator('textarea')).toBeVisible();
+  await expect(plans(page)).toBeHidden();
+});
+
+test('a message sent while the server restarts goes through by itself (#2238)', async ({ page, request }) => {
+  const { girl } = await openApp(page, request, { taste: true });
+  await expect(page.locator('textarea')).toBeEnabled();
+  let down = 2;
+  await page.route(`**/api/chat/${girl}/message`, (r) => (down-- > 0 ? r.fulfill({ status: 502, body: '' }) : r.fallback()));
+  await write(page, 'are you there');
+  await expect(page.getByText('reply 3')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('are you there')).toHaveCount(1);
 });
 
 test('the other half meets the plans at once', async ({ page, request }) => {

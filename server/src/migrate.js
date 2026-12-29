@@ -1981,6 +1981,34 @@ const MIGRATIONS = [
       DROP TABLE clip_swap;
     `,
   },
+  {
+    // What v104 left: «débardeur», «Barcelona», «barn», «offenbart» still counted as a bar, «rainbow», «en train», «straining»
+    // as rain, «undress» and «dresser» as a dress (#2079). Photos that came out softened were kept under the words he asked
+    // for and went out later as the red dress they do not show (#1863): without labels they are not picked by words.
+    name: 'v108_last_false_labels',
+    sql: `
+      UPDATE companion_media SET tags = array_remove(tags, 'bar') WHERE 'bar' = ANY(tags)
+        AND prompt ~* '(débardeur|barcelona|barn|offenbart|sichtbar|bröstvårta|bare skin|lying on bed, biting lip)' AND prompt !~* '\\ybars?(\\y|stool)';
+      UPDATE companion_media SET tags = array_remove(tags, 'rain') WHERE 'rain' = ANY(tags)
+        AND prompt ~* '(rainbow|en train|strain|train)' AND prompt !~* '\\yrain(y|ing|drops?)?\\y';
+      UPDATE companion_media SET tags = array_remove(tags, 'dress') WHERE 'dress' = ANY(tags)
+        AND prompt ~* '(undress|dresser)' AND prompt !~* '(\\y|sun)dress(es)?\\y';
+      UPDATE companion_media cm SET tags = '{}' FROM api_consumption a
+       WHERE a.companion_id = cm.companion_id AND a.call_type = 'image' AND a.metadata->>'softened' = 'true'
+         AND cm.media_type = 'image' AND left(cm.prompt, 200) = a.metadata->>'prompt'
+         AND a.created_at BETWEEN cm.created_at - INTERVAL '5 minutes' AND cm.created_at + INTERVAL '5 minutes';
+    `,
+  },
+  {
+    // Luna's clip had passers-by at its left edge (check: other_people), the same clip without that edge (#2091).
+    name: 'v109_luna_clip_alone',
+    sql: `
+      INSERT INTO media_checks (url, media_type, ok, reasons, level, face_box)
+        VALUES ('${R2}/videos/templates/1/437593d1-ab89-4e20-971c-afef1383a6bb.mp4', 'video', TRUE, '{}', 0, NULL) ON CONFLICT (url) DO NOTHING;
+      UPDATE companion_templates SET video_url = '${R2}/videos/templates/1/437593d1-ab89-4e20-971c-afef1383a6bb.mp4' WHERE video_url = '${R2}/videos/templates/1/29f3472e-430f-4793-beeb-2e970feb5068.mp4';
+      UPDATE user_companions SET video_url = '${R2}/videos/templates/1/437593d1-ab89-4e20-971c-afef1383a6bb.mp4' WHERE video_url = '${R2}/videos/templates/1/29f3472e-430f-4793-beeb-2e970feb5068.mp4';
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

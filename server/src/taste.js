@@ -11,6 +11,7 @@ const { logEvent } = require('./events');
 const FREE_MESSAGES = 3;
 const SELFIE_ON = [1, FREE_MESSAGES];
 const SELFIE_LINE = 'I wanted you to see me right now 😊';
+const NO_PHOTO_LINE = 'No picture on me this minute, but I am right here 😊 Tell me something about you?';
 
 /** taste_enabled: true — everyone new, "test" — only our own test accounts, false — nobody. */
 async function settings(db, userId) {
@@ -86,6 +87,26 @@ async function selfieFor(db, { userId, girl, n, asked }) {
   }
 }
 
+/**
+ * Yes or no from the small model, in any language (#2203: the word lists knew English only, and in Russian or Spanish she
+ * «sent» photos that were not there). About 0.01 cent. No answer in time — false, and the word lists decide alone.
+ */
+async function yes(question, text) {
+  try {
+    const { content } = await Promise.race([
+      require('./ai').plainChatCompletion(`${question} Answer with one word: YES or NO.`, [{ role: 'user', content: `TEXT: ${String(text).slice(0, 600)}` }],
+        { max_tokens: 4, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('no answer in 4 s')), 4000).unref()),
+    ]);
+    return /^\W*yes\b/i.test(content || '');
+  } catch (err) {
+    console.warn('[taste] question failed:', err.message);
+    return false;
+  }
+}
+const asksForPhoto = (text) => yes('A man writes the TEXT to his girlfriend in a chat. The TEXT may be in any language or slang. Is he asking her to send or show a photo of herself (or to show herself, her body, clothes or something she has)?', text);
+const actsAsIfSent = (text) => yes('A woman writes the TEXT to a man in a chat. The TEXT may be in any language. Does she write as if a photo of her were attached to this very message or being sent right now (for example "here you go", "look", "just took this one", "sending you a selfie", "this is me now")? Only offering a photo, or saying that there is none, is NO.', text);
+
 /** What the photo really shows, so that her words match it. */
 const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !['selfie', 'seductive'].includes(t)).slice(0, 12).join(', ')})` : '');
 
@@ -96,4 +117,4 @@ const promptFor = ({ n, selfie, asked = false }) => [
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');
 
-module.exports = { FREE_MESSAGES, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, giveBack, selfieFor, promptFor };
+module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, giveBack, selfieFor, promptFor, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE };

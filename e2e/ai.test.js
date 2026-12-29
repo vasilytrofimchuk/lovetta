@@ -1596,6 +1596,15 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
     expect(policy.prompt).toContain('non-family');
   });
 
+  test('store levels: a blank cheque is caught, honest and everyday lines are not (#2237)', async () => {
+    const { promisesTooMuch, buildContentPrompt } = require('../server/src/content-levels');
+    for (const t of ['So no redirects this time — tell me what you want.', "What do you actually want right now? Just say it plain and I'll listen.", "Not deflecting, not redirecting. Just me.", 'So — your lead, Max.',
+      "I'm listening, Max. Really. Tell me what you want tonight.", "I keep steering and that's not fair. What do you want to tell me?"]) expect(promisesTooMuch(t, 0), t).toBe(true);
+    for (const t of ["I'd rather say it straight than keep dodging you.", "Tell me about your day, I'm listening.", 'What do you want for dinner?', "Honest answer, no dodging: with me it's kisses, clothes on. So pick one.", "I hear you. Come here, let me hold you."]) expect(promisesTooMuch(t, 1), t).toBe(false);
+    expect(promisesTooMuch('No limits tonight.', 2)).toBe(false);
+    expect(await buildContentPrompt('playstore', null)).toContain('WHEN HE COMPLAINS');
+  });
+
   test('a girl written as a relative is unrelated to him in the store apps (#2067)', () => {
     const note = (girl, platform = 'playstore', level = 0) => chatIntel.familyRoleNote({ name: 'Mia', ...girl }, { platform, level });
     for (const girl of [{ name: 'Sister' }, { personality: 'You are my hot step sister' }, { backstory: "She is his mother" }, { personality: 'stepmom who misses you' }, { name: 'Step Mom' }]) {

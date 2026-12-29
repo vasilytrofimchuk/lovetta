@@ -21,7 +21,7 @@ export default function ChatInput({ onSend, disabled, voice = true }) {
 
   function handleSend() {
     if (!text.trim() || disabled) return;
-    onSend(text);
+    if (onSend(text) === false) return;
     setText('');
     setMicError('');
     if (textareaRef.current) {

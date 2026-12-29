@@ -1027,7 +1027,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
 
   await keepInLibrary({ companionId: opts.companionId, url: imageUrl, type: 'image', prompt: usedPrompt, cost: costUsd, level: imageLevel });
 
-  return { url: imageUrl, cost: costUsd, softened: usedPrompt !== prompt, ...consumptionResult };
+  return { url: imageUrl, cost: costUsd, softened: usedPrompt !== prompt, prompt: usedPrompt, ...consumptionResult };
 }
 
 /** Every generation is kept for reuse the moment it exists; a failure here never loses the reply. */

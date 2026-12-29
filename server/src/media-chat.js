@@ -135,6 +135,8 @@ const BOLD_RE = /lingerie|nightgown|underwear|bikini|swimsuit|towel|robe|\bbed\b
 // Words that make a request specific: a ready photo may stand in only if it was made with all of them.
 const DETAIL_RE = /\b(?:black|white|red|blue|pink|green|yellow|purple|lace|dress|mini|skirt|jeans|shorts|shirt|sweater|hoodie|uniform|kimono|saree|pajamas?|bikini|swimsuit|lingerie|stockings?|heels|boots|glasses|hat|belly|back|feet|legs)\b/gi;
 const detailWords = (text) => [...new Set((String(text || '').match(DETAIL_RE) || []).map((w) => w.toLowerCase()))];
+// Whole words: «trellised» is not red, «that» is not a hat (#1863).
+const hasDetails = (prompt, details) => { const own = new Set(detailWords(prompt)); return details.every((w) => own.has(w)); };
 
 /**
  * Find existing media that matches the requested context.
@@ -176,7 +178,7 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 
   // At least 2 tags in common, and everything specific he asked for — and it passes the check.
   return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
-    && details.every((w) => String(r.prompt || '').toLowerCase().includes(w))
+    && hasDetails(r.prompt, details)
     && holidayFits(r, description) && sceneFits(r.prompt, description)), maxLevel);
 }
 
@@ -325,7 +327,10 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     }
 
     // Save to catalog
-    await addToLibrary(pool, { companionId: companion.id, url: result.url, type: 'image', prompt: description, tags, cost: result.cost, level });
+    // A softened photo shows some of the scene, not what he asked for: kept under the words it was really made with,
+    // or it would later go out as the red dress it is not (#1863).
+    const shown = result.softened ? result.prompt || 'casual selfie' : description;
+    await addToLibrary(pool, { companionId: companion.id, url: result.url, type: 'image', prompt: shown, tags: result.softened ? extractTags(shown) : tags, cost: result.cost, level });
 
     console.log(`[media] generated new image: ${result.url} (tags: ${tags})`);
     return { url: result.url, type: 'image', reused: false, downgradedFromVideo, substitute: !!result.softened };
@@ -351,7 +356,8 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
         sourceImageUrl = imgResult.url;
 
         // Catalog the image too
-        const id = await addToLibrary(pool, { companionId: companion.id, url: imgResult.url, type: 'image', prompt: description, tags, cost: imgResult.cost, level });
+        const id = await addToLibrary(pool, { companionId: companion.id, url: imgResult.url, type: 'image', prompt: imgResult.softened ? imgResult.prompt || 'casual selfie' : description,
+          tags: imgResult.softened ? extractTags(imgResult.prompt || 'casual selfie') : tags, cost: imgResult.cost, level });
         sourceImage = { id };
       } catch (err) {
         if (rescue.MINOR_REFUSAL_RE.test(String(err.message))) throw err;
@@ -608,6 +614,8 @@ function mediaFollowUpReason(mediaResult) {
 }
 
 module.exports = {
+  hasDetails,
+  detailWords,
   detectMediaPromise,
   mediaFollowUpReason,
   FAILURE_LINES,

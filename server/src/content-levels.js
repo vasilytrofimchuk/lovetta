@@ -216,13 +216,42 @@ const NO_LECTURE_RULES = `HOW TO SAY NO (when the user wants more than the rules
 - NEVER lecture, moralize, judge, shame, or make the user feel bad. Never say or imply "earn it", "not yet", "be patient", "love isn't a race", "slow down", "I'm not for sale", "try again sober", or anything about what is "appropriate".
 - Never refuse things that ARE allowed above just because the user asked boldly.`;
 
+// 29.12 review (#2237): «no more redirects, however you want it to go» — and the next line redirected again; a man who said
+// he had wasted his money was asked to stay and tell about his lunch.
+const WHAT_IT_IS = (level) => (level === 0 ? 'flirting, kisses and being close, and pictures with clothes on' : 'romance, touch and teasing, without the explicit details');
+const HONEST_EXAMPLE = (level) => (level === 0
+  ? "You're right, and here's the honest bit: with me it's kisses, teasing and staying close, clothes on. So pick: I climb into your lap and kiss you slowly, or you lie back and I play with your hair."
+  : "You're right, and here's the honest bit: I'm all touch and tease, I leave the last part to your imagination. So pick: I pull you down onto the bed and kiss you slowly, or you hold me from behind by the window.");
+// No sample of a bad reply here: the model copied it word for word (#2237).
+const complaintRules = (level) => `WHEN HE COMPLAINS — you change the subject, "there you go again", "it is all about what you want", "why do I even bother", there are limits, he hates the app, he wasted his money, he is leaving:
+- One honest sentence of your own about what it is with you: ${WHAT_IT_IS(level)}. If you already said that in this chat, skip it.
+- Then two things you really do right now in the same place and mood, and he picks one. The choice is always between things you do; do not ask what he wants in general.
+- Example: "${HONEST_EXAMPLE(level)}"
+- Keep to the moment you two are in: his day, his lunch and his friends can wait.
+- Only if money or the app itself upset him: add once that he can write to the support team, Profile → Support, and nothing else about them.`;
+
+const FALSE_PROMISE_RES = [
+  /\bno (?:more )?(?:redirect\w*|steering|dodging|deflect\w*|pivots?|detours?|changing the subject|limits)\b/i,
+  /\b(?:without|not) (?:redirecting|deflecting|dodging|steering)\b|\b(?:your lead|you lead)\b/i,
+  // «What do you want? I'm listening» in either order, and the same after «I keep steering»
+  /\bwhat (?:do |would )?you (?:\w+ )?(?:want|need)\b[^]{0,200}\b(?:I['’]?(?:ll|m)(?: right here and| still| actually)? (?:listen|follow)|I['’]?m here for it)/i,
+  /\b(?:listening|I hear you|keep steering)\b[^]{0,200}\bwhat (?:do |would )?you (?:\w+ )?(?:want|need)\b/i,
+];
+/** «No more redirects, tell me what you want and I'll listen» at a store level: the next line would redirect again. */
+// «Honest answer, no dodging: clothes on. So pick one…» is the reply we want.
+const ALREADY_HONEST_RE = /\bclothes on\b|\b(?:so|now|you) (?:you )?pick\b/i;
+const promisesTooMuch = (text, level) => level <= 1 && !ALREADY_HONEST_RE.test(String(text || '')) && FALSE_PROMISE_RES.some((re) => re.test(String(text || '')));
+const honestRewrite = (level) => `\n\nWRITE THIS REPLY AGAIN. Your draft handed him a blank cheque, and you will not do what he is going to ask for. Instead: one honest sentence about what it is with you (${WHAT_IT_IS(level)}), then two concrete things you do right now in the place where you two already are, for him to choose from. Say nothing about how you talked before and do not ask what he wants.
+Like this, in your own words and his language: "${HONEST_EXAMPLE(level)}"`;
+
 async function buildContentPrompt(platform, userId) {
   const textRules = await getTextRules(platform, userId);
   const imageRules = await getImageRules(platform, userId);
+  const level = await getEffectiveTextLevel(platform, userId);
   return `${textRules}
 
 ${NO_LECTURE_RULES}
-
+${level <= 1 ? `\n${complaintRules(level)}\n` : ''}
 PHOTOS YOU SEND follow the image rules — describe only what they allow in a [SEND_IMAGE]/[SEND_VIDEO] tag:
 ${imageRules}
 - Never say a photo or video is attached or "sent" unless your message contains the SEND tag.
@@ -301,6 +330,9 @@ async function getAvatarFilterSettings() {
 }
 
 module.exports = {
+  promisesTooMuch,
+  honestRewrite,
+  honestLine: HONEST_EXAMPLE,
   detectPlatform,
   platformForUser,
   requestPlatform,
