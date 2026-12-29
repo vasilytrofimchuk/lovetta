@@ -1598,9 +1598,9 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
 
   test('store levels: a blank cheque is caught, honest and everyday lines are not (#2237)', async () => {
     const { promisesTooMuch, buildContentPrompt } = require('../server/src/content-levels');
-    for (const t of ['So no redirects this time — tell me what you want.', "What do you actually want right now? Just say it plain and I'll listen.", "Not deflecting, not redirecting. Just me.", 'So — your lead, Max.',
+    for (const t of ['So no redirects this time — tell me what you want.', "What do you actually want right now? Just say it plain and I'll listen.", "Not deflecting, not redirecting. Just me.", 'So — your lead, Max.', "Ouch. Okay — then you steer, and I'll follow.", "Then you choose, and I'll follow.", "Tell me one thing you want right now and I'm doing it.", "okay — your turn then, and i'll follow. i'm right here",
       "I'm listening, Max. Really. Tell me what you want tonight.", "I keep steering and that's not fair. What do you want to tell me?"]) expect(promisesTooMuch(t, 0), t).toBe(true);
-    for (const t of ["I'd rather say it straight than keep dodging you.", "Tell me about your day, I'm listening.", 'What do you want for dinner?', "Honest answer, no dodging: with me it's kisses, clothes on. So pick one.", "I hear you. Come here, let me hold you."]) expect(promisesTooMuch(t, 1), t).toBe(false);
+    for (const t of ["I'd rather say it straight than keep dodging you.", "Tell me about your day, I'm listening.", 'What do you want for dinner?', "Take my hand, I'll follow you to the kitchen.", 'Your turn. What did you do today?', "Honest answer, no dodging: with me it's kisses, clothes on. So pick one.", "I hear you. Come here, let me hold you."]) expect(promisesTooMuch(t, 1), t).toBe(false);
     expect(promisesTooMuch('No limits tonight.', 2)).toBe(false);
     expect(await buildContentPrompt('playstore', null)).toContain('WHEN HE COMPLAINS');
   });
