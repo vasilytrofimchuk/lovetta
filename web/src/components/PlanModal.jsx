@@ -100,6 +100,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         girl_is_own: !!g?.isOwn,
         has_voice: !!g?.voiceUrl,
         default_plan: selectedPlan,
+        content_note: isAndroid(),
         offerings: o ? 'store' : (isAppStore() ? 'fallback' : 'web'),
         path: typeof window !== 'undefined' ? window.location.pathname : null,
       })
@@ -404,6 +405,19 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
             <span>{f}</span>
           </li>
         ))}
+        {/* What the Google Play app does not have, said before the payment and not after it (#2274) */}
+        {isAndroid() && (
+          <>
+            <li className="flex items-start gap-2 text-[0.85rem] text-brand-text-secondary">
+              <span className="text-brand-accent font-bold text-[0.9rem] leading-none mt-px flex-shrink-0">✓</span>
+              <span>Romance, flirting and kisses</span>
+            </li>
+            <li data-testid="paywall-content-note" className="flex items-start gap-2 text-[0.85rem] text-brand-text">
+              <span className="text-brand-muted font-bold text-[0.9rem] leading-none mt-px flex-shrink-0">✕</span>
+              <span>No explicit scenes or photos</span>
+            </li>
+          </>
+        )}
       </ul>
 
       <div className="pt-3">

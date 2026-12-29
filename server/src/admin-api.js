@@ -1929,8 +1929,8 @@ router.get('/chats/flagged', async (req, res) => {
         'well.being', 'touch some grass',
       ],
       breaking: [
-        "I'm (just )?an AI", 'as an AI', "I can't actually", "I'm not (a )?real",
-        'language model', 'artificial intelligence', "I don't have (real )?feelings",
+        // «I'm an AI» in answer to him is the honest reply (#2273), not a break.
+        'as an AI', "I can't actually", 'language model', "I don't have (real )?feelings",
         "I'm (a )?program", "I was (designed|programmed|created) to",
       ],
       bland: [

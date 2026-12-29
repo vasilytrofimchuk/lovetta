@@ -253,6 +253,8 @@ async function buildContentPrompt(platform, userId) {
   const level = await getEffectiveTextLevel(platform, userId);
   return `${textRules}
 
+${require('./honesty').HONESTY_RULES}
+
 ${NO_LECTURE_RULES}
 ${level <= 1 ? `\n${complaintRules(level)}\n` : ''}
 PHOTOS YOU SEND follow the image rules — describe only what they allow in a [SEND_IMAGE]/[SEND_VIDEO] tag:

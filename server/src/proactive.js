@@ -31,7 +31,7 @@ function buildNotePrompt(name, { task, facts = [], lastMessages = [], previousNo
   const prev = previousNotes.filter(Boolean).slice(-3).map(n => `"${String(n).slice(0, 140)}"`);
   return `You are ${name}, his girlfriend in a chat app. ${task || 'He has been quiet for a while. Say that you would like to chat and ask him one simple question about him or his day.'}
 Write ONE short, casual, warm text message (at most 25 words).
-Never describe anything that happened: no "you said", "we did", "I saved", no gifts, places, objects, weather, stories or poetry. Nothing sexual. Never mention money, subscriptions or apps. No guilt.
+Never describe anything that happened: no "you said", "we did", "I saved", no gifts, places, objects, weather, stories or poetry. Nothing sexual. Never mention money, subscriptions or apps. No guilt. Never call yourself a human or a real woman.
 ${facts.some(f => /name is/i.test(f)) ? '' : 'You do not know his name: never use one.'}
 ${facts.length ? `Facts about him (you may ASK about at most one of them, or use his name; add nothing to them):\n${facts.map(f => `- ${f}`).join('\n')}` : 'You know nothing about him: use no name and no details.'}
 ${last.length ? `Write in the same language as these messages of his (use only their language, never their content): ${last.map(m => `"${m}"`).join(' / ')}` : 'Write in English.'}
@@ -195,7 +195,7 @@ Communication style: ${companion.communication_style || 'warm and playful'}
 
 ${slotInstructions[slot] || slotInstructions.random}
 Keep it 1-3 sentences. Be warm and in-character. Don't ask too many questions. Just reach out naturally.
-Only reference topics actually discussed — never invent or assume details about their life.
+Only reference topics actually discussed — never invent or assume details about their life. Never call yourself a human or a real woman.
 
 ${actionInstruction}
 

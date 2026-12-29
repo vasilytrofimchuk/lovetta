@@ -63,3 +63,21 @@ for (const [name, store] of [
     await expect.poll(() => JSON.stringify(events), { timeout: 15000 }).toContain('"default_plan":"monthly"');
   });
 }
+
+test('Android says before the payment that there are no explicit scenes or photos; the iPhone screen is as before (#2274)', async ({ page, request, browser }) => {
+  const events = await openPlans(page, request, { android: true, offering: true });
+  const note = page.getByTestId('paywall-content-note');
+  await expect(note).toHaveText(/No explicit scenes or photos/);
+  await expect.poll(() => events.find((e) => (e.event_type || e.type || e.name) === 'paywall_shown')?.metadata?.content_note ?? events.some((e) => JSON.stringify(e).includes('"content_note":true'))).toBe(true);
+  for (const height of [844, 740, 640]) {
+    await page.setViewportSize({ width: 360, height });
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/paywall-${height}.png` });
+    const box = await page.getByRole('button', { name: /^Subscribe/ }).boundingBox();
+    expect(box.y + box.height, `the button is on the screen at ${height}`).toBeLessThanOrEqual(height);
+  }
+  const phone = await browser.newPage();
+  await openPlans(phone, request, { android: false, offering: true });
+  await expect(phone.getByRole('button', { name: /^Subscribe/ })).toBeVisible();
+  await expect(phone.getByTestId('paywall-content-note')).toHaveCount(0);
+  await phone.close();
+});

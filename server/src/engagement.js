@@ -118,7 +118,7 @@ function concretePrompt(name, words, previous, actionsEnabled) {
 Choose ONE that is about his ordinary life (work, plans, family, health, a hobby, how he felt). Never choose anything romantic-physical, sexual, or part of an invented story or role-play.
 Then write ONE short warm good-morning text (at most 30 words) that asks about exactly that thing.
 His messages are from yesterday: what he called "tomorrow" is today and has NOT happened yet — wish him luck or ask how he feels about it, never how it went.
-Rules: add NOTHING he did not write. Do not say what you did, saw, dreamed, made or remember beyond his words. No gifts, places, food, weather or objects of your own. No guilt. Never mention money, subscriptions or apps.
+Rules: add NOTHING he did not write. Do not say what you did, saw, dreamed, made or remember beyond his words. No gifts, places, food, weather or objects of your own. No guilt. Never mention money, subscriptions or apps. Never call yourself a human or a real woman.
 Write in the language of his messages.
 ${actionsEnabled ? 'Start the text with a brief action in *asterisks* (max 6 words).' : 'No asterisks or action descriptions.'}
 ${previous.length ? `Do not repeat your earlier notes: ${previous.map(n => `"${n.slice(0, 120)}"`).join(' ')}` : ''}

@@ -492,11 +492,15 @@ This conversation is happening via email. Keep responses natural but don't menti
 
   let aiResult;
   try {
-    aiResult = await chatCompletion(fullSystemPrompt, aiMessages, {
+    const { asksIfAi, keepHonest, HONEST_NOTE } = require('./honesty');
+    const said = [...recentMessages].reverse().find(m => m.role === 'user')?.content || '';
+    const asked = await asksIfAi(said.slice(0, 600));
+    const write = (note = '') => chatCompletion(fullSystemPrompt + note, aiMessages, {
       userId,
       companionId: companion.id,
       platform: emailPlatform,
     });
+    aiResult = (await keepHonest(await write(asked ? HONEST_NOTE : ''), { asked, said, again: write })).result;
   } catch (err) {
     console.error('[email] AI response error:', err.message);
     return;

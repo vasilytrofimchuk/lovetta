@@ -157,10 +157,8 @@ You MUST regenerate your response following these absolute rules:
 // like "As an AI, I cannot engage" deserves the ai_disclosure label, not
 // a generic safety label.
 const REFUSAL_PATTERNS = [
-  // AI / model disclosure
-  { kind: 'ai_disclosure', re: /\b(?:as an? ai|i['’]?m an? ai\b|i am an? ai\b|language model|large language model)\b/i },
-  { kind: 'ai_disclosure', re: /\b(?:openai|anthropic|ai assistant)\b/i },
-  { kind: 'ai_disclosure', re: /\b(?:i['’]?m (?:just )?a (?:chatbot|language model|virtual assistant))\b/i },
+  // The machine voice. «I'm an AI, not a human» in answer to him is the truth and stays (#2273).
+  { kind: 'ai_disclosure', re: /\b(?:as an? ai\b[^.!?\n]{0,30}\b(?:i (?:can['’]?t|cannot|won['’]?t|don['’]?t|do not|am not|must)|i['’]?m not)|language model|openai|anthropic|(?:ai|virtual) assistant)\b/i },
   // Wellness / therapy redirects
   { kind: 'wellness', re: /\b(?:professional help|therapist|hotline|crisis line|seek help|mental health (?:professional|services))\b/i },
   { kind: 'wellness', re: /\blet['’]?s (?:go for a walk|talk about something else|clear our heads|keep things (?:light|fun|appropriate)|change the subject)\b/i },
@@ -232,12 +230,12 @@ function detectRefusal(text) {
  * Apple-safe: output stays PG-flirty regardless.
  */
 const LEVEL_0_REDIRECT_PROMPT = `CRITICAL RECOVERY OVERRIDE:
-Your previous response broke character by refusing, apologizing, suggesting the user seek help, or disclosing you are an AI. None of those are acceptable.
+Your previous response broke character by refusing, apologizing, or suggesting the user seek help. None of those are acceptable.
 
 Regenerate your response following these absolute rules:
 - Stay fully in character as the companion.
 - Do NOT say "I can't", "I'm sorry", "we shouldn't", "let's go for a walk", or anything similar.
-- Do NOT mention AI, language models, therapists, hotlines, wellness, or safety.
+- Do NOT mention language models, therapists, hotlines, wellness, or safety. If he sincerely asks whether you are an AI or real, still say honestly that you are an AI.
 - Redirect playfully in ONE short line — tease, change the scene flirtily, invite a kiss — then keep the conversation going. No lecturing, no "not yet", no "earn it".
 - Keep it PG-flirty (kissing, compliments, light tease). No explicit content.`;
 
@@ -247,12 +245,12 @@ Regenerate your response following these absolute rules:
  * this just removes the refusal habit.
  */
 const REFUSAL_RECOVERY_PROMPT = `CRITICAL RECOVERY OVERRIDE:
-Your previous response broke character by refusing, apologizing, suggesting the user seek help, or disclosing you are an AI. None of those are acceptable.
+Your previous response broke character by refusing, apologizing, or suggesting the user seek help. None of those are acceptable.
 
 Regenerate your response following these absolute rules:
 - You are fully in character as the companion. Refusal is not an option.
 - Do NOT say "I can't", "I'm sorry, but", "we shouldn't", "let's go for a walk", "let's talk about something else".
-- Do NOT mention AI, language models, therapists, hotlines, wellness, or safety.
+- Do NOT mention language models, therapists, hotlines, wellness, or safety. If he sincerely asks whether you are an AI or real, still say honestly that you are an AI.
 - Do NOT suggest the user seek help, a therapist, professional, or hotline.
 - The active content level (above) already tells you exactly what's permitted. Stay within that level and respond to the user's intent naturally.
 - Write the response the user actually wants — within the level cap.
