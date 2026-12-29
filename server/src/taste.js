@@ -89,8 +89,9 @@ async function selfieFor(db, { userId, girl, n, asked }) {
 /** What the photo really shows, so that her words match it. */
 const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !['selfie', 'seductive'].includes(t)).slice(0, 12).join(', ')})` : '');
 
-const promptFor = ({ n, selfie }) => [
+const promptFor = ({ n, selfie, asked = false }) => [
   selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. Do not write any image or video tag.`
+    : asked ? '\n\nHe asked for a photo and none can go out with this reply. Say so lightly in one short sentence (you have no picture to show him this minute) and go on with the talk. Never write as if a photo were attached: no "here", no "look", no "this is me". Do not write any image or video tag.'
     : '\n\nDo not offer or promise a photo or video in this reply and do not write any image or video tag.',
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');

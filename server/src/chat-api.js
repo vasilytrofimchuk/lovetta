@@ -766,10 +766,9 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
     systemPrompt += voiceNote(trimmedContent);
 
-    const selfie = taste ? await tasteTest.selfieFor(pool, {
-      userId: req.userId, girl: companion, n: taste, asked: !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent)),
-    }) : null;
-    if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie });
+    const askedForPhoto = !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent));
+    const selfie = taste ? await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: askedForPhoto }) : null;
+    if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto });
 
     // Send typing indicator immediately
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);
@@ -867,6 +866,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         }
       }
 
+      if (taste && askedForPhoto && !sendSelfie) cleanText = dropHandover(cleanText) || cleanText; // no photo goes with it (#2203)
       cleanText = sanitizeMediaPromise(cleanText, mediaPending || sendSelfie);
       if (sendSelfie && !cleanText.trim()) cleanText = await localizeLine(tasteTest.SELFIE_LINE, trimmedContent);
       // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
