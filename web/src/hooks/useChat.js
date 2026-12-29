@@ -4,6 +4,9 @@ import { isPaywallError } from '../lib/paywall';
 import { track } from '../lib/track';
 import { maybeAskForReview } from '../lib/review';
 
+const RESTART_RETRIES = 6;
+const RESTART_WAIT_MS = 3000;
+
 const TIP_PROMO_MESSAGES = [
   "*smiles warmly* Hey... I love spending time with you. A little support would mean everything to me 💕",
   "*leans close* You know I'd do anything for you... a little help keeps our conversations going the way you like them 💋",
@@ -217,7 +220,7 @@ export default function useChat(companionId) {
     }
 
     try {
-      const response = await authFetch(url, {
+      const ask = () => authFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -225,6 +228,13 @@ export default function useChat(companionId) {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      let response = await ask();
+      // 502/503: the server is restarting and never saw the message, so it is sent again by itself (#2238).
+      for (let i = 0; i < RESTART_RETRIES && [502, 503].includes(response.status) && !controller.signal.aborted; i += 1) {
+        await new Promise((r) => setTimeout(r, RESTART_WAIT_MS));
+        if (controller.signal.aborted) break;
+        response = await ask();
+      }
 
       if (!response.ok) {
         failed(`http_${response.status}`);

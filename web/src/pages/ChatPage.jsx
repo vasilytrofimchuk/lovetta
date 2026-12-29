@@ -176,9 +176,15 @@ export default function ChatPage() {
   }, [searchParams, setSearchParams, loadChat]);
 
   const handleSend = useCallback((content) => {
+    if (tasteLeft === 0) { // nothing left before the paywall: the plans at once, his words stay in the field (#2236)
+      setPlanSurface('taste_end');
+      setShowPlanFromLimit(true);
+      return false;
+    }
     sendMessage(content);
     setTimeout(scrollToBottom, 50);
-  }, [sendMessage, scrollToBottom]);
+    return true;
+  }, [sendMessage, scrollToBottom, tasteLeft]);
 
   const handleTriggerNext = useCallback(() => {
     triggerNext();

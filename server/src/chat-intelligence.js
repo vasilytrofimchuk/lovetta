@@ -47,6 +47,7 @@ const MEDIA_NOT_ASKING_RES = [
   new RegExp(`(?<!\\b(?:don['’]?t|do not|never) )\\b(?:no more|no|stop(?: sending)?|(?:don['’]?t|do not)(?: want| need| send)(?: me)?|without)\\s+(?:(?:the|those|these|any|more|your|a|an|another)\\s+){0,2}(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
   new RegExp(`(?<!(?:would|['’]d|another|one|more|something) )\\b(?:love[ds]?|like[ds]?|enjoy(?:ed|ing)?|thanks?(?: you)? for)\\s+(?:your|the|that|this|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\b`, 'gi'),
   new RegExp(`\\b(?:that|the|your|those|these)\\s+(?:\\w+\\s+)?${MEDIA_WORD}\\s+(?:was|were|(?:is|are)\\s+(?:so\\s+|very\\s+|really\\s+)?(?:hot|sexy|amazing|beautiful|great|nice|good|cute|lovely|gorgeous))\\b`, 'gi'),
+  /\bmerci (?:beaucoup )?pour (?:la|ta|tes|les|cette|ces) (?:\w+ )?(?:photos?|selfies?|images?)\b/gi,
 ];
 
 // "the first photo you sent me is beautiful" speaks of a photo he already has (#2075); with asking words
@@ -59,10 +60,30 @@ function dropSentAlready(text) {
   return ASKING_RE.test(rest) ? text : rest;
 }
 
+// «Mándame una foto», «Скинь селфи», «Hast du ein Bild von dir…» (#2203): a photo word of another language together with
+// asking words, or on its own in a short line («Foto en lencería»). «Gracias por la foto» and «schönes Bild» ask for nothing.
+const FOREIGN_PHOTO_RE = new RegExp([
+  String.raw`(?<!\p{L})(?:fotos?|fot(?:it|ic)[oa]s?|fotinhas?|fotk[aięeąuy]|fotografi?[aíeę]s?|fotografías?|imagen(?:es)?|imagem|imagens|immagin[ei]|bild(?:er|chen)?|bilde[rt]?|billeder?|zdj[eę]ci[aeu]|resi?m(?:ini?|ler)?|photo[s]?)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:фот(?:о|к|ограф)\p{L}*|селфи|снимок|снимк\p{L}*|картинк\p{L}*|світлин\p{L}*)`,
+  'صور[ةهتك]|صورتك|عكس|तस्वीर|फोटो|फ़ोटो|ਫੋਟੋ|ਤਸਵੀਰ|ছবি|写真|自撮り|照片|自拍|사진|셀카|ภาพ|รูป|תמונה',
+].join('|'), 'iu');
+const FOREIGN_ASK_RE = new RegExp([
+  String.raw`(?<!\p{L})(?:m[aá]nda(?:me|s|r)?|mandami|mande|env[ií]a(?:me|s|r)?|envie[sz]?|envoyer|invia(?:mi)?|p[aá]sa(?:me|s)?|mu[eé]stra(?:me)?|ens[eé][ñn]a(?:me)?|mostra(?:mi|r)?|montre|quiero|quero|voglio|veux|voudrais|aimerais|puedes|pode(?:s|ria)?|puoi|peux|tienes|tens?|dame|d[aá]|donne|otra|outra|un['’]?altra|autre|fais|haz(?:te)?|fammi|schicke?|zeige?|kriege?|bekomme?|will|möchte|hätte|kannst|hast du|noch ein(?:s|e)?|stuur|laat|heb je|wil|wyślij|poka[zż]|daj|chcę|masz|gönder\p{L}*|göster|at(?:ar|sana)?|send\w*)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:пришли\p{L}*|скинь\p{L}*|скинешь|кинь|кинешь|отправь\p{L}*|покажи\p{L}*|покажешь|хочу|дай|можно|можешь|ещ[её]|сделай|есть|хоть|надішли|скинеш)(?!\p{L})`,
+  'ارسل|أرسل|ابعث|وريني|اريد|أريد|بفرست|بده|می‌خوام|میخوام|भेज|दिखा|चाहिए|ਭੇਜ|ਦਿਖਾ|দাও|পাঠা|送って|見せて|ちょうだい|欲しい|发|給|给|看|보내|보여|줘|ส่ง|ขอ|שלחי|תראי',
+].join('|'), 'iu');
+const FOREIGN_THANKS_RE = /(?<!\p{L})(?:gracias|obrigad[oa]|merci|danke|grazie|dank je|bedankt|dziękuję|teşekkür\p{L}*|спасибо|дякую|me (?:gusta|encanta)|adoro|j['’](?:aime|adore)|mi piace|liebe|gefällt|schön(?:e|es)?|нравится|люблю|no (?:quiero|mandes|me mandes)|não (?:quero|mande)|kein(?:e)? (?:bild|foto)s? mehr|не (?:надо|хочу|присылай|шли))(?!\p{L})/iu;
+
+function asksInAnotherLanguage(text) {
+  const value = String(text || '');
+  if (!FOREIGN_PHOTO_RE.test(value) || FOREIGN_THANKS_RE.test(value)) return false;
+  return FOREIGN_ASK_RE.test(value) || value.trim().split(/\s+/).length <= 5;
+}
+
 function detectMediaIntent(text) {
   const value = dropSentAlready(MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || ''));
   if (MEDIA_VIDEO_RE.test(value)) return 'video';
-  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksForHers(value) || asksToWear(value) ? 'image' : null;
+  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksForHers(value) || asksToWear(value) || asksInAnotherLanguage(value) ? 'image' : null;
 }
 
 // "can I see you in a mini skirt", "show me your legs" — a photo request without the word "photo" (#1863).

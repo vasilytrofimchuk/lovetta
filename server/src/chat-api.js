@@ -15,7 +15,7 @@ const { isCompanionEmailDeliverable } = require('./email-deliverability');
 const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
-const { getEffectiveTextLevel } = require('./content-levels');
+const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
@@ -766,8 +766,11 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
     systemPrompt += voiceNote(trimmedContent);
 
-    const askedForPhoto = !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent));
-    const selfie = taste ? await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: askedForPhoto }) : null;
+    let askedForPhoto = !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent));
+    // The replies that carry a selfie anyway need no question.
+    if (taste && !askedForPhoto && !tasteTest.SELFIE_ON.includes(taste)) askedForPhoto = await tasteTest.asksForPhoto(trimmedContent);
+    const beforeTaste = systemPrompt;
+    let selfie = taste ? await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: askedForPhoto }) : null;
     if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto });
 
     // Send typing indicator immediately
@@ -801,10 +804,28 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
           subscription: sub,
         });
       }
+      if (promisesTooMuch(aiResult?.content, level)) {
+        qualityFlags.push('rewritten_false_promise');
+        aiResult = await chatCompletion(systemPrompt + honestRewrite(level), aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        });
+        // About one rewrite in six promises it again: then her ready line, in his language.
+        if (promisesTooMuch(aiResult?.content, level)) aiResult = { ...aiResult, content: await localizeLine(honestLine(level), trimmedContent) };
+      }
       // Still the same opening action after a rewrite: drop it rather than show it again.
       if (actionsEnabled && aiResult?.content && !aiResult.minorSafetyBlocked && findRepeatedAction(aiResult.content, recentMessages)) {
         aiResult = { ...aiResult, content: dropLeadingAction(aiResult.content) };
         qualityFlags.push('dropped_action_repeat');
+      }
+      // No photo goes with this reply, yet she writes as if one did: a real selfie goes, or the words change (#2203).
+      const pretends = async (r) => !!r?.content && !(r.crisis || r.minorSafetyBlocked || r.ageGuardBlocked || r.refusalBlocked) && tasteTest.actsAsIfSent(parseMediaTags(r.content).cleanText);
+      if (taste && !selfie && await pretends(aiResult)) {
+        qualityFlags.push('rewritten_no_photo');
+        selfie = await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: true });
+        aiResult = await chatCompletion(beforeTaste + tasteTest.promptFor({ n: taste, selfie, asked: true }), aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        });
+        if (!selfie && await pretends(aiResult)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.NO_PHOTO_LINE, trimmedContent) };
       }
     } finally {
       clearInterval(heartbeat);

@@ -28,6 +28,7 @@ const { pickGirl, settle } = require('./free-pick');
 const { personaIsUnderage, detectRefusal } = require('./age-guard');
 const { parseMediaTags } = require('./media-chat');
 const { asksHisName } = require('./memory');
+const { familyRoleNote } = require('./chat-intelligence');
 const { withoutFailedVideos } = require('./media-gate');
 const router = Router();
 
@@ -256,7 +257,8 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
 
       const openerSystemPrompt = (firstMessageStyle === 'gratitude_v0'
         ? `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou have just been brought to life by someone special. Generate your very first words — express gratitude for being given life, and show excitement about meeting the person who created you. Start with an action in *asterisks*, then your message. Keep it to 2-3 sentences. Be deeply in character and emotionally genuine.`
-        : `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou are meeting them for the first time. In 1-2 short sentences, start with an action in *asterisks* (one short action), then ask ONE concrete question they can answer in 5 words or fewer. Be casual, low-key, playful. Never use the words 'creator', 'breath', 'life', 'soul', 'starlight', or any phrase about being brought to life — talk like you're meeting on a normal day.`) + nameNote;
+        : `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou are meeting them for the first time. In 1-2 short sentences, start with an action in *asterisks* (one short action), then ask ONE concrete question they can answer in 5 words or fewer. Be casual, low-key, playful. Never use the words 'creator', 'breath', 'life', 'soul', 'starlight', or any phrase about being brought to life — talk like you're meeting on a normal day.`) + nameNote
+        + familyRoleNote(companion, { platform: await companionPlatform(req) });
 
       const firstMessageTimeoutMs = process.env.NODE_ENV === 'test' ? 6000 : 12000;
       const sceneTimeoutMs = process.env.NODE_ENV === 'test' ? 1800 : 3500;

@@ -83,7 +83,9 @@ export default function PaywallGate({ children }) {
 
   const taste = status?.taste?.left > 0 ? status.taste : null
   const inHerChat = !!taste && companionId === taste.companionId
-  useEffect(() => { if (inHerChat) ledToChat = true }, [inHerChat])
+  // Sent off to choose a girl first, he has not been in her chat yet: «Skip» there has to lead into it (#2236).
+  const choosesFirst = status?.pickGirl === 'first' && !girlPickSkipped(user?.id)
+  useEffect(() => { if (inHerChat && !choosesFirst) ledToChat = true }, [inHerChat, choosesFirst])
 
   if (loading) {
     return (
@@ -98,7 +100,7 @@ export default function PaywallGate({ children }) {
   if (!blocked) return children
 
   // He chooses her before he sees the plans (#1863): the plans then talk about the girl he picked.
-  if (status.pickGirl === 'first' && !girlPickSkipped(user?.id)) return <Navigate to="/create?first=1" replace />
+  if (choosesFirst) return <Navigate to="/create?first=1" replace />
 
   // The «taste» half of the test (#1772): three messages with her come before the plans.
   if (inHerChat) return children

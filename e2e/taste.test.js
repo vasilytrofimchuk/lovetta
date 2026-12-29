@@ -114,6 +114,32 @@ test.describe('Three messages before the paywall', () => {
     expect(hers).not.toContain("Here's me");
   });
 
+  test('she writes as if a photo went, in his language: a real one goes, or the words change (#2203)', async ({ request }) => {
+    const realPlain = ai.plainChatCompletion;
+    // the small model's yes/no: any handing over in Russian counts
+    ai.plainChatCompletion = async (q, [m]) => ({ content: /as if a photo/.test(q) && /Держи|лови/.test(m.content) ? 'YES' : 'NO' });
+    try {
+      const u = await newcomer(request);
+      await say(u, 'привет');
+      reply = { content: 'Держи, только что сняла.' };
+      const two = await say(u, 'как дела');
+      expect(two.done.mediaUrl, 'she has an unseen selfie, so it goes').toBeTruthy();
+      const bare = await newcomer(request, { levels: [] });
+      const none = await say(bare, 'Скинь селфи');
+      expect(none.done.mediaUrl).toBeNull();
+      expect(none.done.content).not.toContain('Держи');
+    } finally { ai.plainChatCompletion = realPlain; }
+  });
+
+  test('a blank cheque never reaches him: rewritten, then her ready honest line (#2237)', async ({ request }) => {
+    const u = await newcomer(request);
+    reply = { content: "You're right, I keep steering. So no redirects — tell me what you want and I'll listen." };
+    const { done } = await say(u, 'and you change again');
+    expect(done.content).toContain('honest bit');
+    expect(done.content).not.toContain('redirects');
+    expect(prompts[1]).toContain('WRITE THIS REPLY AGAIN');
+  });
+
   test('only modest photos (level 0), a crisis reply none at all, the next one brings it', async ({ request }) => {
     const u = await newcomer(request, { levels: [1, 1, 0] });
     reply = { crisis: true };

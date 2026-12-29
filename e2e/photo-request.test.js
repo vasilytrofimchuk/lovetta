@@ -5,6 +5,18 @@ const { detectRefusal, personaIsUnderage } = require('../server/src/age-guard');
 
 const IDEA = 'wearing a cozy sweater, sitting on the sofa, soft light, looking at camera';
 
+test('a photo asked for in another language is a request (#2203); thanks are not', () => {
+  const { detectMediaIntent } = require('../server/src/chat-intelligence');
+  for (const t of ['Mándame una foto tuya', 'Foto en lencería', 'Скинь селфи', 'Ну хоть одну фотографию', 'Me manda uma foto sua', 'Hast du ein Bild von dir im Abendkleid?', 'Wyślij zdjęcie', '写真送って']) expect(detectMediaIntent(t), t).toBe('image');
+  for (const t of ['Gracias por la foto', 'Schönes Bild von dir', 'Merci pour la photo mon coeur, tu es belle', 'не присылай фото', 'I can’t imagine what it is like', 'Hallo mein Schatz']) expect(detectMediaIntent(t), t).toBeNull();
+});
+
+test('a ready photo is matched by whole words: trellised is not red (#1863)', () => {
+  const { hasDetails } = require('../server/src/media-chat');
+  expect(hasDetails('pink dress by a rose-covered trellis', ['red', 'dress'])).toBe(false);
+  expect(hasDetails('a red dress by the window', ['red', 'dress'])).toBe(true);
+});
+
 test.describe('What he asked to see', () => {
   for (const [asked, level, want, closest] of [
     ['Can you wear a black mini skirt for me?', 1, /black mini skirt/, false],
