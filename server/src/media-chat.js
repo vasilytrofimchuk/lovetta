@@ -4,6 +4,7 @@
  */
 
 const { sceneFits, holidayFits } = require('./photo-request');
+const { namedThing } = require('./photo-thing');
 const gate = require('./media-gate');
 const { getPool } = require('./db');
 const ai = require('./ai');
@@ -145,7 +146,7 @@ const hasDetails = (prompt, details) => { const own = new Set(detailWords(prompt
  * Excludes images the user has already seen in their chat messages, and anything made at a
  * higher image content level than the viewer's (a web photo must not reach the store apps).
  */
-async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel = 0, description = '') {
+async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel = 0, description = '', thing = null) {
   if (!tags.length) return null;
   const details = detailWords(description);
 
@@ -177,9 +178,15 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
   );
 
   // At least 2 tags in common, and everything specific he asked for — and it passes the check.
-  return gate.firstPassed(pool, rows.filter((r) => parseInt(r.overlap) >= 2
+  const fit = rows.filter((r) => parseInt(r.overlap) >= 2
     && hasDetails(r.prompt, details)
-    && holidayFits(r, description) && sceneFits(r.prompt, description)), maxLevel);
+    && holidayFits(r, description) && sceneFits(r.prompt, description));
+  if (!thing) return gate.firstPassed(pool, fit, maxLevel);
+  // He named a thing: only a photo that really has it (#2087).
+  for (const row of fit.filter((r) => namedThing(r.prompt)?.seen === thing.seen).slice(0, 2)) {
+    if (await gate.passed(row.media_url, 'image', pool, maxLevel) && await gate.shows(row.media_url, thing.seen)) return row;
+  }
+  return null;
 }
 
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
@@ -257,6 +264,21 @@ async function findSparePhoto(pool, companion, userId, level, { tags = [], any =
   return any || !(await alreadySent(pool, userId, portrait)) ? { media_url: portrait } : null;
 }
 
+/** A new photo; when he named a thing and it is not there, one more try, then the better of the two (#2087). */
+async function makeWithThing(companion, description, thing, given) {
+  const opts = thing?.size ? { ...given, imageSize: thing.size } : given;
+  const first = await ai.generateCharacterImage(companion.avatar_url, description, opts);
+  if (!thing || !first.url) return { result: first, missing: false };
+  if (!first.softened && await gate.shows(first.url, thing.seen) !== false) return { result: first, missing: false };
+  console.log(`[media] no ${thing.word} in the photo${first.softened ? ' (softer scene)' : ''}, one more try`);
+  const second = await ai.generateCharacterImage(companion.avatar_url, description, { ...opts, exact: true }).catch((err) => {
+    console.warn(`[media] second try failed: ${String(err.message).slice(0, 160)}`);
+    return null;
+  });
+  if (second?.url && await gate.shows(second.url, thing.seen) !== false) return { result: second, missing: false };
+  return { result: first.softened && second?.url ? second : first, missing: true };
+}
+
 /**
  * Generate or reuse media for a chat message.
  * @param {object} companion - user_companions row (must have avatar_url)
@@ -269,6 +291,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   if (!pool) throw new Error('No database');
 
   let { type, description } = mediaRequest;
+  const thing = type === 'image' ? mediaRequest.thing || null : null;
   const originalType = type;
   const tags = extractTags(description);
   const startedAt = Date.now();
@@ -299,7 +322,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   const level = await getEffectiveImageLevel(opts.platform || 'web', opts.userId);
 
   // Try reuse (exclude images user already has in chat)
-  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level, description);
+  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level, description, thing);
   // A photo she sends unasked (morning note) must not be a bedroom one that happens to share tags.
   if (existing && !(opts.modest && BOLD_RE.test(existing.prompt || ''))) {
     console.log(`[media] reusing existing ${type}: ${existing.media_url} (tags: ${existing.tags})`);
@@ -309,12 +332,13 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   // Generate new
   if (type === 'image') {
     let result;
+    let missing = false;
     try {
-      result = await ai.generateCharacterImage(companion.avatar_url, description, {
+      ({ result, missing } = await makeWithThing(companion, description, thing, {
         userId: opts.userId,
         companionId: companion.id,
         platform: opts.platform,
-      });
+      }));
       if (!result.url) throw new Error('Image generation returned no URL');
     } catch (err) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
@@ -329,11 +353,12 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     // Save to catalog
     // A softened photo shows some of the scene, not what he asked for: kept under the words it was really made with,
     // or it would later go out as the red dress it is not (#1863).
-    const shown = result.softened ? result.prompt || 'casual selfie' : description;
-    await addToLibrary(pool, { companionId: companion.id, url: result.url, type: 'image', prompt: shown, tags: result.softened ? extractTags(shown) : tags, cost: result.cost, level });
+    // …and one that came without the thing he named is not filed as having it (#2087).
+    const shown = result.softened ? result.prompt || 'casual selfie' : missing ? 'photo of her, looking at camera' : description;
+    await addToLibrary(pool, { companionId: companion.id, url: result.url, type: 'image', prompt: shown, tags: result.softened || missing ? extractTags(shown) : tags, cost: result.cost, level });
 
     console.log(`[media] generated new image: ${result.url} (tags: ${tags})`);
-    return { url: result.url, type: 'image', reused: false, downgradedFromVideo, substitute: !!result.softened };
+    return { url: result.url, type: 'image', reused: false, downgradedFromVideo, substitute: !!result.softened || missing };
   }
 
   if (type === 'video') {

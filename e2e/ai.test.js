@@ -1395,6 +1395,46 @@ test.describe('Media Reuse — generateOrReuseMedia', () => {
     expect(genImageCalls).toBe(0); // No AI call
   });
 
+  test('the thing he named is looked for: one more try, then the better photo with an honest line (#2087)', async () => {
+    const gate = require('../server/src/media-gate');
+    const { mediaFollowUpReason } = require('../server/src/media-chat');
+    const { namedThing, withThing } = require('../server/src/photo-thing');
+    const companion = { id: companionId, avatar_url: 'https://example.com/avatar-gen.jpg' };
+    const run = async (ask, answers, { softened = [] } = {}) => {
+      genImageCalls = 0;
+      const exact = [];
+      const seen = [];
+      ai.generateCharacterImage = async (_face, _scene, opts) => {
+        exact.push(!!opts.exact);
+        const n = genImageCalls++;
+        return { url: `https://cdn.test/${ask.replace(/\W/g, '')}-${Date.now()}-${n}.jpg`, cost: 0.025, softened: !!softened[n], prompt: 'smiling selfie' };
+      };
+      gate.useEye(async (_url, what) => { seen.push(what); const a = answers.shift(); if (a instanceof Error) throw a; return a; });
+      const thing = namedThing(ask);
+      const result = await generateOrReuseMedia(companion, { type: 'image', description: withThing('in the garden', thing), thing }, { userId: testUserId });
+      return { result, exact, seen };
+    };
+    try {
+      let r = await run('send me your sandals', [true]);
+      expect(r).toMatchObject({ exact: [false], seen: ["the woman's sandals on her feet"], result: { substitute: false } });
+      r = await run('send me your socks', [false, true]);
+      expect(r).toMatchObject({ exact: [false, true], result: { substitute: false } });
+      expect(r.result.url).toMatch(/-1\.jpg$/);
+      r = await run('send me ur toes', [false, false]);
+      expect(r).toMatchObject({ exact: [false, true], result: { substitute: true } });
+      expect(mediaFollowUpReason(r.result)).toBe('photo_substitute');
+      const { rows } = await pool.query('SELECT prompt FROM companion_media WHERE media_url = $1', [r.result.url]);
+      expect(rows[0].prompt).not.toMatch(/toes|feet/); // not filed as a photo of her feet
+      // the check does not answer: the photo goes as it is
+      expect(await run('send me your hands', [new Error('502')])).toMatchObject({ exact: [false], result: { substitute: false } });
+      // a softer scene lost the thing: straight to the second try
+      expect(await run('send me your nails', [true], { softened: [true] })).toMatchObject({ exact: [false, true], result: { substitute: false } });
+      // nothing named: nobody asks
+      const plain = await run('send me a photo', []);
+      expect(plain.seen).toEqual([]);
+    } finally { gate.useEye(null); }
+  });
+
   test('generates new when tags do not overlap enough', async () => {
     const companion = { id: companionId, avatar_url: 'https://example.com/avatar-gen.jpg' };
     const result = await generateOrReuseMedia(companion, { type: 'image', description: 'bikini at the beach with sunset' }, { userId: testUserId });

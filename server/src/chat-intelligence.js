@@ -7,6 +7,7 @@
  */
 
 const { asksClothes, closestOutfit, namedOutfit } = require('./photo-request');
+const { asksForThing, asksForNudes } = require('./photo-thing');
 
 const TAG_LIMIT = 12;
 
@@ -83,7 +84,7 @@ function asksInAnotherLanguage(text) {
 function detectMediaIntent(text) {
   const value = dropSentAlready(MEDIA_NOT_ASKING_RES.reduce((v, re) => v.replace(re, ' '), text || ''));
   if (MEDIA_VIDEO_RE.test(value)) return 'video';
-  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksForHers(value) || asksToWear(value) || asksInAnotherLanguage(value) ? 'image' : null;
+  return MEDIA_IMAGE_RE.test(value) || asksToSeeHer(value) || asksForHers(value) || asksForThing(value) || asksForNudes(value) || asksToWear(value) || asksInAnotherLanguage(value) ? 'image' : null;
 }
 
 // "can I see you in a mini skirt", "show me your legs" — a photo request without the word "photo" (#1863).

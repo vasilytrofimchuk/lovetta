@@ -132,6 +132,21 @@ function reasons(seen) {
   return bad;
 }
 
+/** Whether one thing («the woman's sandals on her feet») can be seen in the picture (#2087). Throws when there is no answer. */
+async function sees(url, thing, { request = fetch } = {}) {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'sees-'));
+  try {
+    const [file] = await oneAtATime(() => frames(url, 'image', dir, request));
+    const text = await ask([file], `Can ${thing} be seen in this picture, inside the frame and not hidden or cut off? Something of the kind lying beside her does not count. Answer with one line of JSON only: {"visible":true}`, request)
+      .then((d) => String(d.choices?.[0]?.message?.content || ''));
+    const answer = text.match(/"visible"\s*:\s*(true|false)/i)?.[1];
+    if (!answer) throw new Error(`unreadable answer: ${text.slice(0, 160)}`);
+    return answer.toLowerCase() === 'true';
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}
+
 const LOOK_PROMPT = `Describe this woman's hair and glasses. Answer with one line of JSON only:
 {"hair":"brown","hair_text":"long wavy dark brown hair","glasses":false}
 hair: the main colour, one of black, brown, blonde, red, grey, white, pink, purple, blue, green, other.
@@ -185,4 +200,4 @@ async function checkMedia(url, type = 'image', { request = fetch, reference = nu
   }
 }
 
-module.exports = { checkMedia, blankFrame, parseAnswer, reasons, describePortrait, hairDiffers };
+module.exports = { sees, checkMedia, blankFrame, parseAnswer, reasons, describePortrait, hairDiffers };
