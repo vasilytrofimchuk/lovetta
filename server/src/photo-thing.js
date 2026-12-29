@@ -8,7 +8,7 @@ const FOOTWEAR = 'sandals|slippers|flip[ -]?flops|socks|shoes|sneakers|boots|hee
 const HANDS = 'hands|fingers|nails|manicure|rings?|bracelets?';
 const UPPER = 'neck|shoulders?|collarbones?|necklace|earrings?|jewell?e?ry';
 // «red heels», «fuzzy socks»: the photo is told the colour too.
-const KIND = '(?:(?:black|white|red|blue|pink|green|yellow|purple|gold|silver|gr[ea]y|beige|brown|orange|nude|leather|suede|fuzzy|fluffy|cozy|striped|wool(?:en)?|cotton|ankle|knee-high|high|cowboy|running|strappy|long|tall) )*';
+const KIND = '(?:(?:black|white|red|blue|pink|green|yellow|purple|gold|silver|gr[ea]y|beige|brown|orange|nude|leather|suede|fuzzy|fluffy|cozy|striped|wool(?:en)?|cotton|ankle|knee-high|high|cowboy|running|strappy|lace-up|long|tall) )*';
 const word = (list) => new RegExp(`\\b(?:${list})\\b`, 'i');
 
 // Tried on the real model (29.12.2026): on a chair the frame ends at the knees, low on a step and in a tall frame it does not.
@@ -21,16 +21,16 @@ const TALL = 'portrait_16_9';
 const THINGS = [
   { re: word(FOOTWEAR), kind: true, view: (w, kind, soles) => {
     const named = `${kind || (w === 'socks' ? 'cozy ' : '')}${w}`;
-    return { on: `${kind}${w}${w === 'socks' ? ' and no shoes' : ''}`, size: TALL, plain: /tights|pantyhose/.test(w) ? 'wearing a knee-length skirt and a sweater' : JEANS, seen: `the woman's ${w} on her feet`,
+    return { on: `${kind}${w} on your feet`, size: TALL, plain: /tights|pantyhose/.test(w) ? 'wearing a knee-length skirt and a sweater' : JEANS, seen: `the woman's ${w} on her feet`,
       scene: soles ? `${SOLES}, the soles of her ${named} large in the foreground` : `${LOW}, both feet in ${named}${w === 'socks' ? ' without shoes' : ''} on the ground in front of her, smiling at the camera` };
   } },
   { re: word(FEET), view: (w) => (/^soles?$/.test(w)
-    ? { on: 'nothing on your feet: you are barefoot', plain: 'wearing long casual trousers', seen: 'the soles of the woman\'s bare feet', scene: `${SOLES}, barefoot, the soles of her feet large in the foreground` }
-    : { on: 'nothing on your feet: you are barefoot', size: TALL, plain: JEANS, seen: 'the woman\'s bare feet with the toes', scene: `${LOW}, barefoot, both feet on the ground in front of her with the toes clearly visible, smiling at the camera` }) },
-  { re: word(HANDS), view: (w) => ({ on: /ring|bracelet/.test(w) ? w : null, scene: `half-length photo from the front, holding both hands up in front of her chest, palms down, fingers and nails clearly visible${/ring|bracelet/.test(w) ? `, wearing a ${w.replace(/s$/, '')}` : ''}, her face in the frame`, seen: /ring|bracelet/.test(w) ? `a ${w.replace(/s$/, '')} on the woman's hand` : 'the woman\'s hands with the fingers' }) },
+    ? { on: 'barefoot', plain: 'wearing long casual trousers', seen: 'the soles of the woman\'s bare feet', scene: `${SOLES}, barefoot, the soles of her feet large in the foreground` }
+    : { on: 'barefoot', size: TALL, plain: JEANS, seen: 'the woman\'s bare feet with the toes', scene: `${LOW}, barefoot, both feet on the ground in front of her with the toes clearly visible, smiling at the camera` }) },
+  { re: word(HANDS), view: (w) => ({ on: /ring|bracelet/.test(w) ? `a ${w.replace(/s$/, '')}` : null, scene: `half-length photo from the front, holding both hands up in front of her chest, palms down, fingers and nails clearly visible${/ring|bracelet/.test(w) ? `, wearing a ${w.replace(/s$/, '')}` : ''}, her face in the frame`, seen: /ring|bracelet/.test(w) ? `a ${w.replace(/s$/, '')} on the woman's hand` : 'the woman\'s hands with the fingers' }) },
   { re: /\b(?:your|ur|her|bare|naked|open) back\b/i, view: () => ({ on: 'a dress with an open back', scene: 'photo of a woman from behind, her upper back in an open-back dress filling the frame, she turns her head over her shoulder and looks at the camera with a smile, whole face visible', seen: 'the woman\'s back' }) },
-  { re: word(UPPER), view: (w) => ({ on: /necklace|earring|jewel/.test(w) ? w : null, scene: `portrait from the chest up, hair tucked behind her ears, ${/necklace|earring|jewel/.test(w) ? `wearing ${/s$|ry$/.test(w) ? w : `a ${w}`}` : 'an open neckline'}, her ${w} clearly visible, whole face in the frame`, seen: `the woman's ${w}` }) },
-  { re: word('tattoos?'), view: () => ({ on: 'a small tattoo on your forearm', scene: 'half-length photo from the front, one forearm raised toward the camera with a small flower tattoo on it clearly visible, her face in the frame', seen: 'a tattoo on the woman' }) },
+  { re: word(UPPER), view: (w) => ({ on: /necklace|earring|jewel/.test(w) ? (/s$|ry$/.test(w) ? w : `a ${w}`) : null, scene: `portrait from the chest up, hair tucked behind her ears, ${/necklace|earring|jewel/.test(w) ? `wearing ${/s$|ry$/.test(w) ? w : `a ${w}`}` : 'an open neckline'}, her ${w} clearly visible, whole face in the frame`, seen: `the woman's ${w}` }) },
+  { re: word('tattoos?'), view: () => ({ fact: 'You do have a tattoo: a small flower on your forearm.', on: null, scene: 'half-length photo from the front, one forearm raised toward the camera with a small flower tattoo on it clearly visible, her face in the frame', seen: 'a tattoo on the woman' }) },
 ];
 const ALL = `${FOOTWEAR}|${FEET}|${HANDS}|back|${UPPER}|tattoos?`;
 
@@ -63,8 +63,9 @@ const asksForNudes = (text) => NUDES_RE.test(String(text || '')) && !/\bi(?:['�
 /**
  * What the photo has to show, out of a message that asks for a photo; null when it names nothing of the kind.
  * «Your feet — another photo, a new pose»: the last wish first, then the one before it.
+ * `hers` — her own description of the photo: she says «my striped socks», and striped they are.
  */
-function namedThing(text) {
+function namedThing(text, hers = '') {
   const all = String(text || '').replace(/\*[^*]*\*/g, ' ');
   // A long story asks for a scene; a neck or hands in it are not the subject of the photo.
   if (all.split(/\s+/).length > 25 && !asksForThing(all)) return null;
@@ -77,7 +78,8 @@ function namedThing(text) {
       if (!m) continue;
       const w = m[0].toLowerCase().replace(/^.* (?=back$)/, '').replace(/[ -]/g, m[0].toLowerCase().startsWith('flip') ? '-' : '');
       const [adj] = kind ? own.slice(0, m.index).match(new RegExp(`${KIND}$`, 'i')) : [''];
-      return { word: w, ...view(w, adj.toLowerCase(), /\bsoles?\b/i.test(own)) };
+      const said = kind && !adj ? (String(hers).match(new RegExp(`\\b(${KIND})${w}\\b`, 'i')) || [])[1] || '' : '';
+      return { word: w, ...view(w, (adj || said).toLowerCase(), /\bsoles?\b/i.test(own)) };
     }
   }
   return null;
@@ -100,8 +102,9 @@ function withThing(description, thing) {
 const DRESSED_RE = /\b(?:dress(?:es)?|sundress|skirts?|jeans|shorts|leggings|pants|suit|kimono|sar(?:ee|i)|sweater|hoodie|shirt|blouse|lingerie|bikini|nudes?|naked)\b/i;
 function thingNote(thing, ask = '') {
   if (!thing) return '';
-  const clothes = thing.plain && !DRESSED_RE.test(ask) ? ` You are ${thing.plain}.` : '';
-  return `\n\nHe asks to see your ${thing.word} and gets a photo of it with this reply: ${thing.word} and your face are both in the picture.${thing.on ? ` In it you have ${thing.on}${/nothing/.test(thing.on) ? '' : ' on, not taken off or lying beside you'}.` : ''}${clothes} Do not say that you will not send it.`;
+  const clothes = thing.plain && !DRESSED_RE.test(ask) ? ` Your clothes: ${thing.plain.replace(/^wearing /, '')}; no need to mention them.` : '';
+  const on = !thing.on ? '' : thing.on === 'barefoot' ? ' In it you are barefoot.' : ` In it you are wearing ${thing.on}: on you, not taken off or lying beside you.`;
+  return `\n\nHe asks to see your ${thing.word} and gets a photo of it with this reply.${thing.fact ? ` ${thing.fact}` : ''}${on}${clothes} Talk to him, not about how the picture is framed, and do not say that you will not send it.`;
 }
 
 module.exports = { asksForThing, asksForNudes, namedThing, withThing, thingNote };

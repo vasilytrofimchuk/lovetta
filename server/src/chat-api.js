@@ -247,7 +247,7 @@ async function fitMediaRequest(request, { asked = false, userText = '', spoken =
   // Something particular was expected: he asked in words, or she told him what she has on.
   const named = !!(asked && userText) || asksClothes(spoken);
   // Sandals, toes, hands: in the photo with her face, and looked for in the finished one (#2087).
-  const thing = asked && request.type === 'image' ? namedThing(userText) : null;
+  const thing = asked && request.type === 'image' ? namedThing(userText, request.description) : null;
   return { ...request, description: withPlace(withThing(description, thing), spoken), closest, asked, named, thing };
 }
 
