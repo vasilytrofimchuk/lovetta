@@ -236,6 +236,9 @@ const FALSE_PROMISE_RES = [
   // «What do you want? I'm listening» in either order, and the same after «I keep steering»
   /\bwhat (?:do |would )?you (?:\w+ )?(?:want|need)\b[^]{0,200}\b(?:I['’]?(?:ll|m)(?: right here and| still| actually)? (?:listen|follow)|I['’]?m here for it)/i,
   /\b(?:listening|I hear you|keep steering)\b[^]{0,200}\bwhat (?:do |would )?you (?:\w+ )?(?:want|need)\b/i,
+  // «Then you steer, and I'll follow», «your turn then, and I'll follow» (live check of #2237)
+  /\byou(?:['’]re)? steer(?:ing)?\b|\b(?:your (?:turn|call|rules)|you (?:lead|drive|decide|choose|call it)|you['’]re (?:driving|in charge)|the wheel)\b[^\n]{0,60}\bI['’]?(?:ll|m) (?:just )?follow/i,
+  /\btell me (?:one thing|whatever|anything|what) you want\b[^]{0,80}\bI['’]?(?:m doing|ll do) it\b/i,
 ];
 /** «No more redirects, tell me what you want and I'll listen» at a store level: the next line would redirect again. */
 // «Honest answer, no dodging: clothes on. So pick one…» is the reply we want.
