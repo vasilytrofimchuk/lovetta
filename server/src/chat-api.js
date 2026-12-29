@@ -763,7 +763,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
     if (mediaEnabled && !taste) {
       systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId), companion.id)
-        + (turnAnalysis.mediaIntent === 'image' ? thingNote(namedThing(photoAsk)) : '');
+        + (turnAnalysis.mediaIntent === 'image' ? thingNote(namedThing(photoAsk), photoAsk) : '');
     }
 
     systemPrompt += voiceNote(trimmedContent);

@@ -97,9 +97,11 @@ function withThing(description, thing) {
 }
 
 /** Told to the model before it answers, so that her words and the photo agree. */
-function thingNote(thing) {
+const DRESSED_RE = /\b(?:dress(?:es)?|sundress|skirts?|jeans|shorts|leggings|pants|suit|kimono|sar(?:ee|i)|sweater|hoodie|shirt|blouse|lingerie|bikini|nudes?|naked)\b/i;
+function thingNote(thing, ask = '') {
   if (!thing) return '';
-  return `\n\nHe asks to see your ${thing.word} and gets a photo of it with this reply: ${thing.word} and your face are both in the picture.${thing.on ? ` In it you have ${thing.on}${/nothing/.test(thing.on) ? '' : ' on, not taken off or lying beside you'}.` : ''} Do not say that you will not send it.`;
+  const clothes = thing.plain && !DRESSED_RE.test(ask) ? ` You are ${thing.plain}.` : '';
+  return `\n\nHe asks to see your ${thing.word} and gets a photo of it with this reply: ${thing.word} and your face are both in the picture.${thing.on ? ` In it you have ${thing.on}${/nothing/.test(thing.on) ? '' : ' on, not taken off or lying beside you'}.` : ''}${clothes} Do not say that you will not send it.`;
 }
 
 module.exports = { asksForThing, asksForNudes, namedThing, withThing, thingNote };
