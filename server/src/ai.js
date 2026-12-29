@@ -944,7 +944,8 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   // every model; the old chain then sent the SAME scene to Kontext (black frame) and only after that
   // tried one modest selfie. Now each refusal steps straight down to a softer prompt on the
   // face-keeping model; Kontext only covers PuLID being down, never with the explicit wording.
-  const ladder = imagePromptLadder(prompt, imageLevel);
+  // `exact` — a second try for the very thing he asked for: no softer scene without it (#2087).
+  const ladder = opts.exact ? imagePromptLadder(prompt, imageLevel).slice(0, 1) : imagePromptLadder(prompt, imageLevel);
   const failures = [];
   let falUrl = null;
   let usedModel = null;
@@ -986,7 +987,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
       prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties${herLook}`,
-      image_size: 'portrait_4_3',
+      image_size: opts.imageSize || 'portrait_4_3',
       // Stricter levels (the store apps) keep the provider's own nudity check on.
       enable_safety_checker: imageLevel < 2,
       id_weight: 0.9,

@@ -4,7 +4,7 @@
  * file (media_checks); a failed file stays in the library at level 9 and is never sent or shown.
  */
 const { getPool } = require('./db');
-const { checkMedia, describePortrait } = require('./media-check');
+const { checkMedia, describePortrait, sees } = require('./media-check');
 
 let checker = checkMedia;
 /** Tests replace the checker; null puts the real one back. */
@@ -12,6 +12,18 @@ function useChecker(fn) { checker = fn || checkMedia; }
 
 // Without a key there is nothing to ask: local runs and tests only. The live app always asks.
 const off = () => checker === checkMedia && !process.env.OPENROUTER_API_KEY && process.env.NODE_ENV !== 'production';
+
+let eye = sees;
+/** Tests replace it; null puts the real one back. */
+function useEye(fn) { eye = fn || sees; }
+/** Is the thing he asked for in the picture? null — could not be told: then nothing is held back over it (#2087). */
+async function shows(url, thing) {
+  if (eye === sees && (!process.env.OPENROUTER_API_KEY || !/^https?:\/\//.test(url || ''))) return null;
+  try { return await eye(url, thing); } catch (err) {
+    console.warn(`[media-check] not asked about ${thing}: ${String(err.message).slice(0, 200)}`);
+    return null;
+  }
+}
 
 /**
  * Hair and glasses of a portrait, read once and kept (#2078). Null when they cannot be read: the
@@ -150,4 +162,4 @@ async function sweepChecks(pool = getPool(), { limit = 20 } = {}) {
   return rows.length;
 }
 
-module.exports = { portraitLook, record, verdict, passed, firstPassed, withoutFailedVideos, assertAdultFace, sweepChecks, useChecker };
+module.exports = { shows, useEye, portraitLook, record, verdict, passed, firstPassed, withoutFailedVideos, assertAdultFace, sweepChecks, useChecker };

@@ -8,6 +8,7 @@ const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
 const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
 const { alignPhotoRequest, asksClothes, withPlace, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
+const { namedThing, withThing, thingNote } = require('./photo-thing');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 const { sendCompanionEmail, sendAppleReviewerTranscriptAlert } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
@@ -245,7 +246,9 @@ async function fitMediaRequest(request, { asked = false, userText = '', spoken =
   const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level, companionId);
   // Something particular was expected: he asked in words, or she told him what she has on.
   const named = !!(asked && userText) || asksClothes(spoken);
-  return { ...request, description: withPlace(description, spoken), closest, asked, named };
+  // Sandals, toes, hands: in the photo with her face, and looked for in the finished one (#2087).
+  const thing = asked && request.type === 'image' ? namedThing(userText) : null;
+  return { ...request, description: withPlace(withThing(description, thing), spoken), closest, asked, named, thing };
 }
 
 function replyFailed(userId, details) {
@@ -759,7 +762,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
     const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
     if (mediaEnabled && !taste) {
-      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId), companion.id);
+      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId), companion.id)
+        + (turnAnalysis.mediaIntent === 'image' ? thingNote(namedThing(photoAsk)) : '');
     }
 
     systemPrompt += voiceNote(trimmedContent);

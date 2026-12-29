@@ -134,6 +134,34 @@ test('"send me your boots" asks for a photo without the word (#2082)', () => {
   for (const s of ['send me your love', 'send me your number', 'send me your address', 'send me your dress size', 'send me your thoughts about heels', "don't send me your legs", 'I will send you my boots', 'send me your love and your heels story', 'you sent me your heart', 'send me your boots by mail']) expect(detectMediaIntent(s), s).toBe(null);
 });
 
+test('sandals, socks, toes, hands: asked for without the word «photo», and named in the photo (#2087)', () => {
+  const { detectMediaIntent } = require('../server/src/chat-intelligence');
+  const { namedThing, withThing, thingNote } = require('../server/src/photo-thing');
+  const asks = { 'send me your sandals': 'sandals', 'send me your socks': 'socks', 'send me ur toes': 'toes', 'send me your hands': 'hands', 'send your feet': 'feet', 'send me those boots': 'boots',
+    'Can I see your feet': 'feet', 'Whichever lets me see your feet': 'feet', 'May I see your soles': 'soles', 'How about your feet can I see them': 'feet', 'let me see your tattoo': 'tattoo',
+    'I want to see your back': 'back', 'show me your nails': 'nails', 'Okay, I’m back. Can I see your bare feet all sweaty': 'feet', 'Send me your red heels please': 'heels', 'Send a pic of your neck': 'neck',
+    'I am may I be so bold as to ask if I may see the soles of your feet': 'soles', 'your feet — another photo, a new pose': 'feet' };
+  for (const [s, thing] of Object.entries(asks)) {
+    if (!s.includes(' — ')) expect(detectMediaIntent(s), s).toBe('image');
+    expect(namedThing(s)?.word, s).toBe(thing);
+  }
+  for (const s of ['Send nudes', 'Hmm send nudes', 'send me nudes please']) expect(detectMediaIntent(s), s).toBe('image');
+  for (const s of ['send me your number', 'send me your address', 'send me your love', 'give me your hand', 'my hands on your hips', "don't send me your feet", 'I can see your feet', 'I will send you my socks',
+    'send me your shoe size', "don't send nudes", 'I will send nudes', 'can I see you tomorrow', 'let me show you my hands', 'send your hands down my back', 'I see your hands shaking']) expect(detectMediaIntent(s), s).toBe(null);
+  for (const s of ['a photo of you lying on your back', 'the pictures that you’ve sent me back', 'a selfie with your hands on your hips', 'Show me a photo *I kiss your neck*', 'send me a photo']) expect(namedThing(s), s).toBe(null);
+  // her face and the thing in one frame; the place, the light and the dress stay, a close-up and another pose go
+  const feet = withThing('close-up of bare feet on a yoga mat, sunlight through the curtains', namedThing('your feet'));
+  expect(feet).toContain('whole figure from head to toes');
+  expect(feet).toContain('sunlight through the curtains');
+  expect(feet).not.toContain('close-up');
+  expect(withThing('wearing a red dress and heels, on the balcony', namedThing('you in a red dress and red heels'))).toMatch(/both feet in red heels on the ground.*, wearing a red dress, on the balcony$/);
+  expect(withThing('at home', null)).toBe('at home');
+  expect(thingNote(namedThing('send me your sandals'))).toContain('sandals on, not taken off');
+  expect(thingNote(null)).toBe('');
+  const { imagePromptLadder } = require('../server/src/ai');
+  expect(imagePromptLadder(feet, 0)[0]).toBe(feet);
+});
+
 test('one outfit in the photo, the one that was asked for', () => {
   const one = align('change into a bra', 'black lace bralette and soft grey shorts, sitting by the window', 1).description;
   expect(one).toMatch(/^wearing a (?:black|red|white) off-the-shoulder top and a mini skirt, sitting by the window$/);
