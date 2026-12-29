@@ -212,6 +212,18 @@ test.describe('Memory — lasting facts, near duplicates, the user\'s name', () 
     expect(names.map((f) => f.fact)).toEqual(['User\'s name is Daniel']);
   });
 
+  test('a greeting or a stray word is not remembered as his name, a name in another alphabet is (#2286)', async () => {
+    const names = async (list) => {
+      await pool.query('DELETE FROM companion_memories WHERE conversation_id = $1', [conversationId]);
+      await memory.saveExtractedFacts(pool, conversationId, list.map((n) => ({ category: 'identity', fact: `User's name is ${n}` })), null);
+      return (await facts()).map((f) => f.fact);
+    };
+    expect(await names(['A', 'what', 'and', 'yours', 'whenever', 'Merhaba', 'مرحبا', 'こんにちは', 'Ola'])).toEqual([]);
+    expect(await names(['Мария'])).toEqual(["User's name is Мария"]);
+    expect(await names(['محمد'])).toEqual(["User's name is محمد"]);
+    expect(await names(['José', 'Dan'])).toEqual(["User's name is José"]);
+  });
+
   test('a guessed name must agree with the profile name', async () => {
     await pool.query('DELETE FROM companion_memories WHERE conversation_id = $1', [conversationId]);
     await pool.query(

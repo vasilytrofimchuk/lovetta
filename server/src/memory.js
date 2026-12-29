@@ -10,6 +10,7 @@
 
 const { getPool } = require('./db');
 const { trackConsumption } = require('./consumption');
+const { notAName } = require('./not-a-name');
 
 const EXTRACTION_THRESHOLD = 3;
 const SUMMARY_THRESHOLD = 20;
@@ -164,13 +165,16 @@ const NAME_STOPWORDS = new Set([
   'buddy', 'dude', 'bro', 'sis', 'bb',
 ]);
 
-function isPlausibleName(candidate) {
+const TITLES = new Set(['master', 'boss', 'king']);
+
+/** `self`: he said it himself («my name is Ola», «call me King»), so a word that is also a name counts. */
+function isPlausibleName(candidate, { self = false } = {}) {
   if (!candidate) return false;
   const lower = candidate.toLowerCase();
   if (lower.length < 2 || lower.length > 20) return false;
   if (NAME_STOPWORDS.has(lower)) return false;
   if (!/^[A-Z][a-z]+$/.test(candidate)) return false;
-  return true;
+  return (self && TITLES.has(lower)) || !notAName(lower, { self });
 }
 
 /**
@@ -203,7 +207,7 @@ function detectDisplayName(messages, companionName) {
     ];
     for (const re of strongRe) {
       const match = text.match(re);
-      if (match && isPlausibleName(match[1]) && match[1].toLowerCase() !== compLower) {
+      if (match && isPlausibleName(match[1], { self: true }) && match[1].toLowerCase() !== compLower) {
         return { name: match[1], source: 'user_self', confidence: 'high' };
       }
     }
@@ -226,21 +230,14 @@ function detectDisplayName(messages, companionName) {
 }
 
 const ASKED_NAME_RE = /\b(?:your name|call you|you called|who am i (?:talking|speaking|chatting) (?:to|with)|name'?s|got a name|have a name)\b[^?]*\?/i;
-const NOT_A_NAME = new Set([
-  'yes', 'yeah', 'yep', 'no', 'nope', 'ok', 'okay', 'sure', 'hi', 'hey', 'hello', 'what', 'why', 'who', 'guess', 'secret', 'nothing',
-  'later', 'maybe', 'please', 'thanks', 'fine', 'good', 'nice', 'wow', 'lol', 'haha', 'hmm', 'mmm', 'photo', 'picture', 'sexy', 'anything',
-  'whatever', 'master', 'boss', 'king', 'none', 'idk', 'tired', 'bored', 'horny', 'here', 'never', 'cool', 'great', 'stop', 'really',
-  'not', 'just', 'so', 'the', 'your', 'my', 'me', 'it', 'and', 'but', 'show', 'send', 'come', 'tell', 'well', 'anyone', 'nobody', 'someone',
-]);
 
 /** "So what's your name?" — "Dan": the bare answer, which nothing remembered, so every next girl asked again (#1863). */
 function nameFromAnswer(herLine, hisLine) {
   if (!ASKED_NAME_RE.test(String(herLine || ''))) return null;
-  const m = String(hisLine || '').trim().match(/^(?:(?:hi|hey|hello)[,!. ]+)?(?:it'?s |i'?m |i am |my name is |my name'?s |name'?s |call me )?([\p{L}][\p{L}'’-]{1,19})[\s.!)😊😉😏🙂]*$/iu);
+  const m = String(hisLine || '').trim().match(/^(?:(?:hi|hey|hello)[,!. ]+)?(it'?s |i'?m |i am |my name is |my name'?s |name'?s |call me )?([\p{L}][\p{L}'’-]{1,19})[\s.!)😊😉😏🙂]*$/iu);
   if (!m) return null;
-  const lower = m[1].toLowerCase();
-  if (NOT_A_NAME.has(lower) || NAME_STOPWORDS.has(lower)) return null;
-  return m[1][0].toUpperCase() + m[1].slice(1);
+  if (notAName(m[2], { self: !!m[1] }) || NAME_STOPWORDS.has(m[2].toLowerCase())) return null;
+  return m[2][0].toUpperCase() + m[2].slice(1);
 }
 
 const asksHisName = (text) => ASKED_NAME_RE.test(String(text || ''));
@@ -250,7 +247,7 @@ function nameSheTookUp(hisLine, herReply) {
   const m = String(hisLine || '').trim().match(/^([\p{L}][\p{L}'’-]{1,19})[\s.!)]*$/u);
   if (!m) return null;
   const lower = m[1].toLowerCase();
-  if (NOT_A_NAME.has(lower) || NAME_STOPWORDS.has(lower)) return null;
+  if (notAName(lower) || NAME_STOPWORDS.has(lower)) return null;
   const reply = String(herReply || '').slice(0, 220);
   const calls = new RegExp(`(?:^|[\\s*,.…—])${lower}\\s*[.,!?…—]`, 'iu').test(reply.slice(0, 60));
   const name = m[1][0].toUpperCase() + m[1].slice(1);
@@ -401,7 +398,7 @@ function extractFactsWithRegex(messages, companionName) {
       || text.match(/(?:I'?m |I am )([A-Z][a-z]{1,15}),?\s*(?:nice|pleased|good)/i);
     const regexName = nameMatch ? nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1).toLowerCase() : null;
     // "call me daddy" is not a name. The user said it himself, so it may replace an older name.
-    if (regexName && isPlausibleName(regexName) && regexName.toLowerCase() !== companionLower) {
+    if (regexName && isPlausibleName(regexName, { self: true }) && regexName.toLowerCase() !== companionLower) {
       facts.push({ category: 'identity', fact: `User's name is ${regexName}`, selfStated: true });
     }
 
@@ -624,12 +621,16 @@ function isJunkFact(fact) {
 }
 
 // "User's name is X", "User is named X", "User goes by X" — one name per chat.
-const NAME_FACT_RE = /^user(?:'s|s)?\s+(?:(?:real |first |actual )?name\s+is|is\s+(?:named|called)|goes\s+by)\s+["']?([A-Za-z][A-Za-z'-]{1,19})["']?\s*\.?$/i;
+const NAME_FACT_RE = /^user(?:'s|s)?\s+(?:(?:real |first |actual )?name\s+is|is\s+(?:named|called)|goes\s+by)\s+["']?(\p{L}[\p{L}\p{M}'’-]{0,19})["']?\s*\.?$/iu;
 
 function nameFromFact(fact) {
   const m = String(fact || '').trim().match(NAME_FACT_RE);
   return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : null;
 }
+
+/** A name in a remembered fact: also «Мария», «محمد», «José». */
+const isFactName = (name, opts) => isPlausibleName(name, opts)
+  || (/[^A-Za-z'’-]/.test(name) && !notAName(name, opts) && !NAME_STOPWORDS.has(name.toLowerCase()));
 
 // Extract a dedup key from a fact: use the subject + topic words (not just "User")
 // "User's name is Vasily" → "user's name"
@@ -704,7 +705,14 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
 
     const newName = nameFromFact(fact);
     if (newName) {
-      if (!isPlausibleName(newName)) continue;
+      if (!item.selfStated && profileName === undefined) {
+        const { rows: pr } = await pool.query(
+          `SELECT up.display_name FROM conversations c LEFT JOIN user_profile up ON up.user_id = c.user_id WHERE c.id = $1`,
+          [conversationId]).catch(() => ({ rows: [] }));
+        profileName = pr[0]?.display_name || null;
+      }
+      const known = !!profileName && profileName.toLowerCase() === newName.toLowerCase();
+      if (!isFactName(newName, { self: item.selfStated || known })) continue;
       category = 'identity';
       fact = `User's name is ${newName}`;
       const { rows: allFacts } = await pool.query(
@@ -727,15 +735,7 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
         continue;
       }
       // No name yet: a guessed name must agree with the name in his profile, when there is one.
-      if (!item.selfStated) {
-        if (profileName === undefined) {
-          const { rows: pr } = await pool.query(
-            `SELECT up.display_name FROM conversations c LEFT JOIN user_profile up ON up.user_id = c.user_id WHERE c.id = $1`,
-            [conversationId]).catch(() => ({ rows: [] }));
-          profileName = pr[0]?.display_name || null;
-        }
-        if (profileName && profileName.toLowerCase() !== newName.toLowerCase()) continue;
-      }
+      if (!item.selfStated && profileName && !known) continue;
     }
 
     const { rows: existing } = await pool.query(

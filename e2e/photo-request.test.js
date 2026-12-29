@@ -186,6 +186,34 @@ test('his name is remembered from a bare answer', () => {
   expect(nameFromAnswer('What are you up to?', 'Dan')).toBe(null);
 });
 
+test('a greeting in his language never becomes his name (#2286)', () => {
+  const { nameFromAnswer, nameSheTookUp, detectDisplayName, nameFromFact } = require('../server/src/memory');
+  const { notAName } = require('../server/src/not-a-name');
+  const ask = "So… what's your name?";
+  for (const w of ['Merhaba', 'مرحبا', 'مرحباً', 'السلام', 'أهلا', 'هاي', 'こんにちは', 'Hola', 'holaaa', 'Ciao', 'Salut', 'Coucou', 'Hallo', 'Hej', 'Привет', 'привеееет', 'Olá', 'Oi', '안녕', '안녕하세요', '你好',
+    'はい', 'Sí', 'Да', 'Heyyy', 'heyy', 'Yo', 'Cześć', 'Szia', 'Γειά', 'שלום', 'Namaste', 'Salam', 'Ola', 'Grüezi', 'Xin', 'español', 'عربي', 'русский', 'more', 'pic', 'wrong', 'yours', 'Merci', 'Yesss']) {
+    expect(notAName(w), w).toBe(true);
+    expect(nameFromAnswer(ask, w), w).toBe(null);
+    expect(nameSheTookUp(w, `${w}. nice to meet you`), w).toBe(null);
+  }
+  for (const w of ['Dan', 'Мария', 'محمد', 'José', 'Анна', 'Lee', 'Emma', 'Will', 'Mark', 'Hallie', 'Ali', '田中', '지민', 'علي', 'Ayşe', 'Oliver', 'Ciara', 'Noah', 'Bella', 'Max', 'Heidi', 'Jaap', 'Aaron', 'Cam']) {
+    expect(nameFromAnswer(ask, w), w).toBe(w);
+    expect(nameSheTookUp(w, `${w}. nice to meet you`), w).toBe(w);
+  }
+  // a word that is also a name counts when he introduces himself
+  expect(nameFromAnswer(ask, "I'm Ola")).toBe('Ola');
+  expect(nameFromAnswer(ask, 'my name is Salam')).toBe('Salam');
+  expect(nameFromAnswer(ask, "I'm good")).toBe(null);
+  expect(nameFromAnswer(ask, 'hey, hola')).toBe(null);
+  const say = (role, content, n = 1) => detectDisplayName(Array(n).fill({ role, content }), 'Lily')?.name ?? null;
+  expect(say('assistant', 'Hey Hola, come here', 3)).toBe(null);
+  expect(say('assistant', 'Hey Dan, come here', 3)).toBe('Dan');
+  expect(say('user', 'my name is Ola')).toBe('Ola');
+  expect(say('user', 'call me King')).toBe('King');
+  expect(say('user', 'call me Whatever you want')).toBe(null);
+  expect(nameFromFact("User's name is Мария")).toBe('Мария');
+});
+
 test('a skirt has one colour in her words and in the photo', () => {
   const { photoClothesNote } = require('../server/src/photo-request');
   for (const level of [0, 1]) {
