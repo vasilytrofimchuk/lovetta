@@ -12,8 +12,9 @@ export function AiConsentText() {
         <li><b className="text-brand-text">OpenRouter</b> and the companies that run the AI model for it (Alibaba Cloud, DeepInfra, Parasail): your messages and recent chat, what she remembers about you, to write her replies.</li>
         <li><b className="text-brand-text">fal.ai</b>: descriptions of the photos and videos you ask for and the text she says aloud (voiced by ElevenLabs), to make her pictures and voice.</li>
         <li><b className="text-brand-text">OpenAI</b>: your voice messages, to turn them into text, and chat text for safety checks.</li>
+        <li><b className="text-brand-text">Anthropic</b> (Claude): what you write to support, to help us answer, and some conversations and pictures, to find and fix problems.</li>
       </ul>
-      <p>Your email and account details are not sent. You can turn this off any time in Profile. <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-brand-accent underline">Privacy Policy</a></p>
+      <p>Your email and account details are not sent for replies, pictures or voice. You can turn this off any time in Profile. <a href="/privacy.html" target="_blank" rel="noreferrer" className="text-brand-accent underline">Privacy Policy</a></p>
     </div>
   );
 }
