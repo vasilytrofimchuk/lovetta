@@ -66,7 +66,7 @@ const SCARLETT_SOUL = "She's a painter with a messy studio and a loud laugh. Tea
 const SETS = {
   main: [
     ['Design Your\nDream AI Girlfriend', s => s.gallery()],
-    ['Unlimited Chat\n& AI Selfies', s => s.chat('Emma')],
+    ['Unlimited Chat,\nPlus AI Selfies', s => s.chat('Emma')],
     ['Someone To\nCome Home To', s => s.chat('Jade')],
     ['Unique AI Soul\n& Personality', s => s.profile('Isabella')],
     ['AI Companions\nFor Every Mood', s => s.home()]],

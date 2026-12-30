@@ -39,8 +39,8 @@ export const IOS_TIP_PRODUCT_IDS = Object.values(IOS_TIP_PRODUCTS)
 
 // Fallback prices when offerings API is unavailable
 export const FALLBACK_SUBSCRIPTION_PRICES = {
-  monthly: { priceString: '$19.99', price: 19.99, productId: 'lovetta_monthly' },
-  yearly: { priceString: '$99.99', price: 99.99, productId: 'lovetta_yearly' },
+  monthly: { priceString: '$19.99', price: 19.99, currency: 'USD', productId: 'lovetta_monthly' },
+  yearly: { priceString: '$99.99', price: 99.99, currency: 'USD', productId: 'lovetta_yearly' },
 }
 
 export const FALLBACK_TIP_AMOUNTS = [
@@ -49,6 +49,16 @@ export const FALLBACK_TIP_AMOUNTS = [
   { amount: 49.99, priceString: '$49.99', productId: 'lovetta_tip_4999' },
   { amount: 99.99, priceString: '$99.99', productId: 'lovetta_tip_9999' },
 ]
+
+/** The yearly plan's price for a month: the store's own line, else counted in the store's currency; '' when it named none. */
+export function monthOfYear(plan) {
+  if (plan?.perMonthString) return plan.perMonthString
+  const amount = plan?.price / 12
+  if (!plan?.currency || !Number.isFinite(amount)) return ''
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: plan.currency, ...(amount >= 1000 ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}) }).format(amount)
+  } catch { return '' }
+}
 
 let _offeringsCache = null
 
@@ -74,6 +84,8 @@ export async function getSubscriptionOfferings() {
       package: pkg,
       priceString: pkg.product?.priceString || pkg.product?.price_string,
       price: pkg.product?.price,
+      currency: pkg.product?.currencyCode,
+      perMonthString: pkg.product?.pricePerMonthString,
       productId: baseProductId(pkg.product?.identifier),
     } : null
 

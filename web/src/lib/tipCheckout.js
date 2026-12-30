@@ -24,6 +24,9 @@ export const TIP_AMOUNTS = [
   { amount: 99.99, rcProductId: IOS_TIP_PRODUCTS[9999] },
 ]
 
+/** Four gifts in a row, or two when a local price is too long for a quarter of the row (#2629). */
+export const tipColumns = (tips) => (tips.some((t) => (t.priceString || '').length > 6) ? 'grid-cols-2' : 'grid-cols-4')
+
 export async function getTipAmountsWithPrices() {
   const tipOfferings = await getTipOfferings()
   if (!tipOfferings?.length) return TIP_AMOUNTS

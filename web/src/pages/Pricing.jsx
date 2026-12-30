@@ -158,7 +158,7 @@ export default function Pricing() {
               <h3 className="font-semibold text-brand-text">Monthly</h3>
               <span className="text-brand-accent font-bold text-lg">$19.99/mo</span>
             </div>
-            <p className="text-sm text-brand-muted mb-4">Unlimited conversations, images, girlfriends</p>
+            <p className="text-sm text-brand-muted mb-4">Unlimited messages, plus photos & voice · up to 10 girlfriends</p>
             <button onClick={() => handleSubscribe('monthly')} disabled={!!loading}
               className="w-full py-2.5 rounded-lg bg-brand-accent text-white font-semibold hover:bg-brand-accent-hover transition-colors disabled:opacity-50">
               {loading === 'monthly' ? 'Redirecting...' : 'Subscribe · $19.99/mo'}

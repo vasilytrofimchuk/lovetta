@@ -14,7 +14,7 @@ Unchanged: app name, subtitle, keywords, screenshots (see the note at the end).
 *(editable any time without review — safe to paste immediately)*
 
 ```
-Subscription required. Create your AI girlfriend — custom look, voice and personality. Unlimited chat, selfies and voice messages from day one.
+Subscription required. Create your AI girlfriend — custom look, voice and personality. Unlimited chat, plus selfies and voice messages.
 ```
 
 ---

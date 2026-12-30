@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../Toast';
 import api, { getErrorMessage } from '../../lib/api';
-import { TIP_AMOUNTS, getTipAmountsWithPrices, startTipCheckout } from '../../lib/tipCheckout';
+import { TIP_AMOUNTS, getTipAmountsWithPrices, startTipCheckout, tipColumns } from '../../lib/tipCheckout';
 import { isAppStore } from '../../lib/platform';
 import { VOICES } from '../../lib/voices';
 import useVoicePreview from '../../hooks/useVoicePreview';
@@ -328,7 +328,7 @@ export default function CompanionSheet({ companion, onClose, onReport, onUpdate,
               Show {companion.name} some love
             </p>
           </div>
-          <div className="grid grid-cols-4 gap-2">
+          <div className={`grid ${tipColumns(tipAmounts)} gap-2`}>
             {tipAmounts.map(({ amount, priceString }) => (
               <button
                 key={amount}
