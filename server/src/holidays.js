@@ -173,7 +173,7 @@ async function holidayPicture(pool, avatarUrl, { now = new Date() } = {}) {
   if (!holiday || !avatarUrl || !(await settingOn(pool, 'holiday_live'))) return null;
   const { rows: [media] } = await pool.query(
     `SELECT cm.media_url, cm.caption FROM companion_media cm JOIN user_companions uc ON uc.id = cm.companion_id
-      WHERE uc.avatar_url = $1 AND cm.holiday = $2 AND cm.content_level <= 0
+      WHERE uc.avatar_url = $1 AND cm.holiday = $2 AND cm.content_level IS NOT NULL AND ${require('./wardrobe').fileFitsSql('cm', 0)}
       ORDER BY cm.holiday_scene LIMIT 1`, [avatarUrl, holiday.key]);
   return media || null;
 }

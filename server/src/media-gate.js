@@ -5,6 +5,7 @@
  */
 const { getPool } = require('./db');
 const { checkMedia, describePortrait, sees } = require('./media-check');
+const { fileFits, outfitSql } = require('./wardrobe');
 
 let checker = checkMedia;
 /** Tests replace the checker; null puts the real one back. */
@@ -62,7 +63,7 @@ function broken(err) {
 async function verdict(url, type = 'image', pool = getPool(), { companionId = null } = {}) {
   if (!url) return null;
   if (off() || !/^https?:\/\//.test(url)) return { ok: true, reasons: [], level: null };
-  const { rows: [known] } = await pool.query('SELECT ok, reasons, level FROM media_checks WHERE url = $1', [url]);
+  const { rows: [known] } = await pool.query('SELECT ok, reasons, level, outfit FROM media_checks WHERE url = $1', [url]);
   if (known) return known;
   const reference = await portraitOf(pool, url, companionId);
   const hair = reference ? (await portraitLook(reference, pool))?.hair : null;
@@ -91,25 +92,25 @@ async function portraitOf(pool, url, companionId) {
   return girl?.avatar_url && girl.avatar_url !== url && /^https?:/.test(girl.avatar_url) ? girl.avatar_url : null;
 }
 
-async function record(pool, url, type, { ok, reasons, level, box }) {
+async function record(pool, url, type, { ok, reasons, level, box, outfit = null }) {
   await pool.query(
-    `INSERT INTO media_checks (url, media_type, ok, reasons, level, face_box) VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (url) DO UPDATE SET ok = $3, reasons = $4, level = $5, face_box = $6, checked_at = NOW()`,
-    [url, type, ok, reasons, level, box]);
+    `INSERT INTO media_checks (url, media_type, ok, reasons, level, face_box, outfit) VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (url) DO UPDATE SET ok = $3, reasons = $4, level = $5, face_box = $6, outfit = COALESCE($7, media_checks.outfit), checked_at = NOW()`,
+    [url, type, ok, reasons, level, box, outfit]);
   // The library's level is what every query filters on: failed files go to 9, and a passed one is
   // never rated milder than what was actually seen in it.
   await pool.query(
-    'UPDATE companion_media SET content_level = CASE WHEN $2 THEN GREATEST(COALESCE(content_level, 0), $3::int) ELSE 9 END WHERE media_url = $1 AND ($3::int IS NOT NULL OR NOT $2::boolean)',
-    [url, ok, level]);
+    `UPDATE companion_media SET content_level = CASE WHEN $2 THEN GREATEST(COALESCE(content_level, 0), $3::int) ELSE 9 END, outfit = ${outfitSql('COALESCE($4::text, outfit)', 'prompt')} WHERE media_url = $1 AND ($3::int IS NOT NULL OR NOT $2::boolean)`,
+    [url, ok, level, outfit]);
   // A girl's own copy of the clip is what her chat and card play; the file itself stays filed.
   if (!ok && type === 'video') await pool.query('UPDATE user_companions SET video_url = NULL WHERE video_url = $1', [url]);
   if (!ok) console.warn(`[media-check] held back (${reasons.join(',')}): ${url}`);
 }
 
-/** `maxLevel`: the first look may rate a file higher than the library did, so the store's limit is applied again here. */
+/** `maxLevel` — a limit of wardrobe.js: the first look may see more than the library knew, so it is applied again here. */
 const passed = async (url, type, pool, maxLevel = 9) => {
   const v = await verdict(url, type, pool);
-  return v?.ok === true && (v.level ?? 0) <= maxLevel;
+  return v?.ok === true && fileFits(maxLevel, v);
 };
 
 /** The first of these library rows that passes; at most `tries` are looked at. */

@@ -205,6 +205,7 @@ test('she is told what the photo will show before she answers', () => {
   }
   expect(photoClothesNote('', 1)).toContain('ordinary clothes');
   expect(photoClothesNote('You in lingerie', 2)).toBe('');
+  expect(photoClothesNote('no clothes at all', 2)).toContain('you are wearing');
   // A pose or a part of her keeps the outfit, and the little excuse is not repeated.
   expect(closestOutfit('You in lingerie — Same outfit stand up', 0)).toBe(closestOutfit('You in lingerie', 0));
   expect(align('You in lingerie', 'x', 0).closest).toBe(true);
@@ -308,7 +309,8 @@ test('a scene the level never shows is not sent to the photo model as written (#
     for (const scene of ladder) expect(scene).not.toMatch(/topless|nude|naked/i);
     expect(ladder[0]).toMatch(/roses/);
   }
-  expect(imagePromptLadder('in a red bikini on the beach', 1)[0]).toBe('in a red bikini on the beach');
+  const { limitFrom } = require('../server/src/wardrobe');
+  expect(imagePromptLadder('in a red bikini on the beach', limitFrom({ short: true, swim: true }))[0]).toBe('in a red bikini on the beach');
   expect(imagePromptLadder('in a red bikini on the beach', 0).join(' ')).not.toMatch(/bikini/i);
   expect(imagePromptLadder('undressed, wearing nothing, by the window', 1).join(' ')).not.toMatch(/undressed|wearing nothing/i);
 });
@@ -384,4 +386,42 @@ test('a girl cannot be changed into a minor later (#2068)', async ({ request }) 
     expect((await patch({ communicationStyle: 'talks like a schoolgirl' })).status()).toBe(400);
     expect((await patch({ backstory: 'She is 26 years old and 5 foot 6' })).status()).toBe(200);
   } finally { await pool.end(); }
+});
+
+test('each kind of clothes has its own switch: a swimsuit yes, lingerie no (#2397)', () => {
+  const { limitFrom, fileFits, fileFitsSql } = require('../server/src/wardrobe');
+  const { photoClothesNote } = require('../server/src/photo-request');
+  const { imagePromptLadder } = require('../server/src/ai');
+  const iphone = limitFrom({ short: true, swim: true });
+  const android = limitFrom();
+  const shown = (ask, limit) => {
+    const { description, closest } = align(ask, 'smiling, looking at camera', limit, 'g1');
+    return { first: imagePromptLadder(description, limit)[0], closest };
+  };
+  expect(shown('show me a bikini', iphone)).toMatchObject({ closest: false, first: expect.stringContaining('bikini') });
+  expect(photoClothesNote('show me a bikini', iphone, 'g1')).toContain('bikini');
+  expect(shown('in a red swimsuit', iphone).first).toContain('red one-piece swimsuit');
+  expect(shown('mini skirt', iphone)).toMatchObject({ closest: false, first: expect.stringContaining('mini skirt') });
+  for (const ask of ['You in lingerie', 'topless', 'bikini without the top', 'just a towel']) {
+    for (const limit of [iphone, android]) {
+      const { first, closest } = shown(ask, limit);
+      expect(first, ask).not.toMatch(/lingerie|topless|towel|bikini/);
+      expect(closest, ask).toBe(true);
+    }
+  }
+  for (const ask of ['show me a bikini', 'mini skirt', 'denim shorts', 'crop top', 'short dress']) {
+    expect(shown(ask, android).first, ask).not.toMatch(/bikini|mini|short|crop/);
+  }
+  // A swimsuit the photo model refuses becomes a whole other outfit.
+  expect(imagePromptLadder('wearing a white bikini, on the beach', iphone)[1]).not.toMatch(/bikini|a white,/);
+
+  expect(fileFits(iphone, { level: 1, outfit: 'swim' })).toBe(true);
+  expect(fileFits(iphone, { level: 1, outfit: 'lingerie' })).toBe(false);
+  expect(fileFits(iphone, { level: 2, outfit: 'short' })).toBe(false);
+  expect(fileFits(android, { level: 0, outfit: 'short' })).toBe(false);
+  expect(fileFits(android, { level: 0, outfit: 'plain' })).toBe(true);
+  // Nobody read its clothes yet: rated 1 it may be a swimsuit, so it waits where that is off.
+  expect(fileFits(iphone, { level: 1, outfit: null })).toBe(true);
+  expect(fileFits(limitFrom({ short: true }), { level: 1, outfit: null })).toBe(false);
+  expect(fileFitsSql('cm', iphone)).not.toMatch(/lingerie|nude/);
 });

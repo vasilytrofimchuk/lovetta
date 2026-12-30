@@ -24,7 +24,7 @@ async function runHolidayMail({ now = new Date(), send, limit = PER_HOUR } = {})
        JOIN LATERAL (
          SELECT uc.id, uc.name, cm.media_url FROM user_companions uc
            JOIN user_companions same ON same.avatar_url = uc.avatar_url
-           JOIN companion_media cm ON cm.companion_id = same.id AND cm.holiday = $1 AND cm.content_level <= 0
+           JOIN companion_media cm ON cm.companion_id = same.id AND cm.holiday = $1 AND cm.content_level IS NOT NULL AND ${require('./wardrobe').fileFitsSql('cm', 0)}
           WHERE uc.user_id = u.id AND uc.is_active
           ORDER BY uc.created_at DESC, cm.holiday_scene LIMIT 1
        ) g ON TRUE

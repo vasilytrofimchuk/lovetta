@@ -5,7 +5,7 @@
 const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
-const { requestPlatform, getTextLevel, getImageLevel } = require('./content-levels');
+const { requestPlatform, getTextLevel, getPlatformPhotoLimit } = require('./content-levels');
 const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
@@ -134,7 +134,7 @@ router.get('/preferences', authenticate, async (req, res) => {
     // Untouched means on: he gets the platform's own level and may lower it himself (#1802).
     // Where the platform allows only the mildest level (Google Play) the switch has nothing to do.
     const platform = await requestPlatform(req, req.userId);
-    const matureAvailable = (await getTextLevel(platform)) > 0 || (await getImageLevel(platform)) > 0;
+    const matureAvailable = (await getTextLevel(platform)) > 0 || (await getPlatformPhotoLimit(platform)).level > 0;
 
     res.json({
       notify_new_messages: rows[0]?.notify_new_messages ?? true,

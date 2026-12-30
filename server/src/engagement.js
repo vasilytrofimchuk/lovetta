@@ -476,11 +476,11 @@ Reply with the message only, no asterisks.`, [],
 
 async function makeGiftPhoto(girl, { userId, platform }) {
   const ai = require('./ai');
-  const { getEffectiveImageLevel } = require('./content-levels');
+  const { getPhotoLimit } = require('./content-levels');
   const result = await ai.generateCharacterImage(girl.avatar_url, GIFT_PHOTO_SCENE, { userId, companionId: girl.id, platform });
   await require('./library').addToLibrary(getPool(), {
     companionId: girl.id, url: result.url, type: 'image', prompt: GIFT_PHOTO_SCENE, tags: ['dress', 'elegant'],
-    cost: result.cost || 0, level: await getEffectiveImageLevel(platform, userId),
+    cost: result.cost || 0, level: (await getPhotoLimit(platform, userId)).level,
   });
   return result.url;
 }

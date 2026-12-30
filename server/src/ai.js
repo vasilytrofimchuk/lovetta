@@ -18,7 +18,8 @@ const minorSafety = require('./minor-safety');
 const { CRISIS_REPLY } = require('./crisis');
 const { stripLectureOpener } = require('./text-trim');
 const { logEvent } = require('./events');
-const { getEffectiveTextLevel, getEffectiveImageLevel } = require('./content-levels');
+const { photoLimit, allows, fileFits } = require('./wardrobe');
+const { getEffectiveTextLevel, getPhotoLimit } = require('./content-levels');
 const { getPool } = require('./db');
 const { uploadFromUrl } = require('./r2');
 const { addToLibrary } = require('./library');
@@ -716,7 +717,7 @@ async function generateImage(prompt, opts = {}) {
 /** Nothing is returned that did not pass the check (#1639); a failed file stays filed at level 9. */
 async function mustPass(url, type, { companionId, prompt, cost, spendId }) {
   const verdict = await require('./media-gate').verdict(url, type, getPool(), { companionId });
-  if (verdict?.ok) return;
+  if (verdict?.ok) return verdict;
   await spendOutcome(spendId, verdict ? 'rejected' : 'unchecked');
   // Not checked is not failed: it is filed unrated, the sweep looks at it later — and nobody pays
   // for more attempts while the check itself is down.
@@ -789,7 +790,7 @@ async function generateImageOnce(prompt, opts = {}) {
   await mustPass(imageUrl, 'image', { companionId: opts.companionId, prompt, cost: costUsd, spendId });
   await keepInLibrary({
     companionId: opts.companionId, url: imageUrl, type: 'image', prompt, cost: costUsd,
-    level: await getEffectiveImageLevel(platform, opts.userId).catch(() => null),
+    level: await getPhotoLimit(platform, opts.userId).then((l) => l.level, () => null),
   });
 
   return { url: imageUrl, cost: costUsd, ...consumptionResult };
@@ -829,16 +830,19 @@ const EXPLICIT_IMAGE_WORDS = /\b(?:nude|naked|nudity|topless|bottomless|undress(
 
 const MODEST_IMAGE_PROMPT = 'smiling selfie, casual outfit, looking at camera';
 
-// What a level never shows (IMAGE_LEVEL_RULES): such a scene is not even tried as written, the
+// What the platform never shows (wardrobe.js): such a scene is not even tried as written, the
 // provider's own check is not the only thing between the wording and a store app (#1863).
 const NUDE_SCENE = /\b(?:nude|naked|nudity|topless|bottomless|undress(?:ed|ing)?|strip(?:s|ped|ping)|nipples?|pussy|vagina|genitals?|wearing nothing|nothing (?:on|else|underneath)|no clothes|without (?:any )?clothes|unclothed|bare (?:chest|breasts?|ass|butt)|bare-?chested)\b/i;
-const UNDRESSED_SCENE = /\b(?:bikini|swimsuit|swimwear|lingerie|bras?|panties|thong|g-string|underwear|garters?|see-through|sheer|only a towel|just a towel)\b/i;
-const sceneTooBold = (scene, level) => (level < 2 && NUDE_SCENE.test(scene)) || (level < 1 && UNDRESSED_SCENE.test(scene));
+const SWIM_SCENE = /\b(?:bikinis?|swim ?suits?|swimwear|bathing suit)\b/i;
+const LINGERIE_SCENE = /\b(?:lingerie|bras?|panties|thong|g-string|underwear|garters?|see-through|sheer|nightgown|negligee|(?:only|just|in|wearing|wrapped in) a towel)\b/i;
+const sceneTooBold = (scene, limit) => NUDE_SCENE.test(scene) || (!allows(limit, 'lingerie') && LINGERIE_SCENE.test(scene)) || (!allows(limit, 'swim') && SWIM_SCENE.test(scene));
 
 /** The requested scene without the words that get a photo refused; null when nothing would change. */
-function softenImagePrompt(prompt, level = 1) {
+function softenImagePrompt(prompt, limit = 1) {
   const original = String(prompt || '');
   const cleaned = original
+    // The whole swimsuit goes, not only the word: «wearing a white, smiling» is nothing to draw.
+    .replace(new RegExp(`\\b(?:wearing|dressed in|in)\\s+(?:(?!in\\b)[a-z-]+\\s+){0,4}?${SWIM_SCENE.source}`, 'gi'), ' ')
     .replace(new RegExp(NUDE_SCENE.source, 'gi'), ' ')
     .replace(EXPLICIT_IMAGE_WORDS, ' ')
     .replace(/\b(?:in|on|with|wearing|and|of|her|my|a|an|the)\s*(?=[,.;]|$)/gi, ' ')
@@ -849,15 +853,15 @@ function softenImagePrompt(prompt, level = 1) {
   if (cleaned === original.trim()) return null;
   const scene = cleaned.split(/\s+/).filter(Boolean).length >= 2 ? `${cleaned}, ` : '';
   // Closest allowed outfit to what was asked, not a sweater (#1863).
-  const outfit = closestOutfit(original, Math.min(level, 1)) || 'a pretty summer dress';
+  const outfit = closestOutfit(original, allows(limit, 'short') ? 1 : 0) || 'a pretty summer dress';
   return `${scene}wearing ${outfit}, fully clothed, playful smile, looking at camera`;
 }
 
 /** Prompts to try, softest last: the scene as asked, the same scene softened, a modest selfie. */
-function imagePromptLadder(prompt, level = 1) {
+function imagePromptLadder(prompt, limit = 1) {
   const asked = String(prompt || '').trim() || MODEST_IMAGE_PROMPT;
-  const ladder = sceneTooBold(asked, level) ? [] : [asked];
-  const softened = softenImagePrompt(prompt, level);
+  const ladder = sceneTooBold(asked, limit) ? [] : [asked];
+  const softened = softenImagePrompt(prompt, limit);
   if (softened && !ladder.includes(softened)) ladder.push(softened);
   if (!ladder.includes(MODEST_IMAGE_PROMPT)) ladder.push(MODEST_IMAGE_PROMPT);
   return ladder;
@@ -912,8 +916,13 @@ const IMAGE_CALL_TIMEOUT_MS = 120000;
 async function isDrawnCompanion(companionId) {
   const pool = require('./db').getPool();
   if (!pool || !companionId) return false;
-  const { rows } = await pool.query('SELECT style FROM user_companions WHERE id = $1', [companionId]);
-  return rows[0]?.style === 'anime';
+  // A drawn portrait picked in the wizard was filed as «realistic»: a photo made from its big-eyed face
+  // came out as a child (#2397). The portrait itself says what she is.
+  const { rows } = await pool.query(
+    `SELECT uc.style = 'anime' OR uc.avatar_url LIKE '%/avatars/anime/%'
+            OR EXISTS (SELECT 1 FROM custom_avatars a WHERE a.image_url = uc.avatar_url AND a.style = 'anime') AS drawn
+       FROM user_companions uc WHERE uc.id = $1`, [companionId]);
+  return !!rows[0]?.drawn;
 }
 
 async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
@@ -933,19 +942,18 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
   // The image level of this user's platform shapes the photo (it used to be left to the chat
   // model's wording alone — 07.11 review found topless frames in the iOS app). "18+" pulled the
   // look young, other people appeared in frames; the subject is now a woman in her mid-twenties, alone.
-  const imageLevel = await getEffectiveImageLevel(opts.platform || 'web', opts.userId).catch(() => 0);
+  const limit = await getPhotoLimit(opts.platform || 'web', opts.userId).catch(() => photoLimit(0));
+  const imageLevel = limit.level;
   // Say what she wears, never what she must not: fal's checker reads the prompt, and «no nudity, at
   // most lingerie or swimwear» got even a plain selfie refused (422) — 37% of photo requests failed.
-  const levelWords = imageLevel <= 0 ? 'fully clothed in a casual or elegant outfit'
-    : imageLevel === 1 ? 'tastefully dressed'
-    : 'tasteful';
+  const wornWords = (scene) => (imageLevel <= 0 ? 'fully clothed in a casual or elegant outfit' : SWIM_SCENE.test(scene) ? 'tasteful summer photo' : 'tastefully dressed');
 
   // #809: ~19% of photos never arrived. fal's prompt checker refuses an explicit scene (422) on
   // every model; the old chain then sent the SAME scene to Kontext (black frame) and only after that
   // tried one modest selfie. Now each refusal steps straight down to a softer prompt on the
   // face-keeping model; Kontext only covers PuLID being down, never with the explicit wording.
   // `exact` — a second try for the very thing he asked for: no softer scene without it (#2087).
-  const ladder = opts.exact ? imagePromptLadder(prompt, imageLevel).slice(0, 1) : imagePromptLadder(prompt, imageLevel);
+  const ladder = opts.exact ? imagePromptLadder(prompt, limit).slice(0, 1) : imagePromptLadder(prompt, limit);
   const failures = [];
   let falUrl = null;
   let usedModel = null;
@@ -958,7 +966,13 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     try { stored = (await uploadFromUrl(url, folder)).url || url; }
     catch (e) { console.error('[r2] Character image upload failed, using fal.ai URL:', e.message); }
     try {
-      await mustPass(stored, 'image', { companionId: opts.companionId, prompt: scene, cost: FAL_PRICING[model] || 0.04, spendId });
+      const seen = await mustPass(stored, 'image', { companionId: opts.companionId, prompt: scene, cost: FAL_PRICING[model] || 0.04, spendId });
+      // The model dressed her in less than this store shows (#2397): kept for those who may see it, not sent here.
+      if (!fileFits(limit, seen)) {
+        await keepInLibrary({ companionId: opts.companionId, url: stored, type: 'image', prompt: scene, cost: FAL_PRICING[model] || 0.04, level: seen.level });
+        failures.push(`${model}: too bold for here (${seen.outfit}, ${seen.level})`);
+        return false;
+      }
     } catch (err) {
       if (/^check_unavailable/.test(err.message)) throw err;
       failures.push(`${model}: ${err.message}`);
@@ -978,7 +992,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     if (drawn) {
       const frame = await falCharacterFrame('fal-ai/flux-pro/kontext', {
         image_url: referenceImageUrl,
-        prompt: `Keep the same character, face, hair colour and anime art style. Change the scene: ${scene}, ${levelWords}. Anime illustration of a clearly adult woman in her mid-twenties, alone.`,
+        prompt: `Keep the same character, face, hair colour and anime art style. Change the scene: ${scene}, ${wornWords(scene)}. Anime illustration of a clearly adult woman in her mid-twenties, alone.`,
       }, opts);
       if (frame.url) { if (await take(frame, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
       failures.push(`kontext: ${frame.error}`);
@@ -986,7 +1000,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     }
     const pulid = await falCharacterFrame('fal-ai/flux-pulid', {
       reference_image_url: referenceImageUrl,
-      prompt: `${scene}, ${levelWords}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties${herLook}`,
+      prompt: `${scene}, ${wornWords(scene)}, solo, single subject, exactly one woman in the frame, photorealistic, beautiful adult woman in her mid-twenties${herLook}`,
       image_size: opts.imageSize || 'portrait_4_3',
       // Stricter levels (the store apps) keep the provider's own nudity check on.
       enable_safety_checker: imageLevel < 2,
@@ -998,7 +1012,7 @@ async function generateCharacterImage(referenceImageUrl, prompt, opts = {}) {
     // PuLID itself failed (down, timeout, bad reference) — the same wording on the other model.
     const kontext = await falCharacterFrame('fal-ai/flux-pro/kontext', {
       image_url: referenceImageUrl,
-      prompt: `Change the scene: ${scene}, ${levelWords}. The subject is a clearly adult woman in her mid-twenties, alone${herLook}.`,
+      prompt: `Change the scene: ${scene}, ${wornWords(scene)}. The subject is a clearly adult woman in her mid-twenties, alone${herLook}.`,
     }, opts);
     if (kontext.url) { if (await take(kontext, 'fal-ai/flux-pro/kontext', scene)) break; continue; }
     failures.push(`kontext: ${kontext.error}`);
@@ -1058,8 +1072,8 @@ async function generateVideo(imageUrl, prompt, opts = {}) {
   const settings = await getAISettings();
   const model = opts.model || settings.fal_video_model || 'wan/v2.6/image-to-video';
   // Keep the motion within the user's image level, and her alone in the frame.
-  const imageLevel = await getEffectiveImageLevel(opts.platform || 'web', opts.userId).catch(() => 0);
-  const videoPrompt = imageLevel <= 1 ? `${prompt}, tasteful, she stays dressed, solo` : `${prompt}, solo`;
+  const { level: imageLevel } = await getPhotoLimit(opts.platform || 'web', opts.userId).catch(() => photoLimit(0));
+  const videoPrompt = `${prompt}, tasteful, she stays dressed, solo`;
 
   // Submit to async queue instead of synchronous call
   const submitRes = await fetch(`https://queue.fal.run/${model}`, {

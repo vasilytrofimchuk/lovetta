@@ -5,6 +5,8 @@
  * Nothing is ever deleted from it.
  */
 
+const { outfitSql } = require('./wardrobe');
+
 async function addToLibrary(pool, { companionId, url, type, prompt = '', tags = [], cost = 0, level = null, sourceImageId = null }) {
   if (!pool || !companionId || !url) return null;
   const { rows: [known] } = await pool.query(
@@ -26,7 +28,8 @@ async function addToLibrary(pool, { companionId, url, type, prompt = '', tags = 
 /** What the check saw outranks what the caller assumed about the file (#1639). */
 async function ruled(pool, url, id) {
   await pool.query(
-    `UPDATE companion_media m SET content_level = CASE WHEN k.ok THEN GREATEST(COALESCE(m.content_level, 0), COALESCE(k.level, 0)) ELSE 9 END
+    `UPDATE companion_media m SET content_level = CASE WHEN k.ok THEN GREATEST(COALESCE(m.content_level, 0), COALESCE(k.level, 0)) ELSE 9 END,
+            outfit = ${outfitSql('COALESCE(k.outfit, m.outfit)', 'm.prompt')}
        FROM media_checks k WHERE m.id = $1 AND k.url = $2 AND (k.level IS NOT NULL OR NOT k.ok)`, [id, url]);
   return id;
 }

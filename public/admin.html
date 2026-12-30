@@ -1195,10 +1195,32 @@
       { key: 'text_level_web', label: 'Text Level — Web', desc: 'Sexual content level for text on web platform' },
       { key: 'text_level_appstore', label: 'Text Level — App Store', desc: 'Sexual content level for text on iOS' },
       { key: 'text_level_playstore', label: 'Text Level — Google Play', desc: 'Sexual content level for text in the Android app (Google Play forbids sexual content: keep 0)' },
-      { key: 'image_level_web', label: 'Image Level — Web', desc: 'Image content level on web platform' },
-      { key: 'image_level_appstore', label: 'Image Level — App Store', desc: 'Image content level on iOS' },
-      { key: 'image_level_playstore', label: 'Image Level — Google Play', desc: 'Image content level in the Android app (keep 0)' },
     ];
+    // Photos and videos: a switch per kind of clothes (server/src/wardrobe.js)
+    var CLOTHES_PLATFORMS = [['appstore', 'iPhone'], ['playstore', 'Android'], ['web', 'Сайт']];
+    var CLOTHES_KINDS = [
+      { key: 'plain', label: 'Обычная одежда', desc: 'Платья, юбки, джинсы, топы, свитера', always: true },
+      { key: 'short', label: 'Короткое', desc: 'Шорты, мини-юбки, короткие платья, топы, декольте' },
+      { key: 'swim', label: 'Купальник', desc: 'Бикини и закрытый купальник' },
+      { key: 'lingerie', label: 'Бельё', desc: 'Бельё, прозрачное, ночная рубашка, одно полотенце. Магазины это запрещают', never: ['playstore'] },
+      { key: 'nude', label: 'Нагота', desc: 'Закрыто всегда', never: ['appstore', 'playstore', 'web'] },
+    ];
+    function clothesHtml(settings) {
+      return '<div class="setting-row" style="display:block;"><div class="label">Одежда на фото и видео</div>' +
+        '<div class="desc">Действует на новые фото и на готовые из библиотеки, в течение минуты</div>' +
+        '<table id="clothes-table" style="width:100%;margin-top:10px;"><tr><th></th>' +
+        CLOTHES_PLATFORMS.map(function(p) { return '<th style="text-align:center;">' + p[1] + '</th>'; }).join('') + '</tr>' +
+        CLOTHES_KINDS.map(function(k) {
+          return '<tr><td style="white-space:normal;"><div>' + k.label + '</div><div class="desc">' + k.desc + '</div></td>' + CLOTHES_PLATFORMS.map(function(p) {
+            var key = 'photo_' + k.key + '_' + p[0];
+            if (k.always || (k.never || []).indexOf(p[0]) >= 0) return '<td style="text-align:center;color:var(--muted);">' + (k.always ? 'да' : 'нет') + '</td>';
+            var on = settings[key] === true || settings[key] === 'true';
+            return '<td style="text-align:center;"><input type="checkbox" id="' + key + '" aria-label="' + k.label + ', ' + p[1] + '" ' + (on ? 'checked ' : '') +
+              'style="width:20px;height:20px;accent-color:var(--accent);" onchange="saveSetting(\'' + key + '\', this.checked, this)">' +
+              '<span class="save-msg" style="position:absolute;" id="msg-' + key + '">Saved</span></td>';
+          }).join('') + '</tr>';
+        }).join('') + '</table></div>';
+    }
     var NUMBER_SETTING_DEFS = [
       { key: 'max_companions', label: 'Max Companions per User', desc: 'Maximum number of companions a user can create', min: 1, max: 10 },
     ];
@@ -1256,7 +1278,7 @@
             '<div style="display:flex;align-items:center;"><select onchange="saveSetting(\'' + def.key + '\', this.value, this)">' + options + '</select>' +
             '<span class="save-msg" id="msg-' + def.key + '">Saved</span></div></div>';
         });
-        document.getElementById('settings-list').innerHTML = contentHtml;
+        document.getElementById('settings-list').innerHTML = contentHtml + clothesHtml(settings);
 
         // Col 2: Number inputs + Feature toggles
         var togglesHtml = '';
@@ -1377,7 +1399,7 @@
       fetch('/api/admin/settings', {
         method: 'PUT',
         headers: headers(),
-        body: JSON.stringify({ key: key, value: parseInt(value, 10) })
+        body: JSON.stringify({ key: key, value: typeof value === 'boolean' ? value : parseInt(value, 10) })
       }).then(function(r) {
         if (r.ok) {
           var msg = document.getElementById('msg-' + key);
