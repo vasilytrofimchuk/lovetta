@@ -87,8 +87,8 @@ export default function Login() {
 
   return (
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
-      <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-        <div data-testid="auth-form-shell" className="app-auth-shell">
+      <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+        <div data-testid="auth-form-shell" className="app-auth-shell m-auto">
           <div className="text-center mb-8">
             <img src={logoSrc} alt="Lovetta" className="h-12 mx-auto mb-4" />
             <h1 className="text-2xl font-bold">Welcome back</h1>
