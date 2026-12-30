@@ -12,6 +12,7 @@ import {
   getRevenueCatErrorMessage,
   getSubscriptionOfferings,
   FALLBACK_SUBSCRIPTION_PRICES,
+  monthOfYear,
   IOS_SUBSCRIPTION_PRODUCT_IDS,
   IOS_SUBSCRIPTION_PRODUCTS,
   isProduct,
@@ -135,7 +136,10 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
   const sub = (plan) => offerings?.[plan] || FALLBACK_SUBSCRIPTION_PRICES[plan]
   const monthlyPrice = sub('monthly')?.price || 19.99
   const yearlyPrice = sub('yearly')?.price || 99.99
-  const yearlyPerMonth = (yearlyPrice / 12).toFixed(2)
+  const yearlyPerMonth = monthOfYear(sub('yearly'))
+  // «Rp 1.599.000,00» does not fit where «$99.99» does: both cards take the size the longer price needs (#2629).
+  const longest = Math.max(...['monthly', 'yearly'].map((plan) => (sub(plan)?.priceString || '').length))
+  const priceSize = longest > 13 ? 'text-sm' : longest > 10 ? 'text-lg' : longest > 7 ? 'text-2xl' : 'text-3xl'
   const savingsPercent = Math.round((1 - yearlyPrice / 12 / monthlyPrice) * 100)
 
   const handleSubscribe = async (plan) => {
@@ -368,7 +372,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
               : 'border-brand-border'
           }`} />
           <div className="text-[0.75rem] text-brand-muted uppercase tracking-wide font-semibold mb-1">Monthly</div>
-          <div className="text-3xl font-extrabold text-brand-text leading-tight">{sub('monthly')?.priceString || '$19.99'}</div>
+          <div className={`${priceSize} whitespace-nowrap font-extrabold text-brand-text leading-tight`}>{sub('monthly')?.priceString || '$19.99'}</div>
           <div className="text-[0.78rem] text-brand-text-secondary mt-0.5">per month</div>
         </button>
 
@@ -389,9 +393,9 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
               : 'border-brand-border'
           }`} />
           <div className="text-[0.75rem] text-brand-muted uppercase tracking-wide font-semibold mb-1">Yearly</div>
-          <div className="text-3xl font-extrabold text-brand-text leading-tight">{sub('yearly')?.priceString || '$99.99'}</div>
+          <div className={`${priceSize} whitespace-nowrap font-extrabold text-brand-text leading-tight`}>{sub('yearly')?.priceString || '$99.99'}</div>
           <div className="text-[0.78rem] text-brand-text-secondary mt-0.5">per year</div>
-          <div className="text-[0.7rem] text-green-400 font-semibold mt-1.5">${yearlyPerMonth}/mo — save {savingsPercent}%</div>
+          <div className="text-[0.7rem] text-green-400 font-semibold mt-1.5">{yearlyPerMonth ? `${yearlyPerMonth}/mo — ` : ''}save {savingsPercent}%</div>
         </button>
       </div>
 

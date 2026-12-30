@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../Toast';
 import { formatActions } from './MessageBubble';
-import { TIP_AMOUNTS, getTipAmountsWithPrices, startTipCheckout } from '../../lib/tipCheckout';
+import { TIP_AMOUNTS, getTipAmountsWithPrices, startTipCheckout, tipColumns } from '../../lib/tipCheckout';
 import { isAppStore } from '../../lib/platform';
 import { getErrorMessage } from '../../lib/api';
 
@@ -58,7 +58,7 @@ export default function TipPromoMessage({ message, companionId, onDismiss, onTip
             {message.valuePrompt?.cta || 'Unlock Premium'}
           </button>
         ) : (
-          <div className="mt-2 grid grid-cols-4 gap-1.5">
+          <div className={`mt-2 grid ${tipColumns(tipAmounts)} gap-1.5`}>
             {tipAmounts.map(({ amount, priceString }) => (
             <button
               key={amount}
