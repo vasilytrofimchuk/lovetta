@@ -26,8 +26,8 @@ export default function ForgotPassword() {
 
   return (
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
-      <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-        <div className="app-auth-shell">
+      <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+        <div className="app-auth-shell m-auto">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold">Reset password</h1>
             <p className="text-brand-text-secondary mt-1">We'll send you a reset link</p>
