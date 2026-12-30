@@ -952,6 +952,7 @@ router.get('/users', async (req, res) => {
     }
 
     const countQuery = `SELECT COUNT(*) AS total FROM users u ${where}`;
+    // The page is picked first: joining before LIMIT counted all users for every page, 40+ s in production (#2323).
     const dataQuery = `
       SELECT u.id, u.email, u.display_name, u.auth_provider, u.country, u.city,
              u.device_type, u.user_agent, u.created_at, u.last_activity,
@@ -962,7 +963,9 @@ router.get('/users', async (req, res) => {
              ref.email AS referrer_email,
              s.plan AS sub_plan, s.status AS sub_status,
              cc.companion_count, mc.message_count
-      FROM users u
+      FROM (SELECT * FROM users u ${where}
+            ORDER BY u.created_at DESC, u.id
+            LIMIT $${params.length + 1} OFFSET $${params.length + 2}) u
       LEFT JOIN users ref ON ref.id = u.referred_by
       LEFT JOIN LATERAL (
         SELECT utm_source, utm_medium, utm_campaign FROM visitors
@@ -978,9 +981,7 @@ router.get('/users', async (req, res) => {
         SELECT COUNT(*)::int AS message_count FROM messages m
         JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = u.id
       ) mc ON true
-      ${where}
-      ORDER BY u.created_at DESC
-      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+      ORDER BY u.created_at DESC, u.id`;
 
     const [countResult, dataResult] = await Promise.all([
       pool.query(countQuery, params),
