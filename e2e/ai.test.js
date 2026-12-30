@@ -15,6 +15,40 @@ const { test, expect } = require('@playwright/test');
 const { BASE, adminHeaders, createTestUser } = require('./helpers');
 
 // ============================================================
+// Notification text ends on a whole word (#2510)
+// ============================================================
+
+test.describe('brief — text of a notification', () => {
+  const { brief } = require('../server/src/push');
+
+  test('short text stays, line breaks become spaces', () => {
+    expect(brief('Hey you')).toBe('Hey you');
+    expect(brief(' one\n\ntwo ')).toBe('one two');
+    expect(brief('')).toBe('');
+    expect(brief('a'.repeat(100))).toBe('a'.repeat(100));
+  });
+
+  test('long text ends with a whole word', () => {
+    const text = 'Thanks for writing to us, we looked into it, and the photo she sent you yesterday is now back in your chat, please open it again and tell us.';
+    for (let max = 30; max < text.length; max++) {
+      const out = brief(text, max);
+      expect(out.length).toBeLessThanOrEqual(max + 1);
+      expect(out.endsWith('…')).toBe(true);
+      const kept = out.slice(0, -1);
+      expect(text.startsWith(kept)).toBe(true);
+      expect(text[kept.length]).toMatch(/[\s,]/);
+      expect(kept).not.toMatch(/[\s,]$/);
+    }
+  });
+
+  test('text without spaces is cut by length, an emoji is never split', () => {
+    expect(brief('愛'.repeat(150))).toBe(`${'愛'.repeat(100)}…`);
+    expect(brief(`Hi ${'愛'.repeat(150)}`).length).toBe(101);
+    expect(brief('👩‍❤️‍👨'.repeat(30))).toBe(`${'👩‍❤️‍👨'.repeat(12)}…`);
+  });
+});
+
+// ============================================================
 // Age Guard — response scanning
 // ============================================================
 

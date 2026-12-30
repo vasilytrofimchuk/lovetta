@@ -167,12 +167,12 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
 }
 
 async function deliverNotifications(pool, userId, girl, text) {
-  const { sendPushNotification } = require('./push');
+  const { sendPushNotification, brief } = require('./push');
   const { sendCompanionEmail } = require('./email');
   const { isCompanionEmailDeliverable } = require('./email-deliverability');
   sendPushNotification(userId, {
     title: girl.name,
-    body: text.replace(/^\*[^*]+\*\s*/, '').slice(0, 100),
+    body: brief(text.replace(/^\*[^*]+\*\s*/, '')),
     url: `/my/chat/${girl.companion_id}`,
   }).catch(() => {});
 
