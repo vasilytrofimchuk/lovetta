@@ -2,7 +2,7 @@
 // Store screenshots in the original App Store style (preset «elegant» of appstore_editor.html): real app screens
 // from the stand, framed and captioned. Needs a running stand (scripts/stand.sh up).
 //   DATABASE_URL=<stand db> STAND_URL=http://127.0.0.1:<port> node scripts/store-shots.js [outDir] [set]
-// set: main (the store page, default) or a personal page — create, roleplay, selfies, anime.
+// set: main (the store page, default) or a personal page — create, stories, selfies, anime.
 // → <outDir>/ios1..N.png (1320×2868), play1..N.png (1080×1920). Uploads nothing.
 const fs = require('fs'), path = require('path'), http = require('http');
 const { Client } = require('pg');
@@ -68,15 +68,15 @@ const SETS = {
     ['Design Your\nDream AI Girlfriend', s => s.gallery()],
     ['Unlimited Chat\n& AI Selfies', s => s.chat('Emma')],
     ['Someone To\nCome Home To', s => s.chat('Jade')],
-    ['Unique AI Soul\n& Roleplay', s => s.profile('Isabella')],
+    ['Unique AI Soul\n& Personality', s => s.profile('Isabella')],
     ['AI Companions\nFor Every Mood', s => s.home()]],
   create: [
     ['Create Your Own\nAI Girlfriend', s => s.creator()],
     ['Choose Her Voice\n& Personality', s => s.creator(true)],
     ['Then\nMeet Her', s => s.chat('Scarlett')],
     ['Or Pick\nA Ready Soul', s => s.gallery()]],
-  roleplay: [
-    ['Roleplay\nAny Story', s => s.chat('Zara')],
+  stories: [
+    ['Step Into\nAny Story', s => s.chat('Zara')],
     ['You Set\nThe Scene', s => s.chat('Isabella')],
     ['Every Soul Has\nA Character', s => s.profile('Zara')],
     ['A Different Story\nIn Every Chat', s => s.home()]],
@@ -89,7 +89,7 @@ const SETS = {
     ['Your Anime\nAI Girlfriend', s => s.gallery('Anime')],
     ['Chat & Selfies\nIn Anime Style', s => s.chat('Rei')],
     ["She's There\nEvery Evening", s => s.chat('Yuki')],
-    ['Unique AI Soul\n& Roleplay', s => s.profile('Rei')]],
+    ['Unique AI Soul\n& Personality', s => s.profile('Rei')]],
 };
 const SET = SETS[process.argv[3] || 'main'];
 if (!SET) { console.error('set: ' + Object.keys(SETS).join(', ')); process.exit(1); }

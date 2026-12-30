@@ -615,7 +615,7 @@ export default function Profile() {
             <div className="pr-4">
               <p className="text-sm text-brand-text">Actions in messages</p>
               <p className="text-xs text-brand-muted mt-0.5">
-                Show roleplay actions like *smiles softly* in messages
+                Show actions like *smiles softly* in messages
               </p>
             </div>
             <button

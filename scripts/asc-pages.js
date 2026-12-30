@@ -7,8 +7,9 @@
 const crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const KEY = 'N8F7ND6K6D', ISS = 'c4ffe75b-490f-40ce-813d-84050f986c54', APP = '6760726614', TYPE = 'APP_IPHONE_67';
 const PAGES = [
-  { dir: 'create', name: 'Create Your Own', keywords: ['create girlfriend'], promo: 'Design her yourself: her look, her name, her voice and personality. Then start talking. Subscription required.' },
-  { dir: 'roleplay', name: 'Roleplay and Chat', keywords: ['roleplay', 'chat'], promo: 'Set the scene and play any story with an AI girlfriend who has a character of her own. Subscription required.' },
+  // No «roleplay» in any store text, name or caption: Apple refused 1.2 for it (guideline 1.1, 30.12.2026, #1587)
+  { dir: 'create', name: 'Create Your Own', keywords: ['create'], promo: 'Design her yourself: her look, her name, her voice and personality. Then start talking. Subscription required.' },
+  { dir: 'stories', name: 'Stories and Chat', keywords: ['story', 'chat'], promo: 'Set the scene and share any story with an AI girlfriend who has a character of her own. Subscription required.' },
   { dir: 'selfies', name: 'Selfies and Voice', keywords: ['voice'], promo: 'Ask her for a selfie, get a new photo every day and hear her voice in the chat. Subscription required.' },
   { dir: 'anime', name: 'Anime Girlfriend', keywords: [], promo: 'Your anime AI girlfriend: chat, selfies and stories in anime style, or design your own. Subscription required.' },
 ];
