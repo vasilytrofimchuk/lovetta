@@ -262,10 +262,10 @@ const PAYERS_SQL = `
      AND ($1::uuid IS NULL OR u.id = $1)`;
 
 async function notify(pool, row, girl, text, image) {
-  const { sendPushNotification } = require('./push');
+  const { sendPushNotification, brief } = require('./push');
   sendPushNotification(row.user_id, {
     title: girl.name,
-    body: text.slice(0, 100),
+    body: brief(text),
     url: `/my/chat/${girl.id}`,
     // Only for the store apps, whose photo levels are fit for a lock screen.
     image: platformOfDevice(row.device_type) !== 'web' ? image || undefined : undefined,

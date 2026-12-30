@@ -18,6 +18,23 @@ if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
 }
 
 /**
+ * A message shortened for a notification: whole words, then «…» (tracker #2510). Text without spaces
+ * (Japanese) or with one endless word is cut by length, never through an emoji.
+ */
+function brief(text, max = 100) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const space = s.lastIndexOf(' ', max);
+  let cut = '';
+  if (space >= max * 0.6) cut = s.slice(0, space);
+  else for (const { segment } of new Intl.Segmenter().segment(s)) {
+    if (cut.length + segment.length > max) break;
+    cut += segment;
+  }
+  return `${cut.replace(/[\s,;:(–—-]+$/, '')}…`;
+}
+
+/**
  * Send push notification to all subscriptions for a user.
  * Sends both web push (VAPID) and native iOS push (APNs).
  * Removes expired/invalid subscriptions automatically.
@@ -78,4 +95,4 @@ function getVapidPublicKey() {
   return VAPID_PUBLIC_KEY || null;
 }
 
-module.exports = { sendPushNotification, getVapidPublicKey };
+module.exports = { sendPushNotification, brief, getVapidPublicKey };

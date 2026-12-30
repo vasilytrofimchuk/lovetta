@@ -4,6 +4,8 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-jwt-secret-000';
 process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'test-refresh-secret-000';
 
 const { test, expect } = require('@playwright/test');
+// Another file in the same worker may have reloaded ai.js: then the chat holds one copy and the stubs below go to another.
+for (const path of Object.keys(require.cache)) if (path.includes('/server/src/')) delete require.cache[path];
 const { createTestUser } = require('./helpers');
 const { getPool } = require('../server/src/db');
 const ai = require('../server/src/ai');

@@ -66,8 +66,8 @@ async function levelFor(user) {
 }
 
 async function pushHer(userId, girl, text, image) {
-  const { sendPushNotification } = require('./push');
-  await Promise.resolve(sendPushNotification(userId, { title: girl.name, body: text.slice(0, 100), url: `/my/chat/${girl.id}`, image })).catch(() => {});
+  const { sendPushNotification, brief } = require('./push');
+  await Promise.resolve(sendPushNotification(userId, { title: girl.name, body: brief(text), url: `/my/chat/${girl.id}`, image })).catch(() => {});
 }
 
 /**

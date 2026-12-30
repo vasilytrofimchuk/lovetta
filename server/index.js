@@ -195,7 +195,8 @@ app.post('/api/support-reply-webhook', async (req, res) => {
     await pool.query(`INSERT INTO support_messages (chat_id, content, sender_type) VALUES ($1, $2, 'admin')`, [parseInt(chatId, 10), content.trim()]);
     await pool.query(`UPDATE support_chats SET status = 'waiting', unread_by_admin = 0, unread_by_user = unread_by_user + 1, updated_at = NOW() WHERE id = $1`, [parseInt(chatId, 10)]);
     // Brings them back where they allowed notifications; a failure never loses the message
-    require('./src/push').sendPushNotification(chats[0].user_id, { title: 'Lovetta team', body: content.trim().slice(0, 140), url: '/my/support' })
+    const { sendPushNotification, brief } = require('./src/push');
+    sendPushNotification(chats[0].user_id, { title: 'Lovetta team', body: brief(content, 140), url: '/my/support' })
       .catch((e) => console.warn('[support-webhook] push:', e.message));
     res.json({ ok: true });
   } catch (err) { console.error('[support-webhook] error:', err.message); res.status(500).json({ error: err.message }); }
