@@ -2039,6 +2039,11 @@ const MIGRATIONS = [
     name: 'v112_visitors_ip_index',
     sql: 'CREATE INDEX IF NOT EXISTS idx_visitors_ip ON visitors(ip_address, created_at)',
   },
+  {
+    // What is being photographed, so that a restart in the middle can take it again (#2615). Empty once it is done.
+    name: 'v113_media_request',
+    sql: 'ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_request JSONB',
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

@@ -655,6 +655,9 @@ const MEDIA_PROMISE_RES = [
   new RegExp(`\\b(?:here['’]?s|here is|here are|sending|sent|uploading|uploaded|attaching|attached|snapping|taking)\\b[^.!?\\n]{0,40}?\\b${MEDIA_NOUN}\\b`, 'i'),
   // "sending it now", "uploading the first one—right now"
   /\b(?:sending|uploading|snapping)\s+(?:(?:it|them)\s+(?:to\s+)?you\s+|you\s+)?(?:it|this|that|one|them|the (?:first|next|last|new) one|something|a little something)\b[^.!?\n]{0,25}?\b(?:right now|now|right away|in a sec(?:ond)?)\b/i,
+  // «caught me in my favorite little black dress after dinner», «okay, I'll give you a peek» (#2612)
+  /(?:^|[—–:-]\s*|\.\.\.\s*)caught me (?:in my|in a|right (?:after|before)|just (?:after|before|out)|fresh)\b/i,
+  /\bi(?:['’]ll| will)? give you a (?:little |quick |tiny )?(?:peek|look)\b/i,
 ];
 const MEDIA_PROMISE_NEGATION_RE = /\b(?:can['’]?t|cannot|won['’]?t|not|never|don['’]?t|wish|later|tomorrow|maybe|if you|would you|want me to|should i|shall i|do you want|you send|send me)\b|\byou(?:['’]re| are)? (?:sent|send|sending|uploaded)\b/i;
 

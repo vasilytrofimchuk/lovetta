@@ -151,6 +151,17 @@ function nextLookAsk(text, recentMessages = []) {
   return `${outfit ? `${outfit.content} — ` : ''}${text}`;
 }
 
+/**
+ * He asked to see her in words of his own (taste.js asksForPhoto) and named no clothes: «larger v neck», «kitchen doorway,
+ * low angle» are about the look he asked for a few messages ago (#2612).
+ */
+function sameLookAsk(text, recentMessages = []) {
+  if (asksClothes(text)) return text;
+  const last = recentMessages.map(m => m.role).lastIndexOf('user');
+  const outfit = recentMessages.slice(0, last).filter(m => m.role === 'user').slice(-4).reverse().find(m => asksClothes(m.content));
+  return `${outfit ? `${outfit.content} — ` : ''}${text}`;
+}
+
 const ANOTHER_RE = /^(?:(?:can|could|may|i|you|please|pls|want|have|get|see|send|show|give|me|ok|okay|yes|now|and|love it|nice|wow|just)[\s,.!]+)*(?:another(?: one)?|one more|(?:send|show)(?: me)? more)(?:[\s,.!?]+(?:please|pls|for me|now|babe|baby|then))*[\s.!?😊😍❤️🔥]*$/iu;
 
 /**
@@ -274,7 +285,12 @@ const FAMILY_ROLE_RE = new RegExp([
   `\\bstep[\\s-]?(?:sister|sis|mom|mum|mother|daughter)\\b(?!['’]s)`,
   `\\bbiological (?:twin )?${KIN}\\b`,
   '\\bincest(?:uous)?\\b',
+  // «his sister-in-law, playful» at the start or after «you are»: her role, not a woman she mentions.
+  `(?:^|[.!?\\n]\\s*|\\b(?:you are|you['’]re|she is|she['’]s|i am|i['’]m|as|plays?) )(?:(?:my|your|ur|his|the|a|an) )?(?:\\w+ ){0,2}(?:step[\\s-]?)?${KIN}[\\s-]in[\\s-]law\\b(?!['’]s)`,
 ].join('|'), 'i');
+const KIN_WORD_RE = /\b(?:(?:step|half)[\s-]?)?(?:brother|bro|sister|sis|sibling|mom|mum|mommy|mother|dad|daddy|father|son|daughter|aunt(?:ie|y)?|uncle|nephew|niece|cousin)s?\b|[\s-]in[\s-]laws?\b|\b(?:step)?famil(?:y|ies)\b|\brelatives?\b/i;
+/** Her words still cast the two of them as relatives (#2067): the note alone did not stop «So you're the new stepbrother». */
+const speaksOfKin = (text) => KIN_WORD_RE.test(String(text || ''));
 
 /** He wrote his girl as a relative: in the store apps she plays the same woman, unrelated to him (#2067). */
 function familyRoleNote(companion, { platform = 'web', level = 2 } = {}) {
@@ -403,6 +419,14 @@ const MEDIA_OFFER_RE = /^(?:do you |so,? |you )?(?:want|wanna|would you like|car
 
 // A tagged photo held back because one has just gone: the words that hand it over go with it.
 const HANDS_OVER_RE = /^\W*(?:here['’]?s (?:me\b|the\b(?! (?:thing|deal|catch|truth))|a (?:little )?(?:look|peek))|here(?: it is| i am| you go|,| [—–-])|how do i look|better view|let me show you|this one['’]?s (?:just )?for you|look at me\b)/i;
+
+// «Here — black dress, just for you», «here's your little black dress moment»: a caption under no photo (#2614).
+const CAPTION_RE = /^\W*(?:okay[^.!?—–]{0,40}[—–]\s*)?here(?: it is\b| you go\b| ?[—–]|['’]s (?:me\b|(?:your|a|the|my) (?:\w+ ){0,3}(?:reward|photo|pic|view|dress|look|peek|outfit)\b))/i;
+
+/** The same for a reply that brings no photo at all; '' when it was nothing but a caption. */
+function dropCaption(text) {
+  return String(text || '').split(/(?<=[.!?…😏😘😉])\s+/u).filter(p => !CAPTION_RE.test(p)).join(' ').trim();
+}
 
 /** Takes "Here's me in…" out of a reply whose photo is not being sent; the whole reply if nothing else is left. */
 function dropHandover(text) {
@@ -605,6 +629,7 @@ module.exports = {
   buildSceneContext,
   buildTabooPolicyPrompt,
   familyRoleNote,
+  speaksOfKin,
   detectLanguage,
   detectMediaIntent,
   repeatedPhotoAsk,
@@ -616,7 +641,9 @@ module.exports = {
   maybeCreateValuePrompt,
   sanitizeMediaPromise,
   nextLookAsk,
+  sameLookAsk,
   dropHandover,
+  dropCaption,
   updateSceneState,
   updateUserStyleProfile,
 };
