@@ -182,8 +182,8 @@ export default function Signup() {
   if (step === 1) {
     return (
       <div className="bg-brand-bg" style={{ height: pageHeight }}>
-        <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-          <div data-testid="signup-consent-shell" className="signup-consent-shell">
+        <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+          <div data-testid="signup-consent-shell" className="signup-consent-shell m-auto">
             <div className="text-center mb-5">
               <img src={logoSrc} alt="Lovetta" className="h-12 mx-auto mb-4" />
               <h1 className="text-2xl font-bold text-brand-text">Verify your age</h1>
@@ -273,8 +273,8 @@ export default function Signup() {
 
   return (
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
-      <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-        <div data-testid="auth-form-shell" className="app-auth-shell">
+      <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+        <div data-testid="auth-form-shell" className="app-auth-shell m-auto">
           <div className="text-center mb-8">
             <img src={logoSrc} alt="Lovetta" className="h-12 mx-auto mb-4" />
             <h1 className="text-2xl font-bold">Create account</h1>

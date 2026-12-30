@@ -40,8 +40,8 @@ export default function ResetPassword() {
   if (!token) {
     return (
       <div className="bg-brand-bg" style={{ height: pageHeight }}>
-        <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-          <div className="text-center">
+        <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+          <div className="text-center m-auto">
             <p className="text-brand-error mb-4">Invalid or missing reset token.</p>
             <Link to="/forgot-password" className="text-brand-accent hover:underline">
               Request a new reset link
@@ -54,8 +54,8 @@ export default function ResetPassword() {
 
   return (
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
-      <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-        <div className="app-auth-shell">
+      <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+        <div className="app-auth-shell m-auto">
           <h1 className="text-2xl font-bold text-center mb-8">Set new password</h1>
 
           {done ? (

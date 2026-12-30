@@ -48,8 +48,8 @@ export default function VerifyEmail() {
 
   return (
     <div className="bg-brand-bg" style={{ height: pageHeight }}>
-      <div className="app-scroll-region h-full overflow-y-auto flex items-center justify-center p-4">
-        <div className="app-auth-shell text-center">
+      <div className="app-scroll-region h-full overflow-y-auto flex p-4">
+        <div className="app-auth-shell text-center m-auto">
           {status === 'verifying' && (
             <>
               <div className="w-8 h-8 border-2 border-brand-accent border-t-transparent rounded-full animate-spin mx-auto mb-4" />
