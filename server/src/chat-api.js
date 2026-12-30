@@ -25,7 +25,7 @@ const tasteTest = require('./taste');
 const { claimAnswer } = require('./resend');
 const { asksIfAi, keepHonest, HONEST_NOTE } = require('./honesty');
 const { getRedis } = require('./redis');
-const { sendPushNotification } = require('./push');
+const { sendPushNotification, brief } = require('./push');
 const { reportPayerTrouble } = require('./payer-trouble');
 const { logEvent, hasEvent, EVENT_TYPES } = require('./events');
 const {
@@ -472,7 +472,7 @@ async function maybeNotifyUser(pool, userId, companion, conversationId, messageC
     // Also send web push notification (fire-and-forget)
     sendPushNotification(userId, {
       title: companion.name,
-      body: messageContent.replace(/^\*[^*]+\*\s*/, '').slice(0, 100),
+      body: brief(messageContent.replace(/^\*[^*]+\*\s*/, '')),
       url: `/my/chat/${companion.id}`,
     }).catch(err => console.warn('[push] notification error:', err.message));
   } catch (err) {

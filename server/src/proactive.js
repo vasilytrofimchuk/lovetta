@@ -112,7 +112,7 @@ async function generateReactivationNote(pool, row, { noteNumber = 1, complete = 
 const { truncateNatural } = require('./text-trim');
 const { sendCompanionEmail } = require('./email');
 const { isCompanionEmailDeliverable } = require('./email-deliverability');
-const { sendPushNotification } = require('./push');
+const { sendPushNotification, brief } = require('./push');
 const { getUserSubscription } = require('./billing');
 const { trackConsumption, checkMediaBlocked } = require('./consumption');
 const { logEvent, EVENT_TYPES } = require('./events');
@@ -356,7 +356,7 @@ async function runProactiveMessages() {
         userDailyCounts[row.user_id] = (userDailyCounts[row.user_id] || 0) + 1;
 
         // Deliver notifications (all fire-and-forget)
-        const messagePreview = result.content.replace(/^\*[^*]+\*\s*/, '').slice(0, 100);
+        const messagePreview = brief(result.content.replace(/^\*[^*]+\*\s*/, ''));
 
         // Web push
         sendPushNotification(row.user_id, {
@@ -559,7 +559,7 @@ async function runFreeUserReactivation(pool) {
 
       sendPushNotification(row.user_id, {
         title: row.companion_name,
-        body: content.slice(0, 100),
+        body: brief(content),
         url: `/my/chat/${row.companion_id}`,
       }).catch(() => {});
 
