@@ -454,7 +454,7 @@ export default function Profile() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-brand-muted font-medium">No active plan</p>
-                <p className="text-xs text-brand-text-secondary mt-0.5">Unlimited messages, photos & voice</p>
+                <p className="text-xs text-brand-text-secondary mt-0.5">Unlimited messages, plus photos & voice</p>
               </div>
               <button
                 onClick={() => navigate('/pricing')}
