@@ -64,6 +64,14 @@ async function takeMessage(db, userId, companionId) {
   return t?.used || null;
 }
 
+/** The number of a message he has already spent, when its answer was lost and the app asks for it again (#2134). */
+async function sameMessage(db, userId, companionId) {
+  if (!(await settings(db, userId)).on) return null;
+  const { rows: [t] } = await db.query(
+    "SELECT used FROM taste_test WHERE user_id = $1 AND companion_id = $2 AND variant = 'taste'", [userId, companionId]);
+  return t?.used || null;
+}
+
 /** Her reply never came: the message is his again. */
 async function giveBack(db, userId) {
   await db.query('UPDATE taste_test SET used = GREATEST(used - 1, 0) WHERE user_id = $1', [userId]).catch(() => {});
@@ -117,4 +125,4 @@ const promptFor = ({ n, selfie, asked = false }) => [
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');
 
-module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, giveBack, selfieFor, promptFor, yes, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE };
+module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, sameMessage, giveBack, selfieFor, promptFor, yes, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE };

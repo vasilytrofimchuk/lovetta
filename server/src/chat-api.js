@@ -22,6 +22,7 @@ const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } =
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
+const { claimAnswer } = require('./resend');
 const { asksIfAi, keepHonest, HONEST_NOTE } = require('./honesty');
 const { getRedis } = require('./redis');
 const { sendPushNotification } = require('./push');
@@ -636,18 +637,32 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
   const rawWrite = res.write.bind(res);
   res.write = (...args) => (aborted ? false : rawWrite(...args));
 
+  const { content, resendAfter } = req.body || {};
+  const line = typeof content === 'string' ? content.trim() : '';
+  let claim = null; // this line's turn to be answered (resend.js)
   let taste = null; // which of his messages before the paywall this is (#1772)
   let replied = false;
   try {
+    // Sent again after a lost connection (#2134): what was stored and counted the first time is not counted twice.
+    if (resendAfter !== undefined && line) {
+      const her = await verifyCompanionOwnership(pool, req.params.companionId, req.userId);
+      const talk = her && await getOrCreateConversation(pool, req.userId, her.id);
+      if (talk) claim = await claimAnswer(pool, { table: 'messages', where: 'conversation_id = $1', params: [talk.id] }, line, resendAfter);
+      if (claim?.answered) {
+        res.write(`data: ${JSON.stringify({ type: 'error', code: 'already_answered' })}\n\n`);
+        return res.end();
+      }
+    }
+
     // Check subscription — hard paywall for post-cutover users, legacy free
     // cost caps for grandfathered ones. See checkAccess in consumption.js.
     const sub = await getUserSubscription(req.userId);
     {
       const { blocked, reason, code } = await checkAccess(req.userId, isSubscriptionActive(sub));
-      if (blocked && reason === 'hard_paywall' && String(req.body?.content || '').trim()) {
-        taste = await tasteTest.takeMessage(pool, req.userId, req.params.companionId);
+      if (blocked && reason === 'hard_paywall' && line) {
+        taste = await (claim?.stored ? tasteTest.sameMessage : tasteTest.takeMessage)(pool, req.userId, req.params.companionId);
       }
-      if (blocked && !taste) {
+      if (blocked && !taste && !claim?.stored) {
         logEvent(req.userId, EVENT_TYPES.PAYWALL_BLOCKED, { source: 'chat_message', companion_id: req.params.companionId, reason });
         res.write(`data: ${JSON.stringify({ type: 'error', code, reason })}\n\n`);
         return res.end();
@@ -661,18 +676,19 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
 
     const conversation = await getOrCreateConversation(pool, req.userId, companion.id);
-    const { content } = req.body || {};
-    if (!content || typeof content !== 'string' || !content.trim()) {
+    if (!line) {
       res.write(`data: ${JSON.stringify({ type: 'error', code: 'empty_message' })}\n\n`);
       return res.end();
     }
-    const trimmedContent = content.trim();
+    const trimmedContent = line;
     const analysis = analyzeUserMessage(trimmedContent);
 
     const isFirstMessage = !(await hasEvent(req.userId, EVENT_TYPES.FIRST_MESSAGE_SENT));
 
+    if (!claim) claim = await claimAnswer(pool, { table: 'messages', where: 'conversation_id = $1', params: [conversation.id] }, line);
+
     // Save user message
-    await pool.query(
+    if (!claim.stored) await pool.query(
       `INSERT INTO messages (conversation_id, role, content, language, intent_tags, media_intent)
        VALUES ($1, 'user', $2, $3, $4, $5)`,
       [conversation.id, trimmedContent, analysis.language, analysis.tags, analysis.mediaIntent]
@@ -1086,6 +1102,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
   } finally {
     if (taste && !replied) await tasteTest.giveBack(pool, req.userId);
+    claim?.release();
   }
 
   if (!aborted) res.end();
