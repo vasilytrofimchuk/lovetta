@@ -56,7 +56,7 @@ test('demo: Google Ads compliance settings', async ({ page, request }) => {
 
   // Content levels should be 0 (strict)
   expect(parseInt(settings.text_level_web, 10)).toBe(0);
-  expect(parseInt(settings.image_level_web, 10)).toBe(0);
+  expect(parseInt(settings.text_level_web, 10)).toBe(0);
 
   // Show admin dashboard settings tab
   await page.goto(`${BASE}/admin.html`);

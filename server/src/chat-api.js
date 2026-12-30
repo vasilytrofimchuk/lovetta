@@ -6,7 +6,7 @@
 const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
-const { detectPlatform, getMediaEnabled, getVideoEnabled, getEffectiveImageLevel } = require('./content-levels');
+const { detectPlatform, getMediaEnabled, getVideoEnabled, getPhotoLimit } = require('./content-levels');
 const { alignPhotoRequest, asksClothes, withPlace, photoClothesNote, tooSoonForUnasked } = require('./photo-request');
 const { namedThing, withThing, thingNote } = require('./photo-thing');
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
@@ -243,8 +243,8 @@ function mediaFailureReason(errMsg) {
 async function fitMediaRequest(request, { asked = false, userText = '', spoken = '', recentMessages = [], platform, userId, companionId = '' }) {
   if (!request) return null;
   if (!asked && tooSoonForUnasked(recentMessages)) return null;
-  const level = await getEffectiveImageLevel(platform, userId);
-  const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, level, companionId);
+  const limit = await getPhotoLimit(platform, userId);
+  const { description, closest } = alignPhotoRequest(asked ? userText : '', request.description, limit, companionId);
   // Something particular was expected: he asked in words, or she told him what she has on.
   const named = !!(asked && userText) || asksClothes(spoken);
   // Sandals, toes, hands: in the photo with her face, and looked for in the finished one (#2087).
@@ -778,7 +778,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     }
     const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
     if (mediaEnabled && !taste) {
-      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getEffectiveImageLevel(platform, req.userId), companion.id)
+      systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getPhotoLimit(platform, req.userId), companion.id)
         + (turnAnalysis.mediaIntent === 'image' ? thingNote(namedThing(photoAsk), photoAsk) : '');
     }
 

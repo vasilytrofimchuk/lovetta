@@ -46,23 +46,23 @@ async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], ho
   const { rows } = await pool.query(
     `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags, cm.prompt, cm.holiday FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
-      WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND COALESCE(cm.content_level, 2) <= $3
-        AND ($5::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $5)
+      WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND ${require('./wardrobe').fileFitsSql('cm', level)}
+        AND ($4::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $4)
         -- a video may bring in a second person its source picture did not have: only looked-at ones
         AND (cm.media_type = 'image' OR cm.labeled_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
-                         WHERE c.user_id = $4 AND m.media_url = cm.media_url)
-      ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($6::text[]))) DESC, random()
+                         WHERE c.user_id = $3 AND m.media_url = cm.media_url)
+      ORDER BY cardinality(ARRAY(SELECT unnest(cm.tags) INTERSECT SELECT unnest($5::text[]))) DESC, random()
       LIMIT 200`,
-    [avatarUrl, type, level, userId, holiday, tags]);
+    [avatarUrl, type, userId, holiday, tags]);
   const fits = holiday ? rows : rows.filter((r) => require('./photo-request').fitsUnasked(r, spoken));
   return require('./media-gate').firstPassed(pool, fits.slice(0, 8), level);
 }
 
 async function levelFor(user) {
-  const { getEffectiveImageLevel } = require('./content-levels');
+  const { getPhotoLimit } = require('./content-levels');
   const { platformOfDevice } = require('./engagement');
-  return getEffectiveImageLevel(platformOfDevice(user.device_type), user.user_id);
+  return getPhotoLimit(platformOfDevice(user.device_type), user.user_id);
 }
 
 async function pushHer(userId, girl, text, image) {
@@ -202,9 +202,9 @@ async function milestoneMedia(pool, { userId, conversationId, girl, replyText, s
   if (!step) return null;
   const key = `first:msg${step}`;
   if ((await pool.query('SELECT 1 FROM media_drops WHERE user_id = $1 AND key = $2', [userId, key])).rows.length) return null;
-  const { getEffectiveImageLevel } = require('./content-levels');
+  const { getPhotoLimit } = require('./content-levels');
   const { extractTags } = require('./media-chat');
-  const level = await getEffectiveImageLevel(platform, userId);
+  const level = await getPhotoLimit(platform, userId);
   const type = step === 9 ? 'video' : 'image';
   const tags = extractTags(replyText || '');
   const media = await unseenMedia(pool, { userId, avatarUrl: girl.avatar_url, type, level, tags, spoken: replyText || '' })

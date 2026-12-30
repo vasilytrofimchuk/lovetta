@@ -8,12 +8,11 @@ const { namedThing } = require('./photo-thing');
 const gate = require('./media-gate');
 const { getPool } = require('./db');
 const ai = require('./ai');
-const { getEffectiveImageLevel } = require('./content-levels');
+const { getPhotoLimit } = require('./content-levels');
+const { fileFitsSql, fileFits } = require('./wardrobe');
 const rescue = require('./video-rescue');
 
-// Catalog rows made before content_level was recorded (v71) were mostly made at the web level.
 const { addToLibrary } = require('./library');
-const UNKNOWN_MEDIA_LEVEL = 2;
 
 // -- Tag vocabulary for reuse matching ----------------------------
 
@@ -152,14 +151,14 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 
   // Find all companions that share the same avatar (same base image = same girl)
   // Exclude images already in this user's conversation messages
-  const params = [companionId, type, tags, maxLevel];
+  const params = [companionId, type, tags];
   let userExclude = '';
   if (userId) {
     params.push(userId);
     userExclude = `AND cm.media_url NOT IN (
       SELECT m.media_url FROM messages m
       JOIN conversations c ON c.id = m.conversation_id
-      WHERE c.user_id = $5 AND m.media_url IS NOT NULL
+      WHERE c.user_id = $4 AND m.media_url IS NOT NULL
     )`;
   }
 
@@ -170,7 +169,7 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
      JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
      WHERE uc_self.id = $1 AND cm.media_type = $2 AND cm.tags && $3
-       AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $4
+       AND ${fileFitsSql('cm', maxLevel)}
      ${userExclude}
      ORDER BY overlap DESC, cm.created_at DESC
      LIMIT 60`,
@@ -192,14 +191,14 @@ async function findReusableMedia(pool, companionId, type, tags, userId, maxLevel
 /** Any photo of this girl the viewer may see and has not seen yet — last resort when generation fails. */
 async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags = [], description = '') {
   // Closest to what he asked for first, then the newest (#1863).
-  const params = [companionId, maxLevel, tags];
+  const params = [companionId, tags];
   let userExclude = '';
   if (userId) {
     params.push(userId);
     userExclude = `AND cm.media_url NOT IN (
       SELECT m.media_url FROM messages m
       JOIN conversations c ON c.id = m.conversation_id
-      WHERE c.user_id = $4 AND m.media_url IS NOT NULL
+      WHERE c.user_id = $3 AND m.media_url IS NOT NULL
     )`;
   }
   const { rows } = await pool.query(
@@ -208,9 +207,9 @@ async function findAnyGalleryImage(pool, companionId, userId, maxLevel = 0, tags
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
      JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
      WHERE uc_self.id = $1 AND cm.media_type = 'image'
-       AND COALESCE(cm.content_level, ${UNKNOWN_MEDIA_LEVEL}) <= $2
+       AND ${fileFitsSql('cm', maxLevel)}
      ${userExclude}
-     ORDER BY (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($3::text[])) DESC, cm.created_at DESC
+     ORDER BY (SELECT COUNT(*) FROM unnest(cm.tags) t WHERE t = ANY($2::text[])) DESC, cm.created_at DESC
      LIMIT 200`,
     params
   );
@@ -319,10 +318,11 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   }
 
   // Image level this user may see on this platform (store apps are stricter than the web)
-  const level = await getEffectiveImageLevel(opts.platform || 'web', opts.userId);
+  const limit = await getPhotoLimit(opts.platform || 'web', opts.userId);
+  const { level } = limit;
 
   // Try reuse (exclude images user already has in chat)
-  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, level, description, thing);
+  const existing = await findReusableMedia(pool, companion.id, type, tags, opts.userId, limit, description, thing);
   // A photo she sends unasked (morning note) must not be a bedroom one that happens to share tags.
   if (existing && !(opts.modest && BOLD_RE.test(existing.prompt || ''))) {
     console.log(`[media] reusing existing ${type}: ${existing.media_url} (tags: ${existing.tags})`);
@@ -344,7 +344,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
       // Every rung of the prompt ladder refused (#814): send a ready photo from her gallery
       // instead of a promise that nothing keeps.
       // Most girls have no unseen photo at the store level, so her own portrait is the last resort.
-      const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, description });
+      const spare = await findSparePhoto(pool, companion, opts.userId, limit, { tags, description });
       if (!spare) throw err;
       console.log(`[media] generation failed (${String(err.message).slice(0, 120)}), sending gallery photo ${spare.media_url}`);
       return { url: spare.media_url, type: 'image', reused: true, downgradedFromVideo, substitute: true };
@@ -364,7 +364,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
   if (type === 'video') {
     await rescue.assertAllowedScene(description);
     // Step 1: Find or generate a source image (source images can be reused even if user saw them)
-    let sourceImage = await findReusableMedia(pool, companion.id, 'image', tags, null, level, description);
+    let sourceImage = await findReusableMedia(pool, companion.id, 'image', tags, null, limit, description);
     let sourceImageUrl;
 
     if (sourceImage) {
@@ -386,7 +386,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
         sourceImage = { id };
       } catch (err) {
         if (rescue.MINOR_REFUSAL_RE.test(String(err.message))) throw err;
-        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, any: true, description });
+        const spare = await findSparePhoto(pool, companion, opts.userId, limit, { tags, any: true, description });
         rescue.raise('video-frame', `Для видео не получился исходный кадр (${rescue.failureKind(err)})${spare ? ', взято готовое фото' : ', готового фото нет'}; причина в журнале lovetta.`, 'video source frame is failing');
         if (!spare) throw err;
         sourceImage = spare.id ? spare : null;
@@ -404,7 +404,7 @@ async function generateOrReuseMedia(companion, mediaRequest, opts = {}) {
     if (!videoResult) {
       console.warn(`[media] no video — sending the source photo instead (${description.slice(0, 60)})`);
       if (await alreadySent(pool, opts.userId, sourceImageUrl)) {
-        const spare = await findSparePhoto(pool, companion, opts.userId, level, { tags, description });
+        const spare = await findSparePhoto(pool, companion, opts.userId, limit, { tags, description });
         if (!spare) return { failed: true, reason: 'generation_error' };
         sourceImageUrl = spare.media_url;
       }

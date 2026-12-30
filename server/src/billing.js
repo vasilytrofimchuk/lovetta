@@ -310,29 +310,29 @@ async function greetNewPayer(pool, userId) {
 }
 
 // -- Tip reward image prompts (varied scenes for reward images) ---
-// racy: true — revealing scenes; never used at image level 0 (the store apps).
+// wear — the kind of clothes (wardrobe.js), used only where it is allowed; none means everyday clothes.
 
 const REWARD_PROMPTS = [
-  { prompt: 'woman in elegant lingerie posing on a luxurious bed, soft warm lighting, intimate atmosphere', tags: ['bedroom', 'lingerie', 'bed', 'seductive'], racy: true },
-  { prompt: 'woman in a stylish bikini by a sparkling pool, golden hour sunlight, relaxed pose', tags: ['pool', 'bikini', 'outdoor'], racy: true },
+  { prompt: 'woman in elegant lingerie posing on a luxurious bed, soft warm lighting, intimate atmosphere', tags: ['bedroom', 'lingerie', 'bed', 'seductive'], wear: 'lingerie' },
+  { prompt: 'woman in a stylish bikini by a sparkling pool, golden hour sunlight, relaxed pose', tags: ['pool', 'bikini', 'outdoor'], wear: 'swim' },
   { prompt: 'woman taking a flirty mirror selfie in a fitted dress, playful expression', tags: ['mirror', 'selfie', 'dress', 'flirty'] },
   { prompt: 'woman in silk pajamas on a cozy couch, morning light, holding coffee mug, smiling', tags: ['couch', 'pajamas', 'morning', 'smile'] },
   { prompt: 'woman in a sleek evening dress at a rooftop bar, city lights behind, confident look', tags: ['bar', 'dress', 'evening', 'elegant'] },
   { prompt: 'woman in workout clothes at the gym, sporty and toned, energetic smile', tags: ['gym', 'sporty', 'smile'] },
-  { prompt: 'woman in a towel after a bath, steamy bathroom, shy glance at camera', tags: ['bath', 'towel', 'shy'], racy: true },
-  { prompt: 'woman lying on beach sand in a bikini, waves in background, sun-kissed skin', tags: ['beach', 'bikini', 'outdoor'], racy: true },
-  { prompt: 'woman in oversized shirt in the kitchen, morning sunlight, cooking breakfast', tags: ['kitchen', 'shirt', 'morning', 'casual'] },
-  { prompt: 'woman in lace nightgown sitting by a window, moonlight, dreamy atmosphere', tags: ['nightgown', 'window', 'evening', 'seductive'], racy: true },
+  { prompt: 'woman in a towel after a bath, steamy bathroom, shy glance at camera', tags: ['bath', 'towel', 'shy'], wear: 'lingerie' },
+  { prompt: 'woman lying on beach sand in a bikini, waves in background, sun-kissed skin', tags: ['beach', 'bikini', 'outdoor'], wear: 'swim' },
+  { prompt: 'woman in oversized shirt in the kitchen, morning sunlight, cooking breakfast', tags: ['kitchen', 'shirt', 'morning', 'casual'], wear: 'short' },
+  { prompt: 'woman in lace nightgown sitting by a window, moonlight, dreamy atmosphere', tags: ['nightgown', 'window', 'evening', 'seductive'], wear: 'lingerie' },
   { prompt: 'woman in sundress walking through a garden, flowers around, natural beauty', tags: ['garden', 'dress', 'outdoor', 'elegant'] },
-  { prompt: 'woman in lingerie lying on bed, looking at camera, close-up, seductive smile', tags: ['bed', 'lingerie', 'closeup', 'seductive'], racy: true },
+  { prompt: 'woman in lingerie lying on bed, looking at camera, close-up, seductive smile', tags: ['bed', 'lingerie', 'closeup', 'seductive'], wear: 'lingerie' },
   { prompt: 'woman in casual outfit taking selfie in car, sunglasses, playful wink', tags: ['car', 'selfie', 'casual', 'playful'] },
-  { prompt: 'woman in elegant swimsuit by infinity pool, sunset behind, glamorous', tags: ['pool', 'bikini', 'sunset', 'elegant'], racy: true },
-  { prompt: 'woman stretching in bed wearing just a shirt, lazy morning, messy hair, cute', tags: ['bed', 'shirt', 'morning', 'lazy'] },
-  { prompt: 'woman in cocktail dress at a restaurant, candlelight, romantic setting', tags: ['restaurant', 'dress', 'evening', 'elegant'] },
-  { prompt: 'woman in sporty bikini at the beach, surfboard nearby, confident stance', tags: ['beach', 'bikini', 'sporty', 'confident'], racy: true },
-  { prompt: 'woman in silk robe on bedroom balcony, city view, holding wine glass', tags: ['bedroom', 'elegant', 'evening'], racy: true },
-  { prompt: 'woman in crop top and shorts, mirror selfie, flirty pose, bright room', tags: ['mirror', 'selfie', 'casual', 'flirty'] },
-  { prompt: 'woman in bubble bath, candles around, relaxed and playful expression', tags: ['bath', 'playful', 'seductive'], racy: true },
+  { prompt: 'woman in elegant swimsuit by infinity pool, sunset behind, glamorous', tags: ['pool', 'bikini', 'sunset', 'elegant'], wear: 'swim' },
+  { prompt: 'woman stretching in bed wearing just a shirt, lazy morning, messy hair, cute', tags: ['bed', 'shirt', 'morning', 'lazy'], wear: 'short' },
+  { prompt: 'woman in cocktail dress at a restaurant, candlelight, romantic setting', tags: ['restaurant', 'dress', 'evening', 'elegant'], wear: 'short' },
+  { prompt: 'woman in sporty bikini at the beach, surfboard nearby, confident stance', tags: ['beach', 'bikini', 'sporty', 'confident'], wear: 'swim' },
+  { prompt: 'woman in silk robe on bedroom balcony, city view, holding wine glass', tags: ['bedroom', 'elegant', 'evening'], wear: 'lingerie' },
+  { prompt: 'woman in crop top and shorts, mirror selfie, flirty pose, bright room', tags: ['mirror', 'selfie', 'casual', 'flirty'], wear: 'short' },
+  { prompt: 'woman in bubble bath, candles around, relaxed and playful expression', tags: ['bath', 'playful', 'seductive'], wear: 'lingerie' },
 ];
 
 const REWARD_CAPTIONS = [
@@ -440,10 +440,11 @@ Response format: Always start with a brief action or emotional context in *aster
 
 async function generateTipRewardImages(pool, userId, companionId, count, conversationId, companion) {
   const { generateCharacterImage } = require('./ai');
-  const { platformForUser, getEffectiveImageLevel } = require('./content-levels');
-  // Android sign-ups get the Google Play level; everyone else keeps the web level (as before).
-  const platform = await platformForUser(userId, 'web');
-  const level = await getEffectiveImageLevel(platform, userId);
+  const { getPhotoLimit } = require('./content-levels');
+  const { allows, fileFitsSql } = require('./wardrobe');
+  const { rows: [owner] } = await pool.query('SELECT device_type FROM users WHERE id = $1', [userId]);
+  const platform = require('./engagement').platformOfDevice(owner?.device_type);
+  const limit = await getPhotoLimit(platform, userId);
 
   // Get all media_urls this user has already seen across ALL conversations
   const { rows: seenRows } = await pool.query(
@@ -460,14 +461,14 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
      JOIN user_companions uc_media ON uc_media.id = cm.companion_id
      JOIN user_companions uc_self  ON uc_self.avatar_url = uc_media.avatar_url
      WHERE uc_self.id = $1 AND cm.media_type = 'image'
-       AND COALESCE(cm.content_level, 2) <= $2
+       AND ${fileFitsSql('cm', limit)}
      ORDER BY RANDOM()`,
-    [companionId, level]
+    [companionId]
   );
   const reusableUrls = [];
   for (const { media_url: url, ...row } of unseenCatalog) {
     if (reusableUrls.length >= count) break;
-    if (require('./photo-request').fitsUnasked(row) && !seenUrls.has(url) && await require('./media-gate').passed(url, 'image', pool, level)) reusableUrls.push(url);
+    if (require('./photo-request').fitsUnasked(row) && !seenUrls.has(url) && await require('./media-gate').passed(url, 'image', pool, limit)) reusableUrls.push(url);
   }
 
   // Use reusable images first, generate new for the rest
@@ -475,7 +476,7 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
   const generateCount = count - reusedCount;
 
   // Pick random prompts for new images to generate
-  const shuffledPrompts = REWARD_PROMPTS.filter(p => level > 0 || !p.racy).sort(() => Math.random() - 0.5);
+  const shuffledPrompts = REWARD_PROMPTS.filter(p => allows(limit, p.wear || 'plain')).sort(() => Math.random() - 0.5);
   const promptsToUse = shuffledPrompts.slice(0, generateCount);
 
   // Insert reused image messages
@@ -515,7 +516,7 @@ async function generateTipRewardImages(pool, userId, companionId, count, convers
           // Catalog the image for future reuse
           await require('./library').addToLibrary(pool, {
             companionId: companion.id, url: result.url, type: 'image', prompt: rewardPrompt.prompt,
-            tags: rewardPrompt.tags, cost: result.cost || 0, level,
+            tags: rewardPrompt.tags, cost: result.cost || 0, level: limit.level,
           });
           console.log(`[billing] tip reward image ready for message ${messageId}: ${result.url}`);
         } else {

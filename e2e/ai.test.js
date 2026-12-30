@@ -263,7 +263,7 @@ test.describe('Billing — Google Play product ids', () => {
 // ============================================================
 
 test.describe('Content Levels — rules text', () => {
-  const { TEXT_LEVEL_RULES, IMAGE_LEVEL_RULES } = require('../server/src/content-levels');
+  const { TEXT_LEVEL_RULES, photoRules } = require('../server/src/content-levels');
 
   test('has 4 text levels (0-3)', () => {
     expect(TEXT_LEVEL_RULES[0]).toContain('Light Flirt');
@@ -285,10 +285,11 @@ test.describe('Content Levels — rules text', () => {
   });
 
   test('has 4 image levels (0-3)', () => {
-    expect(IMAGE_LEVEL_RULES[0]).toContain('Fully clothed');
-    expect(IMAGE_LEVEL_RULES[1]).toContain('Suggestive');
-    expect(IMAGE_LEVEL_RULES[2]).toContain('Erotic');
-    expect(IMAGE_LEVEL_RULES[3]).toContain('Maximum erotic');
+    const { limitFrom } = require('../server/src/wardrobe');
+    const [strict, beach] = [photoRules(limitFrom()), photoRules(limitFrom({ short: true, swim: true }))];
+    expect(strict).toMatch(/Never: very short[^.]*swimwear[^.]*lingerie[^.]*nudity/);
+    expect(beach).toMatch(/may wear:[^.]*mini skirts[^.]*bikini/);
+    expect(beach).toMatch(/Never: lingerie[^.]*nudity/);
   });
 });
 
@@ -569,9 +570,12 @@ test.describe('Admin Settings — AI economics', () => {
     expect(settings).toHaveProperty('text_level_web');
     expect(settings).toHaveProperty('text_level_appstore');
     expect(settings).toHaveProperty('text_level_playstore');
-    expect(settings).toHaveProperty('image_level_web');
-    expect(settings).toHaveProperty('image_level_appstore');
-    expect(settings).toHaveProperty('image_level_playstore');
+    // Photos: a switch per kind of clothes instead of one number (#2397).
+    for (const p of ['web', 'appstore']) {
+      expect(settings).toMatchObject({ [`photo_short_${p}`]: true, [`photo_swim_${p}`]: true, [`photo_lingerie_${p}`]: false });
+    }
+    expect(settings).toMatchObject({ photo_short_playstore: false, photo_swim_playstore: false, photo_lingerie_playstore: false });
+    expect(settings).not.toHaveProperty('image_level_web');
   });
 });
 
@@ -1955,10 +1959,10 @@ test.describe('Audit #809 — photo chain steps down to a softer prompt', () => 
     expect(soft).toContain('sunset');
     expect(soft).toContain('fully clothed');
     expect(ai.softenImagePrompt('selfie in the kitchen, smiling')).toBeNull();
+    // No setting lets a nude scene through (#2397).
     const ladder = ai.imagePromptLadder('naked in the shower', 2);
-    expect(ladder).toHaveLength(3);
-    expect(ladder[0]).toBe('naked in the shower');
-    expect(ladder[2]).toMatch(/casual outfit/);
+    expect(ladder.join(' ')).not.toMatch(/naked/);
+    expect(ladder.at(-1)).toMatch(/casual outfit/);
   });
 
   function mockFal(handler) {
@@ -1975,19 +1979,27 @@ test.describe('Audit #809 — photo chain steps down to a softer prompt', () => 
   const refused = () => new Response(JSON.stringify({ detail: [{ type: 'content_policy_violation', msg: 'flagged by a content checker' }] }), { status: 422 });
 
   test('a refused explicit prompt goes straight to the softened prompt on PuLID, never Kontext', async () => {
-    const calls = mockFal((url, body) => (/lingerie/.test(body.prompt) ? refused() : ok('https://fal.media/soft.png')));
-    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'posing in red lingerie on the balcony', {});
+    const calls = mockFal((url, body) => (/bikini/.test(body.prompt) ? refused() : ok('https://fal.media/soft.png')));
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'posing in a red bikini on the balcony', {});
     expect(r.url).toBe('https://fal.media/soft.png');
     expect(r.softened).toBe(true);
     expect(calls.map(c => c.url.includes('pulid'))).toEqual([true, true]);
     expect(calls[1].prompt).toContain('balcony');
   });
 
+  test('lingerie is never even asked of the photo model where its switch is off (#2397)', async () => {
+    const calls = mockFal(() => ok('https://fal.media/dress.png'));
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'posing in red lingerie on the balcony', {});
+    expect(r.softened).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].prompt).not.toMatch(/lingerie/);
+  });
+
   test('black frames step down to the modest selfie', async () => {
     const calls = mockFal((url, body, n) => n < 3
       ? new Response(JSON.stringify({ images: [{ url: 'https://fal.media/black.png' }], has_nsfw_concepts: [true] }), { status: 200 })
       : ok('https://fal.media/modest.png'));
-    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'topless on the beach', {});
+    const r = await ai.generateCharacterImage('https://cdn.test/avatar.jpg', 'in a bikini on the beach', {});
     expect(r.url).toBe('https://fal.media/modest.png');
     expect(calls).toHaveLength(3);
     expect(calls[2].prompt).toMatch(/smiling selfie/);

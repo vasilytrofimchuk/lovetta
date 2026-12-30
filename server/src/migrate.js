@@ -2019,6 +2019,21 @@ const MIGRATIONS = [
         WHERE avatar_url = '${R2}/avatars/adult/a6087b77-2104-4256-93e4-ad127ae3728b.jpg' AND video_url IS NULL;
     `,
   },
+  {
+    // One number per platform could not tell a swimsuit from lingerie (#2397): photos now have a
+    // switch per kind of clothes (wardrobe.js), and every file remembers which kind it shows.
+    name: 'v111_photo_clothes',
+    sql: `
+      ALTER TABLE companion_media ADD COLUMN IF NOT EXISTS outfit TEXT;
+      ALTER TABLE media_checks ADD COLUMN IF NOT EXISTS outfit TEXT;
+      INSERT INTO app_settings (key, value) VALUES
+        ('photo_short_web', 'true'), ('photo_swim_web', 'true'), ('photo_lingerie_web', 'false'),
+        ('photo_short_appstore', 'true'), ('photo_swim_appstore', 'true'), ('photo_lingerie_appstore', 'false'),
+        ('photo_short_playstore', 'false'), ('photo_swim_playstore', 'false'), ('photo_lingerie_playstore', 'false')
+      ON CONFLICT (key) DO NOTHING;
+      DELETE FROM app_settings WHERE key IN ('image_level_web', 'image_level_appstore', 'image_level_playstore');
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

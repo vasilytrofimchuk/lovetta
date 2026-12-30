@@ -59,6 +59,26 @@ test.describe.serial('Media check', () => {
     expect(await gate.portraitLook(url('look-down'), pool, { describe: async () => { throw new Error('check 502'); } })).toBe(null);
   });
 
+  test('lingerie waits in the library, a swimsuit goes out where it is allowed (#2397)', async () => {
+    const { limitFrom } = require('../server/src/wardrobe');
+    expect(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":1,"outfit":"lingerie"}')).toMatchObject({ outfit: 'lingerie', level: 2 });
+    expect(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":1,"outfit":"hat"}').outfit).toBeNull();
+    gate.useChecker(async (u) => ({ ...good, outfit: u.includes('swim') ? 'swim' : u.includes('slip') ? 'lingerie' : 'plain', level: u.includes('plain') ? 0 : 1 }));
+    const names = ['slip', 'swim', 'plain'];
+    for (const n of names) await file(url(n));
+    const rows = names.map((n) => ({ media_url: url(n) }));
+    expect((await gate.firstPassed(pool, rows, limitFrom({ short: true, swim: true }))).media_url).toBe(url('swim'));
+    expect((await gate.firstPassed(pool, rows, limitFrom())).media_url).toBe(url('plain'));
+    const { rows: [kept] } = await pool.query('SELECT outfit FROM companion_media WHERE media_url = $1', [url('slip')]);
+    expect(kept.outfit).toBe('lingerie');
+    expect(parseAnswer('{"others":0,"face":"full","broken":false,"age":26,"level":2,"outfit":"swim"}').level).toBe(1);
+    // The check calls shorts «plain»: the words the photo was made with correct it.
+    await gate.record(pool, url('shorts'), 'image', { ...good, level: 0, outfit: 'plain' });
+    await require('../server/src/library').addToLibrary(pool, { companionId: girl, url: url('shorts'), type: 'image', prompt: 'in denim shorts at home', level: 0 });
+    const { rows: [shorts] } = await pool.query('SELECT outfit FROM companion_media WHERE media_url = $1', [url('shorts')]);
+    expect(shorts.outfit).toBe('short');
+  });
+
   test('a failed file goes to level 9 and the next one is picked', async () => {
     let asked = 0;
     gate.useChecker(async (u) => { asked++; return u.includes('man') ? man : good; });
@@ -160,8 +180,12 @@ test.describe.serial('Media check', () => {
       gate.useChecker(async () => good);
       await ai.generateCharacterImage(url('face'), 'at the beach', { companionId: girl });
       expect(called).toEqual(['fal-ai/flux-pro/kontext']);
+      // The wizard filed some drawn portraits as «realistic»: the portrait decides (#2397).
+      await pool.query(`UPDATE user_companions SET style = 'realistic', avatar_url = $2 WHERE id = $1`, [girl, 'https://cdn.test/avatars/anime/a.jpg']);
+      await ai.generateCharacterImage('https://cdn.test/avatars/anime/a.jpg', 'at the beach', { companionId: girl });
+      expect(called).toEqual(['fal-ai/flux-pro/kontext', 'fal-ai/flux-pro/kontext']);
     } finally {
-      await pool.query(`UPDATE user_companions SET style = 'realistic' WHERE id = $1`, [girl]);
+      await pool.query(`UPDATE user_companions SET style = 'realistic', avatar_url = $2 WHERE id = $1`, [girl, url('face')]);
       global.fetch = realFetch;
       process.env.FAL_KEY = keep || '';
       delete require.cache[aiPath];

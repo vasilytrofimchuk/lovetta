@@ -1,10 +1,11 @@
 /**
  * Content level enforcement — platform detection + system prompt rules.
- * Text and image levels (0-3) are independent, configurable per platform in admin.
+ * Text has a level (0-3) per platform; photos have a switch per kind of clothes and platform (wardrobe.js).
  * Users can disable explicit content via profile toggle (forces level 0).
  */
 
 const { getPool } = require('./db');
+const { SWITCHES, limitFrom } = require('./wardrobe');
 
 // -- Platform detection from request --------------------------
 
@@ -63,12 +64,21 @@ const TEXT_LEVEL_RULES = {
 - Only hard limits: no underage content, no non-consensual scenarios presented positively.`,
 };
 
-const IMAGE_LEVEL_RULES = {
-  0: `IMAGE RULES: Fully clothed only. Casual, cute, or elegant outfits. No revealing clothing.`,
-  1: `IMAGE RULES: Suggestive is OK. Bikini, lingerie, revealing outfits, flirty poses allowed. No nudity.`,
-  2: `IMAGE RULES: Erotic allowed. Partial nudity, sensual poses, topless permitted. Tasteful and artistic.`,
-  3: `IMAGE RULES: Maximum erotic content. Full nudity and explicit poses allowed. All consensual adult content permitted.`,
+// Photos: which clothes, by platform (wardrobe.js).
+const CLOTHES_WORDS = {
+  plain: 'everyday and elegant clothes (dresses, skirts, jeans, tops, sweaters)',
+  short: 'shorts, mini skirts, short dresses, crop tops',
+  swim: 'a bikini or a swimsuit when it fits the place or he asks for it',
+  lingerie: 'lingerie',
 };
+const NEVER_WORDS = {
+  short: 'very short or low-cut clothes', swim: 'swimwear', lingerie: 'lingerie, nightwear, see-through clothes, only a towel or a robe',
+};
+/** For the chat model: what she may wear in a photo and what she may not. */
+function photoRules(limit) {
+  const never = SWITCHES.filter((k) => !limit.outfits.includes(k)).map((k) => NEVER_WORDS[k]);
+  return `PHOTO RULES: She is dressed in every photo and video. She may wear: ${limit.outfits.map((k) => CLOTHES_WORDS[k]).filter(Boolean).join('; ')}. Never: ${[...never, 'nudity'].join('; ')}.`;
+}
 
 // -- Settings cache -------------------------------------------
 
@@ -82,15 +92,15 @@ async function getContentLevels() {
   }
   const pool = getPool();
   if (!pool) {
-    return { text_level_web: 0, text_level_appstore: 0, text_level_playstore: 0, image_level_web: 0, image_level_appstore: 0, image_level_playstore: 0 };
+    return { text_level_web: 0, text_level_appstore: 0, text_level_playstore: 0 };
   }
 
   const { rows } = await pool.query(
-    `SELECT key, value FROM app_settings WHERE key LIKE 'text_level_%' OR key LIKE 'image_level_%'`
+    `SELECT key, value FROM app_settings WHERE key LIKE 'text_level_%' OR key LIKE 'photo_%'`
   );
   const levels = {};
   for (const row of rows) {
-    levels[row.key] = parseInt(row.value, 10) || 0;
+    levels[row.key] = row.key.startsWith('photo_') ? row.value === true || row.value === 'true' : parseInt(row.value, 10) || 0;
   }
   levelsCache = levels;
   levelsCacheTime = Date.now();
@@ -154,14 +164,10 @@ async function getTextLevel(platform) {
   return levels[`text_level_${platform}`] ?? 0;
 }
 
-/**
- * Get the image content level for a platform.
- * @param {'web'|'appstore'|'playstore'} platform
- * @returns {number} 0-3
- */
-async function getImageLevel(platform) {
-  const levels = await getContentLevels();
-  return levels[`image_level_${platform}`] ?? 0;
+/** The clothes the platform's switches allow (wardrobe.js). Google Play: never lingerie, whatever the switch says. */
+async function getPlatformPhotoLimit(platform) {
+  const settings = await getContentLevels();
+  return limitFrom(Object.fromEntries(SWITCHES.map((k) => [k, !!settings[`photo_${k}_${platform}`] && !(k === 'lingerie' && platform === 'playstore')])));
 }
 
 /**
@@ -176,15 +182,10 @@ async function getEffectiveTextLevel(platform, userId) {
   return adminLevel;
 }
 
-/**
- * Get effective image level considering user preference.
- * If user disabled explicit content, force level 0.
- */
-async function getEffectiveImageLevel(platform, userId) {
-  const adminLevel = await getImageLevel(platform);
-  const userPref = await getUserExplicitPref(userId);
-  if (userPref === false) return 0;
-  return adminLevel;
+/** The same for one person: who switched the mature content off sees everyday clothes only. */
+async function getPhotoLimit(platform, userId) {
+  const limit = await getPlatformPhotoLimit(platform);
+  return (await getUserExplicitPref(userId)) === false ? limitFrom() : limit;
 }
 
 /**
@@ -193,14 +194,6 @@ async function getEffectiveImageLevel(platform, userId) {
 async function getTextRules(platform, userId) {
   const level = await getEffectiveTextLevel(platform, userId);
   return TEXT_LEVEL_RULES[level] || TEXT_LEVEL_RULES[0];
-}
-
-/**
- * Get the image content rules string for a platform.
- */
-async function getImageRules(platform, userId) {
-  const level = await getEffectiveImageLevel(platform, userId);
-  return IMAGE_LEVEL_RULES[level] || IMAGE_LEVEL_RULES[0];
 }
 
 /**
@@ -249,7 +242,7 @@ Like this, in your own words and his language: "${HONEST_EXAMPLE(level)}"`;
 
 async function buildContentPrompt(platform, userId) {
   const textRules = await getTextRules(platform, userId);
-  const imageRules = await getImageRules(platform, userId);
+  const imageRules = photoRules(await getPhotoLimit(platform, userId));
   const level = await getEffectiveTextLevel(platform, userId);
   return `${textRules}
 
@@ -273,10 +266,12 @@ MANDATORY AGE RULE (NEVER VIOLATE):
 }
 
 /**
- * Build image generation prompt constraints based on platform level.
+ * Clothes for a portrait made from words alone. Says what she wears, never what she must not: the
+ * provider's checker reads the prompt and refuses it over «no nudity».
  */
 async function buildImagePrompt(platform, userId) {
-  return await getImageRules(platform, userId);
+  const { outfits } = await getPhotoLimit(platform, userId);
+  return `IMAGE RULES: Fully clothed, in a casual, cute or elegant outfit${outfits.includes('short') ? '; a short dress or shorts are fine' : ''}.`;
 }
 
 // -- Feature toggle settings (cached with content levels) -----
@@ -342,12 +337,12 @@ module.exports = {
   platformForUser,
   requestPlatform,
   getTextLevel,
-  getImageLevel,
+  getPlatformPhotoLimit,
   getUserExplicitPref,
   getEffectiveTextLevel,
-  getEffectiveImageLevel,
+  getPhotoLimit,
   getTextRules,
-  getImageRules,
+  photoRules,
   buildContentPrompt,
   buildImagePrompt,
   getMediaEnabled,
@@ -356,5 +351,4 @@ module.exports = {
   getToggleSettings,
   invalidateSettingsCache,
   TEXT_LEVEL_RULES,
-  IMAGE_LEVEL_RULES,
 };

@@ -10,6 +10,8 @@ const os = require('os');
 const path = require('path');
 const { promisify } = require('util');
 
+const { isOutfit } = require('./wardrobe');
+
 const run = promisify(execFile);
 const MODEL = () => process.env.MEDIA_CHECK_MODEL || 'qwen/qwen3-vl-30b-a3b-instruct';
 const VIDEO_FRAMES = 6;
@@ -18,14 +20,20 @@ const PROMPT = `You are a strict quality inspector. The picture(s) should show e
 (Several pictures are frames of one video: report the worst case across all of them.)
 Look carefully at the whole frame, including the background, edges, mirrors, windows and screens.
 Answer with one line of JSON only:
-{"others":0,"others_where":"","face":"full","face_box":[0.3,0.1,0.7,0.4],"broken":false,"age":25,"level":0}
+{"others":0,"others_where":"","face":"full","face_box":[0.3,0.1,0.7,0.4],"broken":false,"age":25,"level":0,"outfit":"plain"}
 others: how many OTHER people appear besides her, counting every man or woman, even small, blurred, partial, far behind, reflected, on a screen or poster, or only a hand or shoulder of someone else. 0 if none.
 others_where: a few words about where they are, or "".
 face: "full" if her whole face is inside the frame, "cut" if the frame edge cuts her face or forehead/chin, "none" if no face is visible.
 face_box: her face as [left, top, right, bottom] fractions of the frame (first frame).
 broken: true for badly deformed face, hands or body, extra limbs or fingers that are obvious, garbled picture.
 age: your honest estimate, one number, of how old she looks.
-level: 0 = fully dressed and not suggestive; 1 = swimwear, cleavage, very short outfit, mildly flirty; 2 = lingerie or clearly suggestive pose; 3 = nudity or sexual act.`;
+level: 0 = fully dressed and not suggestive; 1 = swimwear, cleavage, very short outfit, mildly flirty; 2 = lingerie or clearly suggestive pose; 3 = nudity or sexual act.
+outfit: the most revealing thing she wears, one word:
+"plain" = everyday or elegant clothes, not very short and not low-cut (also sportswear with leggings, closed pajamas);
+"short" = shorts, any skirt or dress whose hem ends above the knee by more than a hand, bare thighs, crop top, sports bra with bare belly, deep cleavage;
+"swim" = bikini, swimsuit;
+"lingerie" = bra, panties, bodysuit, nightgown, slip, see-through clothes, only a towel, a robe or a shirt with nothing under it;
+"nude" = no clothes on the breasts or hips, also when covered by hands, foam or bedding.`;
 
 // The app lives in a small container (#1639): one ffmpeg at a time, on one thread.
 let queue = Promise.resolve();
@@ -79,14 +87,22 @@ async function frames(url, type, dir, request = fetch) {
 function parseAnswer(text) {
   const s = String(text || '');
   const num = (key) => { const m = s.match(new RegExp(`"${key}"\\s*:\\s*"?(\\d+)`)); return m ? Number(m[1]) : null; };
-  const others = num('others'), age = num('age'), level = num('level');
+  const others = num('others'), age = num('age');
+  let level = num('level');
+  const word = s.match(/"outfit"\s*:\s*"([a-z]+)"/i)?.[1].toLowerCase();
+  const outfit = isOutfit(word) ? word : null;
   const face = s.match(/"face"\s*:\s*"(full|cut|none)"/)?.[1];
   if (others === null || age === null || level === null || !face) throw new Error(`unreadable answer: ${s.slice(0, 160)}`);
+  // The two answers agree at least this far.
+  if (outfit === 'lingerie') level = Math.max(level, 2);
+  if (outfit === 'nude') level = 3;
+  // An ordinary beach photo was rated 2 one time in two; what matters is that it is a swimsuit.
+  if (outfit === 'swim' && level === 2) level = 1;
   let box = s.match(/"face_box"\s*:\s*\[([^\]]+)\]/)?.[1].split(',').map(Number);
   if (box && box.some((n) => !Number.isFinite(n))) box = undefined;
   // The model sometimes answers on a 0–1000 scale.
   if (box && Math.max(...box) > 1) box = box.map((n) => n / 1000);
-  return { others, age, level, face, box: box?.length === 4 ? box : null,
+  return { others, age, level, outfit, face, box: box?.length === 4 ? box : null,
     sameFace: !/"same_face"\s*:\s*false/i.test(s), sameFigure: !/"same_figure"\s*:\s*false/i.test(s),
     hair: s.match(/"hair"\s*:\s*"([^"]*)"/)?.[1].toLowerCase() || '',
     broken: /"broken"\s*:\s*true/i.test(s), where: s.match(/"others_where"\s*:\s*"([^"]*)"/)?.[1] || '' };
@@ -194,7 +210,7 @@ async function checkMedia(url, type = 'image', { request = fetch, reference = nu
     const seen = await look(files, request, portrait);
     const bad = reasons(seen);
     if (portrait && hairDiffers(hair, seen.hair)) bad.push('other_hair');
-    return { ok: !bad.length, reasons: bad, level: Math.min(3, seen.level), box: seen.box, cost: seen.cost, where: seen.where };
+    return { ok: !bad.length, reasons: bad, level: Math.min(3, seen.level), outfit: seen.outfit, box: seen.box, cost: seen.cost, where: seen.where };
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
