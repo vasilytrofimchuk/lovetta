@@ -3,6 +3,7 @@ import api, { authFetch, getResponseErrorMessage } from '../lib/api';
 import { isPaywallError } from '../lib/paywall';
 import { track } from '../lib/track';
 import { maybeAskForReview } from '../lib/review';
+import { askAgain, lastReplyId, serverAway, RECONNECTING } from '../lib/resend';
 
 const RESTART_RETRIES = 6;
 const RESTART_WAIT_MS = 3000;
@@ -40,6 +41,12 @@ export default function useChat(companionId) {
   const mediaButtonThresholdRef = useRef(Math.floor(Math.random() * 11) + 5); // 5-15
   const abortRef = useRef(null);
   const loadingMoreRef = useRef(false);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const currentRef = useRef(companionId);
+  currentRef.current = companionId;
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   // This visit to the chat: how many messages he wrote, her last reply to him, and whether it went wrong.
   const talkRef = useRef({ sent: 0, replyId: null, spoiled: false });
   const typewriterRef = useRef(null);
@@ -197,6 +204,7 @@ export default function useChat(companionId) {
     }
   }
 
+  /** 'lost' when the answer to his own message never came because of the connection or a restarting server: the caller asks again. */
   async function processSSE(url, body) {
     const ownMessage = url.endsWith('/message');
     setStreaming(true);
@@ -208,6 +216,8 @@ export default function useChat(companionId) {
     abortRef.current = controller;
 
     let pendingDone = null;
+    let refused = false;
+    let written = false; // the answer is in the saved conversation already
     const kind = url.split('/').pop();
     const failed = (reason) => track('message_failed', { companion_id: companionId, kind, reason });
 
@@ -229,7 +239,8 @@ export default function useChat(companionId) {
         signal: controller.signal,
       });
       let response = await ask();
-      // 502/503: the server is restarting and never saw the message, so it is sent again by itself (#2238).
+      if (ownMessage && serverAway(response.status)) throw new Error('server away');
+      // 502/503: the server is restarting and never saw the request, so it is sent again by itself (#2238).
       for (let i = 0; i < RESTART_RETRIES && [502, 503].includes(response.status) && !controller.signal.aborted; i += 1) {
         await new Promise((r) => setTimeout(r, RESTART_WAIT_MS));
         if (controller.signal.aborted) break;
@@ -248,14 +259,14 @@ export default function useChat(companionId) {
           setError(message);
         }
         resetStreamingState();
-        return;
+        return 'ok';
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
         setError('No response stream available. Please try again.');
         resetStreamingState();
-        return;
+        return 'ok';
       }
 
       const decoder = new TextDecoder();
@@ -328,7 +339,10 @@ export default function useChat(companionId) {
                 isTipPromo: true,
                 created_at: new Date().toISOString(),
               });
+            } else if (event.type === 'error' && event.code === 'already_answered') {
+              written = true;
             } else if (event.type === 'error') {
+              refused = true;
               failed(event.code || 'reply_failed');
               if (isPaywallError(event.code)) {
                 setError(event.code);
@@ -340,11 +354,25 @@ export default function useChat(companionId) {
         }
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err.name === 'AbortError') refused = true;
+      else if (!ownMessage) {
         failed('connection_lost');
         setError('Connection lost. Please try again.');
       }
     }
+    if (written) {
+      try {
+        await showSaved();
+        setError(null);
+        refused = true;
+      } catch { /* asked again */ }
+    }
+    if (ownMessage && !pendingDone && !refused) {
+      clearTypewriter();
+      setStreamingText('');
+      return 'lost';
+    }
+    if (pendingDone) setError(null);
 
     // SSE stream ended — now wait for typewriter to finish, then finalize
     if (pendingDone) {
@@ -436,6 +464,17 @@ export default function useChat(companionId) {
     }
 
     resetStreamingState();
+    return 'ok';
+  }
+
+  /** Her answer was written while the connection was down: take it from the saved conversation. */
+  async function showSaved() {
+    const { data } = await api.get(`/api/chat/${companionId}`);
+    const saved = data.messages || [];
+    setMessages(saved);
+    setTasteLeft(data.taste ? data.taste.left : null);
+    setLastAssistantMessageId(lastReplyId(saved));
+    for (const m of saved) if (m.media_pending && !m.media_url && m.id) startMediaPoll(m.id, m.media_type);
   }
 
   const sendMessage = useCallback(async (content) => {
@@ -452,7 +491,21 @@ export default function useChat(companionId) {
     setMessages(prev => [...prev, userMsg]);
     setMessagesSinceLastMedia(prev => prev + 1);
 
-    await processSSE(`/api/chat/${companionId}/message`, { content: content.trim() });
+    const url = `/api/chat/${companionId}/message`;
+    const body = { content: content.trim() };
+    const resendAfter = lastReplyId(messagesRef.current);
+    if (await processSSE(url, body) !== 'lost') return;
+    setError(RECONNECTING);
+    const result = await askAgain(() => {
+      const attempt = processSSE(url, { ...body, resendAfter });
+      setError(RECONNECTING);
+      return attempt;
+    }, () => mountedRef.current && currentRef.current === companionId);
+    if (result === 'lost') {
+      track('message_failed', { companion_id: companionId, kind: 'message', reason: 'connection_lost' });
+      setError('Connection lost. Please try again.');
+      setStreaming(false);
+    }
   }, [companionId, streaming]);
 
   const triggerNext = useCallback(async () => {
