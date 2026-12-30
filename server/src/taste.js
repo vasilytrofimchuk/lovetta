@@ -99,29 +99,51 @@ async function selfieFor(db, { userId, girl, n, asked }) {
  * Yes or no from the small model, in any language (#2203: the word lists knew English only, and in Russian or Spanish she
  * «sent» photos that were not there). About 0.01 cent. No answer in time — false, and the word lists decide alone.
  */
-async function yes(question, text) {
-  try {
-    const { content } = await Promise.race([
-      require('./ai').plainChatCompletion(`${question} Answer with one word: YES or NO.`, [{ role: 'user', content: `TEXT: ${String(text).slice(0, 600)}` }],
-        { max_tokens: 4, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('no answer in 4 s')), 4000).unref()),
-    ]);
-    return /^\W*yes\b/i.test(content || '');
-  } catch (err) {
-    console.warn('[taste] question failed:', err.message);
-    return false;
+const yes = async (question, text) => /^YES\b/.test(await answer(`${question} Answer with one word: YES or NO.`, `TEXT: ${String(text).slice(0, 600)}`, 4));
+
+/** One word of the small model in capitals; '' when it did not answer in time. */
+async function answer(question, content, maxTokens) {
+  // Usually 0.4 s; now and then one hangs, and the second try answers at once.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await Promise.race([
+        require('./ai').plainChatCompletion(question, [{ role: 'user', content }], { max_tokens: maxTokens, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('no answer in 2.5 s')), 2500).unref()),
+      ]);
+      return String(result.content || '').replace(/^\W+/, '').toUpperCase();
+    } catch (err) {
+      console.warn(`[taste] question failed (${attempt}):`, err.message);
+      if (/not configured/.test(err.message)) break;
+    }
   }
+  return '';
 }
-const asksForPhoto = (text) => yes('A man writes the TEXT to his girlfriend in a chat. The TEXT may be in any language or slang. Is he asking her to send or show a photo of herself (or to show herself, her body, clothes or something she has)?', text);
+const ASK_KINDS = `A man chats with a woman who can send him photos of herself. Sort HIS MESSAGE into one kind:
+PHOTO — he wants a picture of her now: to see or be shown her, a part of her body, her clothes or a pose ("can I see?", "how about those legs", "let me see that dress"); he directs a shot as a photographer ("full body shot, white top", "hands on the wall, looking back at me"); or he wants the photo she just sent taken again differently ("make it shorter", "bigger neckline", "face the camera", "maybe without the hat").
+STORY — he plays a scene: what he does with her or she does to him ("I lift your skirt", "bend you over the bed", "watch me", "sit on my lap").
+TALK — anything else: an answer to her question, a compliment, a reaction to a photo ("nice", "damn"), a wish, dirty talk, a complaint, "yes", "go on", "you", a question about what she has or wears.
+When in doubt it is TALK. Any language. Answer with one word: PHOTO, STORY or TALK.`;
+/**
+ * Does he want to see her (#2203, #2612)? «Full body shot, short skirt», «can I see?», «larger v neck» name no photo, and she
+ * described a picture that was not there. `before` — her last message. On 413 real turns: 28 of 34 finds right, 6 needless photos.
+ */
+async function asksForPhoto(text, before = null) {
+  const said = String(text || '').trim();
+  if (!/\p{L}/u.test(said) || said.startsWith('*')) return false; // *an action* is a scene
+  const hers = before?.content ? `HER LAST MESSAGE${before.media_url || before.media_pending ? ' (sent with a photo)' : ''}: ${String(before.content).slice(-300)}\n` : '';
+  return (await answer(ASK_KINDS, `${hers}HIS MESSAGE: ${said.slice(0, 400)}`, 6)).startsWith('PHOTO');
+}
 const actsAsIfSent = (text) => yes('A woman writes the TEXT to a man in a chat. The TEXT may be in any language. Does she write as if a photo of her were attached to this very message or being sent right now (for example "here you go", "look", "just took this one", "sending you a selfie", "this is me now")? Only offering a photo, or saying that there is none, is NO.', text);
 
 /** What the photo really shows, so that her words match it. */
 const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !['selfie', 'seductive'].includes(t)).slice(0, 12).join(', ')})` : '');
 
 const promptFor = ({ n, selfie, asked = false }) => [
-  selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. Do not write any image or video tag.`
+  selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. It is a photo: if he asked for a video, say lightly that a photo is what you have for now, and never say that a video is coming. Do not write any image or video tag.`
     : asked ? '\n\nHe asked for a photo and none can go out with this reply. Say so lightly in one short sentence (you have no picture to show him this minute) and go on with the talk. Never write as if a photo were attached: no "here", no "look", no "this is me". Do not write any image or video tag.'
     : '\n\nDo not offer or promise a photo or video in this reply and do not write any image or video tag.',
+  // «This app is free?» — «Yeah» (#2614): the plans open after his third message.
+  ' If he asks whether the app is free or what it costs, say honestly in one short sentence that the first messages are free and then it is a paid subscription, with the price on the plans screen; otherwise never bring up money.',
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');
 

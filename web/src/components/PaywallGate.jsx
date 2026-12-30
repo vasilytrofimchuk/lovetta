@@ -7,12 +7,9 @@ import api from '../lib/api'
 import { getAppPageHeight } from '../lib/layout'
 import { isCapacitor, isAppStore } from '../lib/platform'
 import { syncIosSubscription } from '../lib/revenuecat'
-import { girlPickSkipped } from '../lib/girlPick'
+import { girlPickSkipped, wasLedToChat, setLedToChat } from '../lib/girlPick'
 import { useBackButton, minimizeApp } from '../lib/back-button'
 import PlanModal from './PlanModal'
-
-// Opening the app with messages left leads to her chat — once per launch, so «back» still shows the plans and the account links.
-let ledToChat = false
 
 /** A component, so that only the plans on screen take over «back». */
 function BackButton({ onBack }) {
@@ -85,7 +82,7 @@ export default function PaywallGate({ children }) {
   const inHerChat = !!taste && companionId === taste.companionId
   // Sent off to choose a girl first, he has not been in her chat yet: «Skip» there has to lead into it (#2236).
   const choosesFirst = status?.pickGirl === 'first' && !girlPickSkipped(user?.id)
-  useEffect(() => { if (inHerChat && !choosesFirst) ledToChat = true }, [inHerChat, choosesFirst])
+  useEffect(() => { if (inHerChat && !choosesFirst) setLedToChat(true) }, [inHerChat, choosesFirst])
 
   if (loading) {
     return (
@@ -104,7 +101,9 @@ export default function PaywallGate({ children }) {
 
   // The «taste» half of the test (#1772): three messages with her come before the plans.
   if (inHerChat) return children
-  if (taste && !ledToChat) return <Navigate to={`/chat/${taste.companionId}`} replace />
+  if (taste && !wasLedToChat()) return <Navigate to={`/chat/${taste.companionId}`} replace />
+  // He looked at her and went back without a word: to the girls, not to a paywall over messages he has not used (#2613).
+  if (taste && !companionId && status.pickGirl) return <Navigate to="/create?first=1" replace />
 
   // «Back» right after choosing her returns to the girls; from the plans at home it leaves the app.
   const back = () => { if (companionId && status.pickGirl) navigate('/create', { replace: true }); else minimizeApp() }
@@ -126,7 +125,9 @@ export default function PaywallGate({ children }) {
     <PlanModal
       isOpen
       fullScreen
-      dismissible={false}
+      // With free messages left the plans can be closed: back to her (#2613).
+      dismissible={!!taste}
+      onClose={taste ? () => navigate(`/chat/${taste.companionId}`, { replace: true }) : undefined}
       footer={footer}
       // The paywall covers home, so a message from the team has to show here too
       header={(

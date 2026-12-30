@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useBackButton } from '../lib/back-button';
+import { useBackButton, minimizeApp } from '../lib/back-button';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../lib/api';
@@ -8,7 +8,7 @@ import useVoicePreview from '../hooks/useVoicePreview';
 import { playAudio, stopAudio } from '../lib/audioManager';
 import { getAppPageHeight } from '../lib/layout';
 import { track } from '../lib/track';
-import { skipGirlPick } from '../lib/girlPick';
+import { skipGirlPick, girlPickSkipped, setLedToChat } from '../lib/girlPick';
 import { isPaywallError } from '../lib/paywall';
 
 const GRADIENT_COLORS = [
@@ -227,6 +227,7 @@ export default function CompanionCreate() {
 
   function skip() {
     skipGirlPick(user?.id);
+    setLedToChat(false);
     track('girl_picked', { how: 'skipped' });
     navigate('/', { replace: true });
   }
@@ -238,7 +239,8 @@ export default function CompanionCreate() {
     else setStep('choose');
   }
 
-  useBackButton(goBack); // Android's own «back» does what the arrow does (#2198)
+  // Android's own «back» does what the arrow does (#2198); back here from her chat it leaves the app, or the two would go round (#2613).
+  useBackButton(() => { if (step === 'choose' && first && girlPickSkipped(user?.id)) minimizeApp(); else goBack(); });
 
   // Stop audio on unmount
   useEffect(() => () => stopAudio(), []);

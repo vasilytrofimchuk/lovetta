@@ -12,9 +12,10 @@ const { isHardPaywalled } = require('./consumption');
 const { paidFeatureAccess } = require('./access-gate');
 const { detectPlatform, platformForUser } = require('./content-levels');
 
-/** 'playstore' for the Android app or an Android sign-up, otherwise 'web' (as before). */
+/** The app he is in ('appstore' too: the iPhone's first words went out by the web's rules, #2067), else by his sign-up. */
 async function companionPlatform(req) {
-  return detectPlatform(req) === 'playstore' ? 'playstore' : platformForUser(req.userId, 'web');
+  const here = detectPlatform(req);
+  return here === 'web' ? platformForUser(req.userId, 'web') : here;
 }
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 
@@ -28,7 +29,7 @@ const { pickGirl, settle } = require('./free-pick');
 const { personaIsUnderage, detectRefusal } = require('./age-guard');
 const { parseMediaTags } = require('./media-chat');
 const { asksHisName } = require('./memory');
-const { familyRoleNote } = require('./chat-intelligence');
+const { familyRoleNote, speaksOfKin } = require('./chat-intelligence');
 const { withoutFailedVideos } = require('./media-gate');
 const router = Router();
 
@@ -255,10 +256,11 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       const hisName = String(him?.name || '').trim().split(/\s+/)[0].replace(/[^\p{L}'’-]/gu, '').slice(0, 30);
       const nameNote = hisName ? ` His name is ${hisName} and you already know it: do not ask his name, ask about something else.` : '';
 
+      const kinNote = familyRoleNote(companion, { platform: await companionPlatform(req) });
       const openerSystemPrompt = (firstMessageStyle === 'gratitude_v0'
         ? `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou have just been brought to life by someone special. Generate your very first words — express gratitude for being given life, and show excitement about meeting the person who created you. Start with an action in *asterisks*, then your message. Keep it to 2-3 sentences. Be deeply in character and emotionally genuine.`
         : `You are ${companion.name}, a ${companion.age}-year-old woman. ${companion.personality}\n\nYou are meeting them for the first time. In 1-2 short sentences, start with an action in *asterisks* (one short action), then ask ONE concrete question they can answer in 5 words or fewer. Be casual, low-key, playful. Never use the words 'creator', 'breath', 'life', 'soul', 'starlight', or any phrase about being brought to life — talk like you're meeting on a normal day.`) + nameNote
-        + familyRoleNote(companion, { platform: await companionPlatform(req) });
+        + kinNote;
 
       const firstMessageTimeoutMs = process.env.NODE_ENV === 'test' ? 6000 : 12000;
       const sceneTimeoutMs = process.env.NODE_ENV === 'test' ? 1800 : 3500;
@@ -278,7 +280,8 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       };
       let words = await firstWords();
       if (hisName && asksHisName(words)) words = await firstWords(` He is ${hisName}; the question must be about something else, never his name.`);
-      if (!words || (hisName && asksHisName(words))) throw new Error('unusable first words');
+      if (kinNote && speaksOfKin(words)) words = await firstWords(' Your description names a relative: that part is not true. You two have only just met on a date. No word of family or of how anyone is related.');
+      if (!words || (hisName && asksHisName(words)) || (kinNote && speaksOfKin(words))) throw new Error('unusable first words');
 
       // Parse context text from *asterisks*
       const contextMatch = words.match(/^\*([^*]+)\*/);

@@ -1677,6 +1677,28 @@ test.describe('Chat Intelligence — intent, pacing, and safety', () => {
     for (const text of ['She loves her family and her mother', 'a single mother of two', 'mom of my best friend', 'she lives with her mom and dad', "your sister's friend", 'a nurse', 'not your sister']) expect(note({ personality: text }), text).toBe('');
   });
 
+  test('an in-law is a relative too, and her first words are read for kinship (#2067)', () => {
+    const note = (personality) => chatIntel.familyRoleNote({ name: 'Mia', personality }, { platform: 'appstore', level: 1 });
+    for (const text of ['Your sister-in-law, playful', 'You are his mother in law', 'my hot step-sister-in-law']) expect(note(text), text).toContain('not related to him');
+    for (const text of ['she visits her mother-in-law on Sundays', "a friend of my sister-in-law's neighbour"]) expect(note(text), text).toBe('');
+    for (const text of ["So you're the new stepbrother?", 'Does the family know you are here?', 'My brother-in-law, finally', 'Hey sis']) expect(chatIntel.speaksOfKin(text), text).toBe(true);
+    for (const text of ['Coffee or tea?', 'Are you familiar with this place?', "Don't bother, sit down", 'What a season']) expect(chatIntel.speaksOfKin(text), text).toBe(false);
+  });
+
+  test('a look he asked for earlier goes with «longer sleeves» (#2612)', () => {
+    const said = (...texts) => texts.map((content) => ({ role: 'user', content }));
+    expect(chatIntel.sameLookAsk('kitchen doorway, low angle', said('wear the green dress', 'kitchen doorway, low angle'))).toBe('wear the green dress — kitchen doorway, low angle');
+    expect(chatIntel.sameLookAsk('kitchen doorway', said('hello', 'kitchen doorway'))).toBe('kitchen doorway');
+    expect(chatIntel.sameLookAsk('full body, white skirt', said('wear the green dress', 'full body, white skirt'))).toBe('full body, white skirt');
+  });
+
+  test('a caption under no photo is taken out, her other words stay (#2614)', () => {
+    expect(chatIntel.dropCaption("Here — green dress, just for you. How was work?")).toBe('How was work?');
+    expect(chatIntel.dropCaption("Here's your green dress moment 😏 Tell me about the trip.")).toBe('Tell me about the trip.');
+    expect(chatIntel.dropCaption('Here you go.')).toBe('');
+    for (const text of ['Here, sit with me a while.', "Here's the thing. I like you.", 'Here in the kitchen it smells of bread.']) expect(chatIntel.dropCaption(text), text).toBe(text);
+  });
+
   test('flags highly repeated assistant wording', () => {
     const recent = [
       { role: 'assistant', content: '*leans closer* I missed you so much, come closer and let me kiss you slowly tonight.' },

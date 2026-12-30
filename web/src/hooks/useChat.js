@@ -152,7 +152,7 @@ export default function useChat(companionId) {
       }
 
       try {
-        const { data } = await api.get(`/api/chat/message/${messageId}/media`);
+        const { data } = await api.get(`/api/chat/message/${messageId}/media`, { once: true });
         if (!data.mediaUrl && !data.pending) {
           // The photo did not come — show her line now instead of spinning for minutes (#809).
           clearInterval(timer);

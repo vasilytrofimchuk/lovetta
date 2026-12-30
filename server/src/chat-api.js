@@ -38,7 +38,9 @@ const {
   detectMediaIntent,
   repeatedPhotoAsk,
   nextLookAsk,
+  sameLookAsk,
   dropHandover,
+  dropCaption,
   isUnaskedVideoRepeat,
   isResponseTooSimilar,
   findRepeatedAction,
@@ -269,8 +271,37 @@ function logMedia(opts, messageId, companion, mediaRequest, outcome) {
   }
 }
 
-function generateMediaInBackground(pool, messageId, companion, mediaRequest, opts) {
+/** «I dressed up for you — do you like it?» under ten photos in a row (#2614): one such line a day in a chat, her own words say the rest. */
+async function saidToday(pool, messageId, reason) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM messages m JOIN messages e ON e.conversation_id = m.conversation_id AND e.id <> m.id
+      WHERE m.id = $1 AND e.media_error = $2 AND e.created_at > NOW() - INTERVAL '24 hours' LIMIT 1`, [messageId, reason]);
+  return rows.length > 0;
+}
+
+/** Photos and videos a restart of the server cut short are taken again when it is back (#2615), twice at most. */
+async function resumePendingMedia(pool) {
+  if (!pool) return 0;
+  const { rows } = await pool.query(
+    `UPDATE messages m SET media_request = jsonb_set(m.media_request, '{tries}', to_jsonb(COALESCE((m.media_request->>'tries')::int, 1) + 1))
+       FROM conversations c
+      WHERE c.id = m.conversation_id AND m.media_pending = TRUE AND m.media_url IS NULL AND m.media_request IS NOT NULL
+        AND m.created_at > NOW() - INTERVAL '20 minutes' AND COALESCE((m.media_request->>'tries')::int, 1) < 3
+      RETURNING m.id, m.media_request, c.companion_id`);
+  for (const row of rows) {
+    const { rows: [companion] } = await pool.query('SELECT * FROM user_companions WHERE id = $1', [row.companion_id]);
+    if (companion) generateMediaInBackground(pool, row.id, companion, row.media_request.request, row.media_request.opts);
+  }
+  if (rows.length) console.log(`[media-bg] took up ${rows.length} photo(s) cut short by the restart`);
+  return rows.length;
+}
+
+async function generateMediaInBackground(pool, messageId, companion, mediaRequest, opts) {
   const startedAt = Date.now();
+  await pool.query(
+    `UPDATE messages SET media_request = COALESCE(media_request, $2::jsonb) WHERE id = $1`,
+    [messageId, JSON.stringify({ request: mediaRequest, opts, tries: 1 })]
+  ).catch((err) => console.warn('[media-bg] request not kept:', err.message));
   const deadline = MEDIA_DEADLINE_MS[mediaRequest.type] || MEDIA_DEADLINE_MS.image;
   return withDeadline(generateOrReuseMedia(companion, mediaRequest, opts), deadline, `${mediaRequest.type} generation`)
     .then(async (mediaResult) => {
@@ -278,10 +309,10 @@ function generateMediaInBackground(pool, messageId, companion, mediaRequest, opt
         // A video that came as a photo is said out loud, in her voice (#809).
         // Nothing specific was asked for (photo of the day): another shot needs no apology.
         const followUp = mediaRequest.quiet ? null : mediaFollowUpReason({ ...mediaResult, closest: mediaRequest.closest, named: mediaRequest.named });
-        const line = followUp ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserTexts(pool, messageId)) : null;
+        const line = followUp && !(followUp === 'photo_closest' && await saidToday(pool, messageId, followUp)) ? await localizeLine(getMediaFailureLine(followUp, companion), await lastUserTexts(pool, messageId)) : null;
         await pool.query(
           `UPDATE messages
-           SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = $4,
+           SET media_url = $1, media_type = $2, media_pending = FALSE, media_error = $4, media_request = NULL,
                content = CASE WHEN $5::text IS NULL THEN content
                               WHEN content IS NULL OR content = '' THEN $5::text
                               ELSE content || E'\n\n' || $5::text END
@@ -339,6 +370,7 @@ async function appendFailureLineAndClear(pool, messageId, companion, reason, err
   await pool.query(
     `UPDATE messages
      SET media_pending = FALSE,
+         media_request = NULL,
          media_type = NULL,
          content = COALESCE(content, '') ||
                    CASE WHEN content IS NULL OR content = '' THEN $1 ELSE E'\n\n' || $1 END,
@@ -731,6 +763,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     const turnAnalysis = analyzeUserMessage(trimmedContent, recentMessages);
     const aiMessages = formatMessagesForAI(recentMessages);
     const herLast = recentMessages.filter(m => m.role === 'assistant').pop();
+    // Asked now, read below: the answer comes while the prompt is being put together.
+    const wantsToSeeHer = turnAnalysis.mediaIntent ? Promise.resolve(false) : tasteTest.asksForPhoto(trimmedContent, herLast);
     await rememberName(pool, req.userId, herLast?.content, trimmedContent, companion.name)
       .catch((err) => console.warn('[chat] name not saved:', err.message));
     updateUserStyleProfile(pool, {
@@ -772,11 +806,20 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       systemPrompt += '\n\nYou are still getting to know this person. Ask genuine questions about them — their interests, what they do, what they enjoy. Be curious and attentive. Do NOT invent or assume any details about their life.';
     }
 
+    // «Full body shot, short skirt»: a photo asked for without the word (#2612).
+    let ownWordsAsk = null;
+    if (mediaEnabled && !taste && await wantsToSeeHer) {
+      ownWordsAsk = sameLookAsk(trimmedContent, recentMessages);
+      turnAnalysis.mediaIntent = 'image';
+      turnAnalysis.tags = [...new Set([...(turnAnalysis.tags || []), 'media_request'])];
+      systemPrompt += '\n\nHe is asking to see you, and a photo of you goes out with this very reply. Write as you would with it; do not offer it for later and do not ask which one he wants.';
+    }
+
     // One has just gone and he asks for nothing: she talks instead of announcing a photo that will not come (#1863).
     if (mediaEnabled && !turnAnalysis.mediaIntent && tooSoonForUnasked(recentMessages)) {
       systemPrompt += '\n\nYou sent him a photo a moment ago and he is not asking for another one now. In this reply send no photo or video and do not say that you are sending or showing one. Just talk.';
     }
-    const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || trimmedContent;
+    const photoAsk = repeatedPhotoAsk(trimmedContent, recentMessages) || nextLookAsk(trimmedContent, recentMessages) || ownWordsAsk || trimmedContent;
     if (mediaEnabled && !taste) {
       systemPrompt += photoClothesNote(turnAnalysis.mediaIntent ? photoAsk : '', await getPhotoLimit(platform, req.userId), companion.id)
         + (turnAnalysis.mediaIntent === 'image' ? thingNote(namedThing(photoAsk), photoAsk) : '');
@@ -788,8 +831,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     if (asksWhatSheIs) systemPrompt += HONEST_NOTE;
 
     let askedForPhoto = !!(turnAnalysis.mediaIntent || detectMediaIntent(trimmedContent));
-    // The replies that carry a selfie anyway need no question.
-    if (taste && !askedForPhoto && !tasteTest.SELFIE_ON.includes(taste)) askedForPhoto = await tasteTest.asksForPhoto(trimmedContent);
+    if (taste && !askedForPhoto) askedForPhoto = await wantsToSeeHer;
     const beforeTaste = systemPrompt;
     let selfie = taste ? await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: askedForPhoto }) : null;
     if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto });
@@ -818,7 +860,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         ? findRepeatedAction(aiResult?.content, recentMessages) : null;
       if (needsRewrite({ tooSimilar, repeatedAction, content: aiResult.content })) {
         qualityFlags.push(tooSimilar ? 'rewritten_repetition' : 'rewritten_action_repeat');
-        aiResult = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
+        // The rewrite may say the same once more: a second try.
+        for (let i = 0; i < 2 && (!i || isResponseTooSimilar(aiResult?.content, recentMessages)); i++) aiResult = await chatCompletion(systemPrompt + buildAntiRepetitionPrompt({ repeatedAction }), aiMessages, {
           userId: req.userId,
           companionId: companion.id,
           platform,
@@ -1174,7 +1217,13 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
 
     // Discovery mode vs normal mode based on memory state
     const hasMemory = !!(memoryContext || userContext);
-    const syntheticContent = hasMemory
+    // The button under her reply: he has just read it and wants more of her. «You went quiet on me» came
+    // seconds after his own words (#2614).
+    const lastHis = recentMessages.filter(m => m.role === 'user').pop();
+    const talking = lastHis && Date.now() - new Date(lastHis.created_at).getTime() < 30 * 60000;
+    const syntheticContent = talking
+      ? '[He has read your last message and waits for more of it. Go on from where you stopped: the next moment of the same scene or one new thought. He is here and has not gone silent: never say that he is quiet, speechless, gone, slow to answer or did not answer you, do not repeat your last question, and unless you send a photo with a tag in this very reply do not write as if one came with it (no "here", no "just for you").]'
+      : hasMemory
       ? '[The user hasn\'t said anything yet. Reach out naturally — reference something from your conversations or flirt playfully.]'
       : '[The user hasn\'t said anything yet. Reach out warmly and ask a genuine question to get to know them better.]';
 
@@ -1257,6 +1306,12 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { spoken: cleanText, recentMessages, platform, userId: req.userId, companionId: companion.id });
+      if (mediaEnabledNext && !effectiveMediaRequest) {
+        const rest = dropCaption(cleanText);
+        // Nothing but «here you go»: then the photo really goes.
+        if (rest) cleanText = rest;
+        else if (cleanText.trim()) effectiveMediaRequest = await fitMediaRequest({ type: 'image', description: fallbackMediaDescription('image', cleanText) }, { asked: true, platform, userId: req.userId, companionId: companion.id });
+      }
       if (doneData.crisis) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
@@ -1794,3 +1849,4 @@ module.exports.buildCompanionSystemPrompt = buildCompanionSystemPrompt;
 module.exports.formatMessagesForAI = formatMessagesForAI;
 module.exports.generateMediaInBackground = generateMediaInBackground;
 module.exports.resolveStaleMediaPending = resolveStaleMediaPending;
+module.exports.resumePendingMedia = resumePendingMedia;

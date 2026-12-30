@@ -88,6 +88,40 @@ test('«Skip» on the choice of a girl leads to the chat, not to the plans (#223
   await expect(plans(page)).toBeHidden();
 });
 
+test('«back» after «Skip» returns to the girls, not to the plans; once he has written the plans can be closed (#2613)', async ({ page, request }) => {
+  const { girl } = await openApp(page, request, { taste: true, pickGirl: 'first' });
+  const back = () => page.locator('header button, button[aria-label*="ack"]').first().click();
+  const chat = new RegExp(`/my/chat/${girl}`);
+  await page.getByTestId('girl-pick-skip').click();
+  await expect(page).toHaveURL(chat);
+  await expect(page.locator('textarea')).toBeVisible();
+  await back();
+  await expect(page.getByTestId('companion-create-page')).toBeVisible();
+  await expect(plans(page)).toBeHidden();
+  await page.getByTestId('girl-pick-skip').click();
+  await expect(page).toHaveURL(chat);
+  await expect(page.locator('textarea')).toBeVisible();
+});
+
+test('the plans he opened with messages left close back into her chat (#2613)', async ({ page, request }) => {
+  const { girl } = await openApp(page, request, { taste: true });
+  await write(page, 'hello');
+  await expect(page.getByText('reply 3')).toBeVisible();
+  await page.locator('header button, button[aria-label*="ack"]').first().click();
+  await expect(plans(page)).toBeVisible();
+  await page.getByText('Skip for now').click();
+  await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
+  await expect(page.locator('textarea')).toBeVisible();
+});
+
+test('a screen opened while the server restarts waits for it (#2615)', async ({ page, request }) => {
+  let down = 2;
+  await page.route('**/api/companions', (r) => (r.request().method() === 'GET' && down-- > 0 ? r.fulfill({ status: 502, body: '' }) : r.fallback()));
+  await page.route(/\/api\/chat\/[0-9a-f-]{36}$/, (r) => (down-- > 0 ? r.fulfill({ status: 502, body: '' }) : r.fallback()));
+  await openApp(page, request, { taste: true });
+  await expect(page.getByText('Hi, I was waiting for you')).toBeVisible({ timeout: 15000 });
+});
+
 test('a message sent while the server restarts goes through by itself (#2238)', async ({ page, request }) => {
   const { girl } = await openApp(page, request, { taste: true });
   await expect(page.locator('textarea')).toBeEnabled();

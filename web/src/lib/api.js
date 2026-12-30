@@ -175,10 +175,19 @@ export async function getResponseErrorMessage(response, fallback = 'Something we
   }
 }
 
+const BUSY_WAITS = [1000, 2000, 4000, 6000, 8000]
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config
+    // The server is being updated (a few seconds of 502): the screen waits instead of failing (#2615).
+    const waited = originalRequest?._waited || 0
+    if ([502, 503, 504].includes(error.response?.status) && (originalRequest.method || 'get') === 'get' && !originalRequest.once && waited < BUSY_WAITS.length) {
+      originalRequest._waited = waited + 1
+      await new Promise((r) => setTimeout(r, BUSY_WAITS[waited]))
+      return api(originalRequest)
+    }
     if (!axios.isCancel(error)) reportApiError(originalRequest?.method, originalRequest?.url, error.response?.status)
 
     if (error.response?.status === 401 && !originalRequest._retry) {
