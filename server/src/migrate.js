@@ -2034,6 +2034,11 @@ const MIGRATIONS = [
       DELETE FROM app_settings WHERE key IN ('image_level_web', 'image_level_appstore', 'image_level_playstore');
     `,
   },
+  {
+    // The admin user list looks up each user's first visit by address (#2323).
+    name: 'v112_visitors_ip_index',
+    sql: 'CREATE INDEX IF NOT EXISTS idx_visitors_ip ON visitors(ip_address, created_at)',
+  },
 ];
 
 const LEGACY_MIGRATIONS = [
