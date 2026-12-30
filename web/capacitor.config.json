@@ -8,7 +8,7 @@
   },
   "ios": {
     "scheme": "Lovetta",
-    "contentInset": "automatic",
+    "contentInset": "never",
     "backgroundColor": "#0f0a1a"
   },
   "android": {
