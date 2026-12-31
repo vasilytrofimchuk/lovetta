@@ -614,7 +614,7 @@ async function localizeLine(line, said) {
   const his = await hisLanguage(said);
   if (!his) return line;
   const userText = his.text;
-  const { plainChatCompletion } = require('./ai');
+  const { plainChatCompletion, HER_MODEL } = require('./ai');
   const { detectRefusal } = require('./age-guard');
   // Only when there is an action to translate: told about actions, the model adds its own to a plain line.
   const actions = line.includes('*')
@@ -626,7 +626,7 @@ async function localizeLine(line, said) {
       `${system} The LINE is said by a woman about herself: where the language has grammatical gender, every word about "I" is feminine. She says it to a man, so every word about "you" (also "mine", said of him) is masculine, unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with exactly two lines:\nLANGUAGE: <the language of the MESSAGE, named in English>\nLINE: <the LINE in that language>`,
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
       // 0: at the usual 0.7 it breaks words now and then («d'attend jud») (#1937)
-      { max_tokens: Math.max(110, Math.ceil(line.length * 0.9) + 20), temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }
+      { max_tokens: Math.max(110, Math.ceil(line.length * 0.9) + 20), temperature: 0, model: HER_MODEL }
     );
     const text = String(result.content || '').trim().replace(/^LANGUAGE:[^\n]*\n+/i, '').replace(/^LINE:\s*/i, '').trim();
     return text && !detectRefusal(text).refused ? text : line;

@@ -6,7 +6,7 @@
 const { Router } = require('express');
 const { getPool } = require('./db');
 const { authenticate } = require('./auth-middleware');
-const { chatCompletion, plainChatCompletion } = require('./ai');
+const { chatCompletion, plainChatCompletion, HER_MODEL } = require('./ai');
 const { logEvent, EVENT_TYPES } = require('./events');
 const { isHardPaywalled } = require('./consumption');
 const { paidFeatureAccess } = require('./access-gate');
@@ -302,7 +302,7 @@ Examples:
 - Kitchen counter, barefoot on cool tiles
 - Sunny café table, latte in hand`,
             [{ role: 'user', content: `Her first words: ${content}` }],
-            { model: 'qwen/qwen3-235b-a22b-2507', max_tokens: 25 }
+            { model: HER_MODEL, max_tokens: 25 }
           ),
           sceneTimeoutMs,
           'first companion scene'

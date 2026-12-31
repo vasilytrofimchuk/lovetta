@@ -140,7 +140,7 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
   let usage = null;
   if (process.env.NODE_ENV !== 'test') {
     try {
-      const { plainChatCompletion, getAISettings } = require('./ai');
+      const { plainChatCompletion, getAISettings, HER_MODEL } = require('./ai');
       const { platformForUser, buildContentPrompt } = require('./content-levels');
       const { buildNotePrompt, noteFacts, lastUserMessages } = require('./proactive');
       const pool = getPool();
@@ -153,7 +153,7 @@ async function writeNote(kind, girl, userId, actionsEnabled) {
       if (platform === 'playstore') prompt += '\n\n' + await buildContentPrompt('playstore', userId);
       prompt += require('./chat-intelligence').familyRoleNote(girl, { platform });
       const settings = await getAISettings();
-      const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507' });
+      const result = await plainChatCompletion(prompt, [], { model: settings.proactive_model || HER_MODEL });
       if (result?.content && result.content.trim().length >= 5 && !detectRefusal(result.content).refused) {
         text = result.content.trim();
         usage = result;
