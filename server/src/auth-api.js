@@ -280,7 +280,10 @@ router.post('/refresh', async (req, res) => {
       return res.status(400).json({ error: 'Refresh token is required' });
     }
 
-    const decoded = verifyRefreshToken(refreshToken);
+    let decoded;
+    try { decoded = verifyRefreshToken(refreshToken); } catch {
+      return res.status(401).json({ error: 'Invalid refresh token' });
+    }
     const hash = hashToken(refreshToken);
 
     // Check user not deleted
@@ -300,18 +303,19 @@ router.post('/refresh', async (req, res) => {
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
 
-    // Delete old token
-    await pool.query('DELETE FROM refresh_tokens WHERE token_hash = $1', [hash]);
-
     // Issue new tokens
     const newAccessToken = generateAccessToken(decoded.userId);
     const newRefreshToken = generateRefreshToken(decoded.userId);
     await storeRefreshToken(pool, decoded.userId, newRefreshToken);
+    // This answer may be lost on the way, so the old token lives two more minutes (#2896).
+    await pool.query("UPDATE refresh_tokens SET expires_at = LEAST(expires_at, NOW() + INTERVAL '2 minutes') WHERE token_hash = $1", [hash]);
+    await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1 AND expires_at < NOW()', [decoded.userId]);
 
     res.json({ accessToken: newAccessToken, refreshToken: newRefreshToken });
   } catch (err) {
+    // Our own trouble says nothing about his sign-in: he keeps it and asks again (#2896).
     console.error('[auth] refresh error:', err.message);
-    res.status(401).json({ error: 'Invalid refresh token' });
+    res.status(503).json({ error: 'Service unavailable' });
   }
 });
 

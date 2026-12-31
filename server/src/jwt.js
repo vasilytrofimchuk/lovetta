@@ -13,7 +13,8 @@ function generateAccessToken(userId) {
 }
 
 function generateRefreshToken(userId) {
-  return jwt.sign({ userId }, JWT_REFRESH_SECRET, { expiresIn: '30d' });
+  // jti: two keys made in the same second are still two keys.
+  return jwt.sign({ userId, jti: crypto.randomUUID() }, JWT_REFRESH_SECRET, { expiresIn: '30d' });
 }
 
 function verifyAccessToken(token) {

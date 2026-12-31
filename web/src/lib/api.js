@@ -85,10 +85,32 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+const BUSY_WAITS = [1000, 2000, 4000, 6000, 8000]
+const isBusy = (status) => [502, 503, 504].includes(status)
+
+/** The day's key is renewed. While the server is being updated it waits, as the screens do (#2615). */
+async function askNewTokens(refreshToken) {
+  for (let i = 0; ; i++) {
+    try {
+      const { data } = await axios.post(apiUrl('/api/auth/refresh'), { refreshToken }, { withCredentials: true, timeout: 15000 })
+      // An answer without a key did not come from our server (a hotel's Wi-Fi page).
+      if (!data?.accessToken) throw new axios.AxiosError('No connection', 'ERR_NETWORK')
+      return data
+    } catch (err) {
+      if (!isBusy(err.response?.status) || i >= BUSY_WAITS.length) throw err
+      await new Promise((r) => setTimeout(r, BUSY_WAITS[i]))
+    }
+  }
+}
+
 // Response interceptor — auto-refresh on 401
 let isRefreshing = false
 let refreshPromise = null
 
+/**
+ * A new access token, or null when the person is really signed out. No connection or a server
+ * in trouble throws and leaves the sign-in where it is (#2896).
+ */
 export async function refreshAccessToken() {
   if (isRefreshing && refreshPromise) {
     return refreshPromise
@@ -100,21 +122,15 @@ export async function refreshAccessToken() {
       const refreshToken = localStorage.getItem('lovetta-refresh-token')
       if (!refreshToken) return null
 
-      const { data } = await axios.post(
-        apiUrl('/api/auth/refresh'),
-        { refreshToken },
-        { withCredentials: true }
-      )
-
-      if (!data?.accessToken) return null
-
+      const data = await askNewTokens(refreshToken)
       localStorage.setItem('lovetta-token', data.accessToken)
       if (data.refreshToken) {
         localStorage.setItem('lovetta-refresh-token', data.refreshToken)
       }
 
       return data.accessToken
-    } catch {
+    } catch (err) {
+      if (![400, 401].includes(err.response?.status)) throw err
       clearStoredTokens()
       return null
     } finally {
@@ -175,15 +191,13 @@ export async function getResponseErrorMessage(response, fallback = 'Something we
   }
 }
 
-const BUSY_WAITS = [1000, 2000, 4000, 6000, 8000]
-
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config
     // The server is being updated (a few seconds of 502): the screen waits instead of failing (#2615).
     const waited = originalRequest?._waited || 0
-    if ([502, 503, 504].includes(error.response?.status) && (originalRequest.method || 'get') === 'get' && !originalRequest.once && waited < BUSY_WAITS.length) {
+    if (isBusy(error.response?.status) && (originalRequest.method || 'get') === 'get' && !originalRequest.once && waited < BUSY_WAITS.length) {
       originalRequest._waited = waited + 1
       await new Promise((r) => setTimeout(r, BUSY_WAITS[waited]))
       return api(originalRequest)
@@ -208,10 +222,8 @@ api.interceptors.response.use(
 
         originalRequest.headers.Authorization = `Bearer ${newToken}`
         return api(originalRequest)
-      } catch {
-        clearStoredTokens()
-        redirectToLogin()
-        return Promise.reject(error)
+      } catch (refreshError) {
+        return Promise.reject(refreshError)
       }
     }
 
