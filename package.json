@@ -32,7 +32,6 @@
     "@capacitor-community/in-app-review": "^8.0.0",
     "@keyid/sdk": "^0.2.10",
     "@parse/node-apn": "^7.1.0",
-    "@sentry/node": "^10.43.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.0",
