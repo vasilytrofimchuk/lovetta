@@ -2311,6 +2311,35 @@ test('the newer small model reads his words, never writes hers (#2810); hers com
   } finally { await pool.end(); }
 });
 
+test('an empty answer about him is asked once more of the proven model (#2810)', async () => {
+  const ai = require('../server/src/ai');
+  const { extractFactsFromChunkAI } = require('../server/src/memory');
+  const real = ai.plainChatCompletion;
+  const used = [], saved = [];
+  let answers;
+  const { Pool } = require('pg');
+  const db = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+  const { rows: [him] } = await db.query("INSERT INTO users (email, password_hash, birth_month, birth_year) VALUES ($1, 'x', 1, 1990) RETURNING id", [`conativer+empty2810_${Date.now()}@gmail.com`]);
+  ai.plainChatCompletion = async (system, messages, { model }) => { used.push(model); return { content: answers[model] }; };
+  const pool = { query: async (sql, args) => { if (/INSERT INTO companion_memories/.test(sql)) saved.push(args.join(' | ')); return { rows: /COUNT/i.test(sql) ? [{ cnt: '0' }] : [], rowCount: 1 }; } };
+  const read = () => extractFactsFromChunkAI(pool, 1, null, him.id, [{ id: 1, content: 'Я Олег, инженер из Казани' }], 'Luna');
+  try {
+    const fact = '[{"category":"life","fact":"User lives in Kazan"}]';
+    answers = { [ai.SERVICE_MODEL]: '```json\n[ ]\n```', [ai.PROVEN_CHAT_MODEL]: fact };
+    await read();
+    expect(used.splice(0)).toEqual([ai.SERVICE_MODEL, ai.PROVEN_CHAT_MODEL]);
+    expect(saved.splice(0).join()).toContain('User lives in Kazan');
+    answers = { [ai.SERVICE_MODEL]: fact };
+    await read();
+    expect(used.splice(0)).toEqual([ai.SERVICE_MODEL]);
+    expect(saved.splice(0).join()).toContain('User lives in Kazan');
+    answers = { [ai.SERVICE_MODEL]: '[]', [ai.PROVEN_CHAT_MODEL]: '[]' };
+    expect(await read()).toBe(0);
+    expect(used.splice(0)).toEqual([ai.SERVICE_MODEL, ai.PROVEN_CHAT_MODEL]);
+    expect(saved).toEqual([]);
+  } finally { ai.plainChatCompletion = real; await db.query('DELETE FROM users WHERE id = $1', [him.id]); await db.end(); }
+});
+
 test.describe('A video that fails is tried again, within the money limit (#1508)', () => {
   const { Pool } = require('pg');
   const ai = require('../server/src/ai');
