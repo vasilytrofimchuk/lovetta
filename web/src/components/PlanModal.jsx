@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useToast } from './Toast'
 import api, { getErrorMessage } from '../lib/api'
 import { track, trackNow } from '../lib/track'
+import { playAudio, stopAudio } from '../lib/audioManager'
 import { isAppStore, isAndroid } from '../lib/platform'
 import { Browser } from '@capacitor/browser'
 import { isCapacitor } from '../lib/platform'
@@ -79,7 +80,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
   const [offerings, setOfferings] = useState(null)
   const [girl, setGirl] = useState(null)
   const [voicePlaying, setVoicePlaying] = useState(false)
-  const audioRef = useRef(null)
+  const voiceRef = useRef(false) // her voice sounds or loads; read when the plans close
 
   useEffect(() => {
     if (!isOpen) return
@@ -108,28 +109,17 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
     })
     return () => {
       cancelled = true
-      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null }
-      setVoicePlaying(false)
+      if (voiceRef.current) stopAudio()
     }
   }, [isOpen, companionId, surface])
 
   const toggleVoice = () => {
     if (!girl?.voiceUrl) return
-    if (voicePlaying && audioRef.current) {
-      audioRef.current.pause()
-      setVoicePlaying(false)
-      return
-    }
-    if (!audioRef.current) {
-      audioRef.current = new Audio(girl.voiceUrl)
-      audioRef.current.onended = () => setVoicePlaying(false)
-      audioRef.current.onerror = () => { setVoicePlaying(false); track('voice_failed', { source: 'paywall', reason: 'load' }) }
-    }
-    audioRef.current.currentTime = 0
-    audioRef.current.play().then(() => setVoicePlaying(true)).catch((err) => {
-      setVoicePlaying(false)
-      if (err?.name !== 'AbortError') track('voice_failed', { source: 'paywall', reason: err?.name || 'play' })
-    })
+    if (voiceRef.current) { stopAudio(); return }
+    const over = () => { voiceRef.current = false; setVoicePlaying(false) }
+    playAudio(girl.voiceUrl, { meta: { source: 'paywall' }, onEnded: over, onError: over, onStop: over })
+    voiceRef.current = true
+    setVoicePlaying(true)
     track('paywall_voice_played', { surface, girl_is_own: !!girl?.isOwn })
   }
 

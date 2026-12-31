@@ -119,12 +119,12 @@ export default function ChatPage() {
           return;
         }
 
-        setAudioPlaying(true);
         globalPlayAudio(audioUrl, {
           meta: { source: 'auto', message_id: lastAssistantMessageId },
           onEnded: () => { if (!cancelled) playNext(); },
           onError: () => setAudioPlaying(false),
         });
+        setAudioPlaying(true); // after it: a voice it cut off says «stopped»
       } catch (err) {
         track('voice_failed', {
           source: 'auto', message_id: lastAssistantMessageId,

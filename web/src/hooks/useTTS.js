@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { playAudio, stopAudio } from '../lib/audioManager';
+import { armSound } from '../lib/sound';
 import { waitForMessageAudio } from '../lib/tts';
 import { track } from '../lib/track';
 
@@ -40,6 +41,7 @@ export default function useTTS(messageId, initialAudioUrl = null) {
     // Idle → fetch and play
     track('voice_tapped', { message_id: messageId });
     setState('loading');
+    armSound(); // the file may come only after the tap is over
 
     try {
       let url = urlRef.current;
@@ -53,6 +55,7 @@ export default function useTTS(messageId, initialAudioUrl = null) {
       activeRef.current = playAudio(url, {
         meta: { source: 'message', message_id: messageId },
         onEnded: () => { activeRef.current = null; setState('idle'); },
+        onStop: () => { activeRef.current = null; setState('idle'); },
         // The next tap asks for the file again instead of repeating the one that would not play (#1863).
         onError: () => { urlRef.current = null; activeRef.current = null; setState('idle'); },
       });

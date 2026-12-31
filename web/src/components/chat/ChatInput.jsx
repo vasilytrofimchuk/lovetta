@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback } from 'react';
 import { authFetch, getResponseErrorMessage } from '../../lib/api';
 import { isCapacitor } from '../../lib/platform';
+import { stopAudio } from '../../lib/audioManager';
 
 export default function ChatInput({ onSend, disabled, voice = true }) {
   const [text, setText] = useState('');
@@ -143,6 +144,7 @@ export default function ChatInput({ onSend, disabled, voice = true }) {
 
     try {
       setMicError('');
+      stopAudio(); // the microphone must hear him, not her
 
       if (nativePlatform) {
         const { VoiceRecorder } = await import('capacitor-voice-recorder');

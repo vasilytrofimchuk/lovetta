@@ -1,61 +1,49 @@
 /**
- * Global audio manager — ensures only one audio plays at a time.
- * Tracks the current playing Audio object so any part of the app can stop it.
+ * Global audio manager — only one voice sounds at a time, and any part of the app can stop it.
  */
+import { playSound } from './sound'
 import { track } from './track'
 
-let currentAudio = null;
+let current = null;
 let onStopCallback = null;
 
-/** `meta` goes to the journal with voice_played / voice_failed (source, message_id). */
-export function playAudio(url, { onEnded, onError, meta = {} } = {}) {
+/**
+ * `meta` goes to the journal with voice_played / voice_failed (source, message_id).
+ * One of these is called: onEnded, onError, onStop (stopped, or another voice took over).
+ */
+export function playAudio(url, { onEnded, onError, onStop, meta = {} } = {}) {
   stopAudio(); // Stop anything currently playing
 
-  const audio = new Audio(url);
-  currentAudio = audio;
-  let failed = false;
-
-  // Both the 'error' event and the rejected play() arrive for one broken file. When the
-  // person stopped it (or another voice took over) currentAudio is someone else: no failure.
-  const fail = (reason) => {
-    if (failed) return;
-    failed = true;
-    if (currentAudio === audio) {
-      currentAudio = null;
-      track('voice_failed', { ...meta, reason });
-    }
-    onError?.();
+  const voice = { onStop };
+  current = voice;
+  const over = (tell) => {
+    if (current === voice) current = null;
+    tell?.();
     onStopCallback?.();
   };
-
-  audio.addEventListener('ended', () => {
-    if (currentAudio === audio) currentAudio = null;
-    onEnded?.();
-    onStopCallback?.();
+  voice.sound = playSound(url, {
+    onStart: () => track('voice_played', meta),
+    onEnded: () => over(onEnded),
+    onError: (reason) => {
+      track('voice_failed', { ...meta, reason: reason === 'NotAllowedError' ? 'autoplay_blocked' : reason });
+      over(onError);
+    },
   });
-  audio.addEventListener('error', () => fail(`media_${audio.error?.code || 0}`));
-
-  audio.play()
-    .then(() => track('voice_played', meta))
-    .catch((err) => fail(err?.name === 'NotAllowedError' ? 'autoplay_blocked' : (err?.name || 'play')));
-
-  return audio;
+  return voice;
 }
 
 export function stopAudio() {
-  if (currentAudio) {
-    const audio = currentAudio;
-    currentAudio = null;
-    audio.pause();
-    audio.src = '';
-    onStopCallback?.();
-    return true; // was playing
-  }
-  return false;
+  if (!current) return false;
+  const voice = current;
+  current = null;
+  voice.sound.stop();
+  voice.onStop?.();
+  onStopCallback?.();
+  return true; // was playing
 }
 
 export function isAudioPlaying() {
-  return currentAudio !== null;
+  return current !== null;
 }
 
 export function setOnStopCallback(cb) {
