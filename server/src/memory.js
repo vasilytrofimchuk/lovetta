@@ -530,12 +530,15 @@ async function extractFactsFromChunkAI(pool, conversationId, companionId, userId
 
   const systemPrompt = buildExtractionPrompt(companionName, existingText);
 
-  const { plainChatCompletion, getAISettings, SERVICE_MODEL } = require('./ai');
+  const { plainChatCompletion, getAISettings, SERVICE_MODEL, PROVEN_CHAT_MODEL } = require('./ai');
   const settings = await getAISettings();
   const extractionModel = settings.memory_extraction_model || SERVICE_MODEL;
-  const result = await plainChatCompletion(systemPrompt, [
+  const ask = (model) => plainChatCompletion(systemPrompt, [
     { role: 'user', content: `Chat messages:\n${messagesText}` },
-  ], { model: extractionModel });
+  ], { model });
+  let result = await ask(extractionModel);
+  // «Nothing to remember» is checked once: on Russian lines the smaller model said it of a full introduction 1 time in 3 (#2810).
+  if (extractionModel !== PROVEN_CHAT_MODEL && /\[\s*\]/.test(result?.content || '')) result = await ask(PROVEN_CHAT_MODEL);
 
   if (!result || !result.content) return 0;
 
@@ -1068,4 +1071,5 @@ module.exports = {
   nameFromFact,
   saveExtractedFacts,
   extractFactsWithRegex,
+  extractFactsFromChunkAI,
 };
