@@ -50,6 +50,8 @@ test.describe.serial('Holidays and drops', () => {
     expect(await deliverHoliday(user.userId, { now: NOW })).toBeTruthy();
     expect(await deliverHoliday(user.userId, { now: NOW })).toBeNull();
     // New Year's Eve brings a second, different one.
+    // The first one is of NOW, whatever day the test runs on: on 31.12 itself it would count as the second.
+    await pool.query('UPDATE media_drops SET created_at = $2 WHERE user_id = $1', [user.userId, NOW]);
     expect(await deliverHoliday(user.userId, { now: new Date('2026-12-31T19:00:00Z') })).toBeTruthy();
     const { rows } = await pool.query(`SELECT media_url, content FROM messages WHERE conversation_id = $1 AND proactive_slot = 'holiday'`, [conv]);
     expect(new Set(rows.map((r) => r.media_url)).size).toBe(2);
