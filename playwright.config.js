@@ -55,7 +55,7 @@ module.exports = defineConfig({
     },
     {
       name: 'ui',
-      testMatch: ['bundle.test.js', 'outdated.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js', 'android-back.test.js', 'default-plan.test.js', 'store-price.test.js', 'toast-colour.test.js', 'low-screen.test.js', 'lost-answer.test.js'],
+      testMatch: ['bundle.test.js', 'outdated.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js', 'android-back.test.js', 'default-plan.test.js', 'store-price.test.js', 'toast-colour.test.js', 'low-screen.test.js', 'lost-answer.test.js', 'journal-leave.test.js'],
     },
     {
       name: 'ai-real',

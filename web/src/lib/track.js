@@ -9,23 +9,38 @@ const SEND_AFTER_MS = 2500
 const MAX_BATCH = 50
 const MAX_QUEUE = 200
 
+// The request goes on by itself when the page goes away in the middle of it (#2772).
+const KEEPALIVE = { adapter: 'fetch', fetchOptions: { keepalive: true } }
+
 let queue = []
 let timer = null
 
-const hasToken = () => !!localStorage.getItem('lovetta-token')
-
-function takeBatch() {
-  const now = Date.now()
-  return queue.splice(0, MAX_BATCH).map(({ type, metadata, at }) => ({ type, metadata, agoMs: Math.max(0, now - at) }))
+/** Who is signed in: the token itself changes every day, the person in it does not. */
+function whoIsHere() {
+  const token = localStorage.getItem('lovetta-token')
+  if (!token) return null
+  try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).userId || token } catch { return token }
 }
+
+/** The next steps to send. Steps of somebody who has signed out are dropped, never given to the next person. */
+function takeBatch() {
+  const who = whoIsHere()
+  queue = who ? queue.filter((step) => step.who === who) : []
+  return queue.splice(0, MAX_BATCH)
+}
+
+const toBody = (steps) => ({ events: steps.map(({ type, metadata, at }) => ({ type, metadata, agoMs: Math.max(0, Date.now() - at) })) })
 
 /** Send everything collected so far. Resolves when the server has it (or refused it). */
 export async function flushSteps() {
   clearTimeout(timer)
   timer = null
-  while (queue.length && hasToken()) {
-    const events = takeBatch()
-    try { await api.post('/api/user/events', { events }) } catch { return }
+  for (let steps = takeBatch(); steps.length; steps = takeBatch()) {
+    try { await api.post('/api/user/events', toBody(steps), KEEPALIVE) } catch (err) {
+      // No connection, or the server is being updated: they go with the next step.
+      if (!err.response || [502, 503, 504].includes(err.response.status)) queue = steps.concat(queue).slice(0, MAX_QUEUE)
+      return
+    }
   }
 }
 
@@ -33,17 +48,16 @@ function flushOnLeave() {
   clearTimeout(timer)
   timer = null
   const token = localStorage.getItem('lovetta-token')
-  if (!token) return
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
   if (window.Capacitor?.isNativePlatform?.()) {
     const platform = (window.Capacitor.getPlatform?.() || '').toLowerCase()
     headers['X-Lovetta-Platform'] = platform === 'android' ? 'android-native' : 'ios-native'
   }
-  while (queue.length) {
+  for (let steps = takeBatch(); steps.length; steps = takeBatch()) {
     try {
       fetch(apiUrl('/api/user/events'), {
         method: 'POST', keepalive: true, credentials: 'include', headers,
-        body: JSON.stringify({ events: takeBatch() }),
+        body: JSON.stringify(toBody(steps)),
       }).catch(() => {})
     } catch { return }
   }
@@ -53,8 +67,9 @@ function flushOnLeave() {
 export function track(type, metadata = {}) {
   try {
     // Nobody is signed in: there is no one to write the step to.
-    if (!hasToken() || queue.length >= MAX_QUEUE) return
-    queue.push({ type, metadata, at: Date.now() })
+    const who = whoIsHere()
+    if (!who) return
+    if (queue.length < MAX_QUEUE) queue.push({ who, type, metadata, at: Date.now() })
     if (document.visibilityState === 'hidden') flushOnLeave()
     else if (!timer) timer = setTimeout(flushSteps, SEND_AFTER_MS)
   } catch { /* the journal never breaks the app */ }
