@@ -4,7 +4,7 @@
  *  1. Whether proactive messages reach (and revive) dormant users in prod.
  *  2. Why the paywall doesn't trigger for heavy non-payers like Narinder.
  *
- * Run: DATABASE_URL=$(heroku config:get DATABASE_URL -a lovetta) node scripts/chat-analysis-followup.js
+ * Run: ssh tracker-box docker exec -e START_COMMAND="node scripts/chat-analysis-followup.js" selectic-heroku-exit-lovetta-1 node /runtime/start-from-json.js
  */
 
 const fs = require('fs');

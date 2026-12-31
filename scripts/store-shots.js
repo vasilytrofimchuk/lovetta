@@ -145,7 +145,7 @@ async function seed() {
     const TOP = 62, BOTTOM = 14;
     const ctx = await browser.newContext({ viewport: { width: 440, height: 956 - TOP - BOTTOM }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
     await ctx.addInitScript(([a, r]) => { Math.random = () => 0.999999; /* the gallery shuffle keeps the order */ localStorage.setItem('lovetta-token', a); localStorage.setItem('lovetta-refresh-token', r || ''); localStorage.setItem('lovetta-pwa-dismissed', '1'); }, [login.accessToken, login.refreshToken]);
-    await ctx.route(/accounts\.google\.com|tiktok|googletagmanager|sentry|\/s\/o\.js/, r => r.abort());
+    await ctx.route(/accounts\.google\.com|tiktok|googletagmanager|\/s\/o\.js/, r => r.abort());
     await ctx.route(EMMA, r => r.fulfill({ body: emma, contentType: 'image/png' }));
     const page = await ctx.newPage();
     const raws = [];
