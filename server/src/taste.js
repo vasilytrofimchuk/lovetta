@@ -102,12 +102,12 @@ async function selfieFor(db, { userId, girl, n, asked }) {
 const yes = async (question, text) => /^YES\b/.test(await answer(`${question} Answer with one word: YES or NO.`, `TEXT: ${String(text).slice(0, 600)}`, 4));
 
 /** One word of the small model in capitals; '' when it did not answer in time. */
-async function answer(question, content, maxTokens) {
+async function answer(question, content, maxTokens, model = 'qwen/qwen3-235b-a22b-2507') {
   // Usually 0.4 s; now and then one hangs, and the second try answers at once.
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const result = await Promise.race([
-        require('./ai').plainChatCompletion(question, [{ role: 'user', content }], { max_tokens: maxTokens, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }),
+        require('./ai').plainChatCompletion(question, [{ role: 'user', content }], { max_tokens: maxTokens, temperature: 0, model }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('no answer in 2.5 s')), 2500).unref()),
       ]);
       return String(result.content || '').replace(/^\W+/, '').toUpperCase();
@@ -131,7 +131,7 @@ async function asksForPhoto(text, before = null) {
   const said = String(text || '').trim();
   if (!/\p{L}/u.test(said) || said.startsWith('*')) return false; // *an action* is a scene
   const hers = before?.content ? `HER LAST MESSAGE${before.media_url || before.media_pending ? ' (sent with a photo)' : ''}: ${String(before.content).slice(-300)}\n` : '';
-  return (await answer(ASK_KINDS, `${hers}HIS MESSAGE: ${said.slice(0, 400)}`, 6)).startsWith('PHOTO');
+  return (await answer(ASK_KINDS, `${hers}HIS MESSAGE: ${said.slice(0, 400)}`, 6, require('./ai').SERVICE_MODEL)).startsWith('PHOTO');
 }
 const actsAsIfSent = (text) => yes('A woman writes the TEXT to a man in a chat. The TEXT may be in any language. Does she write as if a photo of her were attached to this very message or being sent right now (for example "here you go", "look", "just took this one", "sending you a selfie", "this is me now")? Only offering a photo, or saying that there is none, is NO.', text);
 

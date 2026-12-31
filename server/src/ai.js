@@ -134,6 +134,9 @@ async function buildSystemPrompt(basePrompt, platform = 'web', userId = null) {
 // Qwen4 lives on one host; when it fails (outage, its own input moderation, an empty reply)
 // the player still gets an answer from the model that served the chat before it (#1358).
 const PROVEN_CHAT_MODEL = 'qwen/qwen3-235b-a22b-2507';
+// Quiet work nobody reads: his memory, «is this a request for a photo», the language he writes (#2810). Never a line
+// of hers: in Russian it drops English words into its own text. When it fails, PROVEN_CHAT_MODEL answers.
+const SERVICE_MODEL = 'qwen/qwen4-35b-a3b';
 
 async function _chatRequest(systemPrompt, messages, model, extraParams = {}) {
   if (!model.startsWith('qwen/qwen4')) return _sendChat(systemPrompt, messages, model, extraParams);
@@ -1516,6 +1519,8 @@ async function transcribeSpeech(audioBuffer, fileName = 'audio.webm') {
 }
 
 module.exports = {
+  SERVICE_MODEL,
+  PROVEN_CHAT_MODEL,
   evenLoudness,
   streamChat,
   chatCompletion,

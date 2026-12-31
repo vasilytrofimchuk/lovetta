@@ -530,9 +530,9 @@ async function extractFactsFromChunkAI(pool, conversationId, companionId, userId
 
   const systemPrompt = buildExtractionPrompt(companionName, existingText);
 
-  const { plainChatCompletion, getAISettings } = require('./ai');
+  const { plainChatCompletion, getAISettings, SERVICE_MODEL } = require('./ai');
   const settings = await getAISettings();
-  const extractionModel = settings.memory_extraction_model || 'qwen/qwen3-235b-a22b-2507';
+  const extractionModel = settings.memory_extraction_model || SERVICE_MODEL;
   const result = await plainChatCompletion(systemPrompt, [
     { role: 'user', content: `Chat messages:\n${messagesText}` },
   ], { model: extractionModel });
@@ -862,9 +862,9 @@ async function generateSummary(pool, conversationId, companionId, userId) {
 RULES: Use third person ("The user", "the companion"). No roleplay. No quotes. No asterisks. Just plain factual sentences.
 FORMAT: Return ONLY the summary text, nothing else.`;
 
-  const { plainChatCompletion, getAISettings } = require('./ai');
+  const { plainChatCompletion, getAISettings, SERVICE_MODEL } = require('./ai');
   const settings = await getAISettings();
-  const extractionModel = settings.memory_extraction_model || 'qwen/qwen3-235b-a22b-2507';
+  const extractionModel = settings.memory_extraction_model || SERVICE_MODEL;
   const result = await plainChatCompletion(systemPrompt, [
     { role: 'user', content: `CONVERSATION LOG:\n${messagesText}\n\nSUMMARY:` },
   ], { model: extractionModel });
@@ -968,10 +968,10 @@ async function maybeCompactOldSummaries(pool, conversationId, companionId, userI
 
   const systemPrompt = `Combine these conversation summaries into one concise paragraph (3-4 sentences max). Keep the most important facts about the user and key events. Use third person.`;
 
-  const { plainChatCompletion, getAISettings } = require('./ai');
+  const { plainChatCompletion, getAISettings, SERVICE_MODEL } = require('./ai');
   try {
     const settings = await getAISettings();
-    const model = settings.memory_extraction_model || 'qwen/qwen3-235b-a22b-2507';
+    const model = settings.memory_extraction_model || SERVICE_MODEL;
     const result = await plainChatCompletion(systemPrompt, [
       { role: 'user', content: combinedText },
     ], { model });
