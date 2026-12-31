@@ -390,6 +390,21 @@ test('her line is asked for again when the translator hands the English back (#1
   } finally { ai.plainChatCompletion = real; }
 });
 
+test('his name is remembered apart from the rest, however the model puts it (#2810)', () => {
+  const { tidyFact, nameFromFact } = require('../server/src/memory');
+  const tidy = (fact) => tidyFact({ category: 'identity', fact }).map((f) => f.fact);
+  expect(tidy("User's name is Mark, he is 34 years old and lives in Denver")).toEqual(["User's name is Mark", 'User is 34 years old and lives in Denver']);
+  expect(tidy("User's name is Mark and he lives in Denver.")).toEqual(["User's name is Mark", 'User lives in Denver']);
+  expect(tidy("User's name is Rafael, lives in Recife")).toEqual(["User's name is Rafael", 'User lives in Recife']);
+  expect(tidy("User's name is Mark, 34 years old")).toEqual(["User's name is Mark", 'User is 34 years old']);
+  expect(tidy("User's name is Олег (Oleg)").map(nameFromFact)).toEqual(['Олег']);
+  expect(tidy('His name is Jonas')).toEqual(["User's name is Jonas"]);
+  expect(tidy('He plays chess')).toEqual(['User plays chess']);
+  expect(tidy("User's name is Juan Carlos")).toEqual(["User's name is Juan Carlos"]);
+  expect(tidy('User has a dog named Rusty (a beagle)')).toEqual(['User has a dog named Rusty (a beagle)']);
+  expect(tidyFact({ category: 'life' })).toEqual([]);
+});
+
 test('a short line without known words: his earlier messages decide, then the model names the language (#1942)', async () => {
   const ai = require('../server/src/ai');
   const { localizeLine, plainEnglish, hisLanguage } = require('../server/src/media-chat');
