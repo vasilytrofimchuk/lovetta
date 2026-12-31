@@ -135,11 +135,11 @@ async function asksForPhoto(text, before = null) {
 }
 const actsAsIfSent = (text) => yes('A woman writes the TEXT to a man in a chat. The TEXT may be in any language. Does she write as if a photo of her were attached to this very message or being sent right now (for example "here you go", "look", "just took this one", "sending you a selfie", "this is me now")? Only offering a photo, or saying that there is none, is NO.', text);
 
-/** What the photo really shows, so that her words match it. */
-const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !['selfie', 'seductive'].includes(t)).slice(0, 12).join(', ')})` : '');
+/** What the photo really shows, so that her words match it. Not the hour: «a little morning smile» went out at 20:24 (#2947). */
+const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !/^(selfie|seductive|.*(morning|evening|night|sunrise|sunset).*)$/i.test(t)).slice(0, 12).join(', ')})` : '');
 
 const promptFor = ({ n, selfie, asked = false }) => [
-  selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. It is a photo: if he asked for a video, say lightly that a photo is what you have for now, and never say that a video is coming. Do not write any image or video tag.`
+  selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. It is a photo: if he asked for a video, say lightly that a photo is what you have for now, and never say that a video is coming. If he asked for clothes, a pose or a part of you that is not listed here, this photo does not have it: say so lightly in the same sentence (another one of you for now), and never say that you are wearing it, looking for it or will send it later. Do not write any image or video tag.`
     : asked ? '\n\nHe asked for a photo and none can go out with this reply. Say so lightly in one short sentence (you have no picture to show him this minute) and go on with the talk. Never write as if a photo were attached: no "here", no "look", no "this is me". Do not write any image or video tag.'
     : '\n\nDo not offer or promise a photo or video in this reply and do not write any image or video tag.',
   // «This app is free?» — «Yeah» (#2614): the plans open after his third message.

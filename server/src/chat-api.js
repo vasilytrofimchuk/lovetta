@@ -16,7 +16,7 @@ const { isCompanionEmailDeliverable } = require('./email-deliverability');
 const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
-const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine } = require('./content-levels');
+const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine, goesInCircles, moveOn } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, hisWords, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
@@ -783,7 +783,8 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     const basePrompt = buildCompanionSystemPrompt(companion, { mediaEnabled, videoEnabled, actionsEnabled });
     const platform = detectPlatform(req);
     const level = await getEffectiveTextLevel(platform, req.userId);
-    const [memoryContext, userContext, sceneContext] = await Promise.all([
+    const [clock, memoryContext, userContext, sceneContext] = await Promise.all([
+      engagement.clockNote(pool, req.userId),
       buildMemoryContext(conversation.id, { level }),
       buildUserContext(req.userId, { level }),
       buildSceneContext(pool, conversation.id, { level }),
@@ -798,7 +799,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         conversation_id: conversation.id,
       });
     }
-    let systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
+    let systemPrompt = basePrompt + clock + userContext + memoryContext + sceneContext +
       buildAdaptivePrompt({ analysis: turnAnalysis, recentMessages }) + tabooPolicy.prompt + familyRoleNote(companion, { platform, level });
 
     // When we know nothing about the user yet, guide AI to ask discovery questions
@@ -875,6 +876,16 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         });
         // About one rewrite in six promises it again: then her ready line, in his language.
         if (promisesTooMuch(aiResult?.content, level)) aiResult = { ...aiResult, content: await localizeLine(honestLine(level), hisWords(recentMessages)) };
+      }
+      // His ask answered with the same embrace once more (#2945).
+      for (let i = 0; i < 2; i++) {
+        const again = aiResult?.crisis || aiResult?.minorSafetyBlocked ? [] : goesInCircles(aiResult?.content, recentMessages, level);
+        if (!again.length) break;
+        qualityFlags.push('rewritten_circles');
+        const next = await chatCompletion(systemPrompt + moveOn(again, level), aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        });
+        if (next?.content && !promisesTooMuch(next.content, level)) aiResult = next;
       }
       // Still the same opening action after a rewrite: drop it rather than show it again.
       if (actionsEnabled && aiResult?.content && !aiResult.minorSafetyBlocked && findRepeatedAction(aiResult.content, recentMessages)) {
@@ -1207,12 +1218,13 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
     });
     const nextPlatform = detectPlatform(req);
     const nextLevel = await getEffectiveTextLevel(nextPlatform, req.userId);
-    const [memoryContext, userContext, sceneContext] = await Promise.all([
+    const [clock, memoryContext, userContext, sceneContext] = await Promise.all([
+      engagement.clockNote(pool, req.userId),
       buildMemoryContext(conversation.id, { level: nextLevel }),
       buildUserContext(req.userId, { level: nextLevel }),
       buildSceneContext(pool, conversation.id, { level: nextLevel }),
     ]);
-    let systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
+    let systemPrompt = basePrompt + clock + userContext + memoryContext + sceneContext +
       buildAdaptivePrompt({ analysis: nextAnalysis, recentMessages }) + familyRoleNote(companion, { platform: nextPlatform, level: nextLevel }) + replyLanguageNote(recentMessages);
 
     // Discovery mode vs normal mode based on memory state
@@ -1274,6 +1286,14 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
           mediaBlocked: retry.mediaBlocked || false,
           crisis: retry.crisis || false,
         };
+      }
+      const again = doneData.crisis || aiResult?.minorSafetyBlocked ? [] : goesInCircles(doneData.fullText, recentMessages, nextLevel);
+      if (again.length) {
+        qualityFlags.push('rewritten_circles');
+        const next = await chatCompletion(systemPrompt + moveOn(again, nextLevel), aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        });
+        if (next?.content) doneData = { fullText: next.content, mediaBlocked: next.mediaBlocked || false, crisis: next.crisis || false };
       }
       if (actionsEnabled && doneData.fullText && !aiResult?.minorSafetyBlocked && findRepeatedAction(doneData.fullText, recentMessages)) {
         doneData.fullText = dropLeadingAction(doneData.fullText);
@@ -1569,12 +1589,13 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
     const basePrompt = buildCompanionSystemPrompt(companion, { mediaEnabled: true, videoEnabled: videoEnabledForMedia, actionsEnabled });
     const platform = detectPlatform(req);
     const level = await getEffectiveTextLevel(platform, req.userId);
-    const [memoryContext, userContext, sceneContext] = await Promise.all([
+    const [clock, memoryContext, userContext, sceneContext] = await Promise.all([
+      engagement.clockNote(pool, req.userId),
       buildMemoryContext(conversation.id, { level }),
       buildUserContext(req.userId, { level }),
       buildSceneContext(pool, conversation.id, { level }),
     ]);
-    const systemPrompt = basePrompt + userContext + memoryContext + sceneContext +
+    const systemPrompt = basePrompt + clock + userContext + memoryContext + sceneContext +
       buildAdaptivePrompt({ analysis: mediaAnalysis, recentMessages }) + familyRoleNote(companion, { platform, level }) + replyLanguageNote(recentMessages);
 
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);

@@ -145,7 +145,7 @@ test('the server gives out recordings of the storage and nothing else', async ()
   await new Promise((r) => { storage.listen(0, '127.0.0.1', r); });
   process.env.R2_PUBLIC_URL = `http://127.0.0.1:${storage.address().port}`;
   const app = require('express')();
-  app.get(/^\/api\/voice-file\/(.+)$/, require('../server/src/voice-file'));
+  app.get(/^\/api\/voice-file\/(.+)$/, require('../server/src/stored-file').voiceFile);
   const ours = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
   const get = (p) => fetch(`http://127.0.0.1:${ours.address().port}/api/voice-file/${p}`);
   const good = await get('0a.mp3?v=2');
