@@ -2285,6 +2285,32 @@ test('Qwen4 failure or empty reply falls back to the model that served the chat 
   expect(sent[2]).toEqual(['qwen/qwen3-235b-a22b-2507', null]);
 });
 
+test('the newer small model reads his words, never writes hers (#2810)', async () => {
+  const ai = require('../server/src/ai');
+  const { asksForPhoto, actsAsIfSent } = require('../server/src/taste');
+  const { hisLanguage, localizeLine } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  const used = [];
+  ai.plainChatCompletion = async (system, messages, opts) => { used.push(opts.model); return { content: used.length === 1 ? 'PHOTO' : 'Polish' }; };
+  try {
+    expect(await asksForPhoto('pokaż mi się')).toBe(true);
+    expect((await hisLanguage(['Co robisz'])).name).toBe('Polish');
+    expect(used.splice(0)).toEqual([ai.SERVICE_MODEL, ai.SERVICE_MODEL]);
+    await actsAsIfSent('here I am');
+    expect(used.splice(0)).toEqual([ai.PROVEN_CHAT_MODEL]);
+    await localizeLine('I missed you.', ['Привет, как ты?']);
+    expect(used.length).toBeGreaterThan(0);
+    expect(new Set(used)).toEqual(new Set([ai.PROVEN_CHAT_MODEL]));
+  } finally { ai.plainChatCompletion = real; }
+  const { Pool } = require('pg');
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
+  try {
+    const { rows } = await pool.query("SELECT key, value #>> '{}' AS model FROM app_settings WHERE key IN ('memory_extraction_model', 'scene_model', 'proactive_model', 'tip_thankyou_model') ORDER BY key");
+    expect(Object.fromEntries(rows.map((r) => [r.key, r.model]))).toEqual({
+      memory_extraction_model: ai.SERVICE_MODEL, scene_model: ai.PROVEN_CHAT_MODEL, proactive_model: ai.PROVEN_CHAT_MODEL, tip_thankyou_model: ai.PROVEN_CHAT_MODEL });
+  } finally { await pool.end(); }
+});
+
 test.describe('A video that fails is tried again, within the money limit (#1508)', () => {
   const { Pool } = require('pg');
   const ai = require('../server/src/ai');

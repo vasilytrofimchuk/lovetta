@@ -2044,6 +2044,11 @@ const MIGRATIONS = [
     name: 'v113_media_request',
     sql: 'ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_request JSONB',
   },
+  {
+    // His memory is written by a newer, quicker model (#2810); one chosen by hand in the admin panel stays.
+    name: 'v114_memory_model',
+    sql: `UPDATE app_settings SET value = '"qwen/qwen4-35b-a3b"' WHERE key = 'memory_extraction_model' AND value::text = '"qwen/qwen3-235b-a22b-2507"'`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

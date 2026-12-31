@@ -595,8 +595,9 @@ async function hisLanguage(said) {
   if (!list.length) return null;
   const text = list.slice(0, 3).join(' / ').slice(0, 300);
   try {
-    const { content } = await require('./ai').plainChatCompletion(LANGUAGE_ASK, [{ role: 'user', content: `MESSAGE: ${text}` }],
-      { max_tokens: 8, temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' });
+    const ai = require('./ai');
+    const { content } = await ai.plainChatCompletion(LANGUAGE_ASK, [{ role: 'user', content: `MESSAGE: ${text}` }],
+      { max_tokens: 8, temperature: 0, model: ai.SERVICE_MODEL });
     const name = String(content || '').trim().replace(/\.$/, '');
     return /^[A-Z][a-z]{2,20}$/.test(name) && !/^(English|Unknown|Slang|None|Name|Uncertain|Unsure)$/.test(name) ? { text, name } : null;
   } catch (err) {
