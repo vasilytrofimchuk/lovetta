@@ -254,7 +254,7 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 
 ### Apple Sign-In (iOS) — Critical Rules
 
-**Plugin**: `@capacitor-community/apple-sign-in@7.1.0` has a bug — missing `presentationContextProvider`. Fixed via `patches/@capacitor-community+apple-sign-in+7.1.0.patch` (patch-package). `patch-package` must be in `dependencies` (not devDependencies) so Heroku runs `postinstall`.
+**Plugin**: `@capacitor-community/apple-sign-in@7.1.0` has a bug — missing `presentationContextProvider`. Fixed via `patches/@capacitor-community+apple-sign-in+7.1.0.patch` (patch-package). `patch-package` must be in `dependencies` (not devDependencies) so that every install runs `postinstall`.
 
 **Client (`web/src/components/AppleSignIn.jsx`)**:
 - **ALWAYS dynamic import**: `const { SignInWithApple } = await import('@capacitor-community/apple-sign-in')` inside the handler. Static top-level import breaks because the Capacitor native bridge hasn't initialized yet.
