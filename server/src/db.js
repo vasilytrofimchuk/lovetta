@@ -1,6 +1,6 @@
 /**
  * PostgreSQL connection pool.
- * Uses DATABASE_URL (Heroku Postgres) or TEST_DATABASE_URL for tests.
+ * Uses DATABASE_URL or TEST_DATABASE_URL for tests.
  */
 
 const { Pool } = require('pg');

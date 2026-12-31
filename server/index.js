@@ -6,18 +6,8 @@ if (process.env.NODE_ENV !== 'test') {
   } catch {}
 }
 
-// Sentry must initialize before other imports
-const Sentry = require('@sentry/node');
-const SENTRY_ENABLED = Boolean(process.env.SENTRY_DSN)
-  && (process.env.NODE_ENV === 'production' || process.env.SENTRY_ENABLE_NON_PROD === 'true');
-if (SENTRY_ENABLED) {
-  Sentry.init({
-    dsn: process.env.SENTRY_DSN,
-    environment: process.env.NODE_ENV || 'development',
-    tracesSampleRate: 0.1,
-  });
-  console.log('[lovetta] Sentry initialized');
-}
+// An error nobody caught goes to the journal and the server stays up (tracker #3003; outside error collectors are not used).
+process.on('unhandledRejection', (err) => console.error('[unhandled]', err));
 
 const express = require('express');
 const crypto = require('crypto');
@@ -373,11 +363,6 @@ app.get('/my/*', (req, res) => {
     res.status(404).send('App not built yet. Run: npm run build');
   }
 });
-
-// Sentry error handler (must be after all routes)
-if (SENTRY_ENABLED) {
-  Sentry.setupExpressErrorHandler(app);
-}
 
 // Start
 // Retry-on-transient-error wrapper for migrate(). Heroku Postgres essential

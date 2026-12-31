@@ -1,5 +1,5 @@
 /**
- * Redis (Heroku Key-Value Store) client singleton.
+ * Redis (shared box) client singleton.
  * Connects to REDIS_URL env var. Graceful fallback: returns null if unavailable.
  */
 

@@ -188,24 +188,12 @@
     .empty-row { text-align: center; color: var(--muted); padding: 40px 0; }
     tr:hover td { background: var(--bg2); }
 
-    /* Sentry issues */
-    .sentry-issue {
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-      margin-bottom: 8px; padding: 12px 16px; border: 1px solid var(--border);
-      border-radius: 8px; background: var(--bg3);
-    }
-    .sentry-issue-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
-    .sentry-issue-title.level-error { color: var(--error); }
-    .sentry-issue-title.level-warning { color: #d29922; }
-    .sentry-issue-title.level-info { color: var(--muted); }
-    .sentry-meta { font-size: 12px; color: var(--muted); }
-    .sentry-meta span { margin-right: 12px; }
-    .sentry-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .sentry-actions button {
+    .row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .row-actions button {
       padding: 6px 12px; background: var(--bg2); border: 1px solid var(--border);
       border-radius: 6px; color: var(--text2); cursor: pointer; font-size: 0.8rem;
     }
-    .sentry-actions button:hover { border-color: var(--accent); color: var(--text); }
+    .row-actions button:hover { border-color: var(--accent); color: var(--text); }
 
     /* Economics period buttons */
     .econ-period {
@@ -310,7 +298,6 @@
       <button class="tab" data-tab="girls" onclick="switchTab('girls')">Girls</button>
       <button class="tab" data-tab="settings" onclick="switchTab('settings')">Settings</button>
       <button class="tab" data-tab="reports" onclick="switchTab('reports')">Reports <span class="badge" id="reports-badge" style="display:none;background:rgba(255,77,106,0.15);color:var(--error);font-size:0.6rem;padding:1px 4px;border-radius:6px;margin-left:2px;"></span></button>
-      <button class="tab" data-tab="sentry" onclick="switchTab('sentry')">Sentry <span class="badge" id="sentry-badge" style="display:none;background:rgba(255,77,106,0.15);color:var(--error);font-size:0.6rem;padding:1px 4px;border-radius:6px;margin-left:2px;"></span></button>
       <button class="tab" data-tab="email" onclick="switchTab('email')">Email <span class="badge" id="email-badge" style="display:none;background:rgba(214,51,108,0.15);color:var(--accent);font-size:0.6rem;padding:1px 4px;border-radius:6px;margin-left:2px;"></span></button>
       <button class="tab" data-tab="companion-emails" onclick="switchTab('companion-emails')">Girl Emails</button>
       <button class="tab" data-tab="cashouts" onclick="switchTab('cashouts')">Cashouts <span class="badge" id="cashouts-badge" style="display:none;background:rgba(214,51,108,0.15);color:var(--accent);font-size:0.6rem;padding:1px 4px;border-radius:6px;margin-left:2px;"></span></button>
@@ -580,12 +567,6 @@
       <div class="pagination" id="reports-pagination"></div>
     </div>
 
-    <!-- Sentry Tab -->
-    <div id="tab-sentry" class="tab-content">
-      <div class="tab-header"><h2>Sentry</h2><button class="refresh-btn" onclick="loadSentry()">↻ Refresh</button></div>
-      <div id="sentry-content" style="font-size:14px;color:var(--muted);">Loading...</div>
-    </div>
-
     <!-- Email Tab -->
     <div id="tab-email" class="tab-content">
       <div class="tab-header"><h2>Email</h2><button class="refresh-btn" onclick="loadEmails()">↻ Refresh</button></div>
@@ -787,12 +768,11 @@
     function showDashboard() {
       document.getElementById('auth-gate').style.display = 'none';
       document.getElementById('dashboard').style.display = 'block';
-      var validTabs = ['overview','visitors','users','economics','money','funnel','chat-insights','girls','settings','reports','sentry','email','companion-emails','cashouts','support','feedback','chats'];
+      var validTabs = ['overview','visitors','users','economics','money','funnel','chat-insights','girls','settings','reports','email','companion-emails','cashouts','support','feedback','chats'];
       var hash = window.location.hash.slice(1);
       var initialTab = validTabs.indexOf(hash) !== -1 ? hash : 'overview';
       switchTab(initialTab);
       if (initialTab !== 'settings') loadSettings();
-      loadSentryBadge();
       loadReportsBadge();
       loadSupportBadge();
       loadUsersBadge();
@@ -813,7 +793,6 @@
       else if (name === 'users') loadUsers();
       else if (name === 'settings') loadSettings();
       else if (name === 'reports') loadReports();
-      else if (name === 'sentry') loadSentry();
       else if (name === 'economics') loadEconomics(econPeriod || '7d');
       else if (name === 'funnel') loadFunnel(funnelDays || 7);
       else if (name === 'money') loadMoney(moneyDays || 30);
@@ -1619,80 +1598,11 @@
       loadSupport();
     }
 
-    // Sentry
     function apiFetch(url) {
       return fetch(url, { headers: headers() }).then(function(r) { return r.json(); });
     }
     function apiPatch(url, body) {
       return fetch(url, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) }).then(function(r) { return r.json(); });
-    }
-
-    function loadSentryBadge() {
-      apiFetch('/api/admin/sentry/status').then(function(data) {
-        if (!data.configured) return;
-        apiFetch('/api/admin/sentry/issues?query=is:unresolved&limit=100').then(function(d) {
-          var issues = d.issues || [];
-          var badge = document.getElementById('sentry-badge');
-          var count = issues.length;
-          badge.textContent = count > 99 ? '99+' : count;
-          badge.style.display = count > 0 ? 'inline' : 'none';
-        });
-      });
-    }
-
-    function loadSentry() {
-      apiFetch('/api/admin/sentry/status').then(function(data) {
-        if (!data.configured) {
-          document.getElementById('sentry-content').innerHTML =
-            '<div style="padding:24px;color:var(--muted);">Sentry not configured. Set <code>SENTRY_AUTH_TOKEN</code>, <code>SENTRY_ORG_SLUG</code>, and <code>SENTRY_PROJECT_SLUG</code> env vars.</div>';
-          document.getElementById('sentry-badge').style.display = 'none';
-          return;
-        }
-        apiFetch('/api/admin/sentry/issues?query=is:unresolved&limit=50').then(function(d) {
-          var issues = d.issues || [];
-          var badge = document.getElementById('sentry-badge');
-          if (issues.length > 0) {
-            badge.style.display = 'inline';
-            badge.textContent = issues.length > 99 ? '99+' : issues.length;
-          } else {
-            badge.style.display = 'none';
-          }
-
-          if (!issues.length) {
-            document.getElementById('sentry-content').innerHTML =
-              '<div style="padding:24px;color:var(--muted);">No unresolved issues.</div>';
-            return;
-          }
-
-          var html = '';
-          for (var i = 0; i < issues.length; i++) {
-            var issue = issues[i];
-            var level = issue.level || 'error';
-            var levelClass = 'level-' + (level === 'warning' ? 'warning' : level === 'info' ? 'info' : 'error');
-            html += '<div class="sentry-issue">' +
-              '<div style="flex:1;min-width:0;">' +
-                '<div class="sentry-issue-title ' + levelClass + '">' + esc(issue.title) + '</div>' +
-                '<div class="sentry-meta">' +
-                  (issue.culprit ? '<span>' + esc(issue.culprit) + '</span>' : '') +
-                  '<span>Events: ' + (issue.count || 0) + '</span>' +
-                  '<span>Users: ' + (issue.userCount || 0) + '</span>' +
-                  '<span>First: ' + new Date(issue.firstSeen).toLocaleDateString() + '</span>' +
-                  '<span>Last: ' + new Date(issue.lastSeen).toLocaleDateString() + '</span>' +
-                '</div>' +
-              '</div>' +
-              '<div class="sentry-actions">' +
-                '<button onclick="sentryAction(\'' + issue.id + '\', \'resolved\')">Resolve</button>' +
-                '<button onclick="sentryAction(\'' + issue.id + '\', \'ignored\')">Ignore</button>' +
-              '</div>' +
-            '</div>';
-          }
-          document.getElementById('sentry-content').innerHTML = html;
-        });
-      });
-    }
-
-    function sentryAction(id, status) {
-      apiPatch('/api/admin/sentry/issues/' + id, { status: status }).then(function() { loadSentry(); });
     }
 
     // --- Reports ---
@@ -1746,7 +1656,7 @@
             '<td title="' + esc(r.details || '') + '">' + details + '</td>' +
             '<td class="mono">' + fmtDate(r.created_at) + '</td>' +
             '<td><span class="status-badge status-' + esc(r.status) + '">' + esc(r.status) + '</span></td>' +
-            '<td><div class="sentry-actions">' +
+            '<td><div class="row-actions">' +
               (r.status === 'pending' ? '<button onclick="reportAction(' + r.id + ', \'reviewed\')">Review</button>' : '') +
               (r.status !== 'resolved' ? '<button onclick="reportAction(' + r.id + ', \'resolved\')">Resolve</button>' : '') +
               (r.status !== 'dismissed' ? '<button onclick="reportAction(' + r.id + ', \'dismissed\')">Dismiss</button>' : '') +

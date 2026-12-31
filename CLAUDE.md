@@ -79,7 +79,7 @@ If user accidentally types Cyrillic characters (wrong keyboard layout), convert 
 
 ### Vendor Names — NEVER in Public Docs
 
-Never mention infrastructure vendor names (Heroku, Sentry, etc.) in public-facing files: `index.html`, `privacy.html`, `terms.html`. Use generic terms: "hosting provider", "analytics service". Internal files (admin.html, CLAUDE.md, server code) can reference vendors.
+Never mention infrastructure vendor names (hosting, mail, AI and storage companies) in public-facing files: `index.html`, `privacy.html`, `terms.html`. Use generic terms: "hosting provider", "analytics service". Internal files (admin.html, CLAUDE.md, server code) can reference vendors.
 
 ### Testing
 
@@ -130,9 +130,9 @@ Replaced by the work board — see «Work board — every task is a card» at th
 ### Tech Stack
 
 - **Server**: Express.js (Node.js)
-- **Database**: PostgreSQL (Heroku Postgres for prod, local for dev/test)
+- **Database**: PostgreSQL (shared box in production, local for dev/test)
 - **E2E Tests**: Playwright
-- **Hosting**: Heroku
+- **Hosting**: shared box, Docker (`ssh tracker-box`)
 
 ### Project Structure
 
@@ -142,7 +142,6 @@ lovetta/
 ├── plan.md
 ├── PROGRESS.md
 ├── package.json
-├── Procfile
 ├── .env
 ├── .gitignore
 ├── playwright.config.js
@@ -205,7 +204,7 @@ lovetta/
 
 Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 
-**Tabs:** Overview | Visitors | Users | Leads | Economics | Settings | Sentry
+**Tabs:** Overview | Visitors | Users | Leads | Economics | Settings
 
 | Tab | Content |
 |-----|---------|
@@ -215,7 +214,6 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 | Leads | Search + paginated table: email, birth, source, country, date |
 | Economics | Period filter + cost/tips/margin cards + companion/model/daily tables + AI settings |
 | Settings | Content level dropdowns per platform + app limits |
-| Sentry | Unresolved error issues with resolve/ignore actions |
 
 **Admin API endpoints** (all require `ADMIN_TOKEN`):
 - `GET /api/admin/stats` — overview counters + top-10 breakdowns (visitors, leads, users)
@@ -224,7 +222,6 @@ Single-page dashboard at `/admin.html`. Token-gated via `ADMIN_TOKEN`.
 - `GET /api/admin/leads?page=&limit=&search=` — paginated lead rows
 - `GET/PUT /api/admin/settings` — app settings CRUD
 - `GET /api/admin/consumption/summary?period=` — economics data
-- `GET/PATCH /api/admin/sentry/*` — Sentry integration
 
 **Pattern for new admin tabs:**
 1. Add `<button class="tab">` to `.tabs` div

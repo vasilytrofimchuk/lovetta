@@ -12,7 +12,7 @@
  *
  * Defensive: this MUST NEVER throw to the caller. A failure here would
  * roll back a perfectly good signup. All failures degrade gracefully to
- * A_control with a Sentry warning.
+ * A_control with a line in the log.
  */
 
 const { logEvent } = require('./events');

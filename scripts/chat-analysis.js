@@ -3,7 +3,7 @@
  * One-off chat usage analysis. Read-only against DATABASE_URL.
  *
  * Run against prod:
- *   DATABASE_URL=$(heroku config:get DATABASE_URL -a lovetta) node scripts/chat-analysis.js
+ *   ssh tracker-box docker exec -e START_COMMAND="node scripts/chat-analysis.js" selectic-heroku-exit-lovetta-1 node /runtime/start-from-json.js
  *
  * Output: docs/CHAT_ANALYSIS_<YYYY-MM-DD>.md
  *
@@ -17,7 +17,7 @@ const { Pool } = require('pg');
 
 if (!process.env.DATABASE_URL) {
   console.error('DATABASE_URL is not set.');
-  console.error('Run: DATABASE_URL=$(heroku config:get DATABASE_URL -a lovetta) node scripts/chat-analysis.js');
+  console.error('Run: ssh tracker-box docker exec -e START_COMMAND="node scripts/chat-analysis.js" selectic-heroku-exit-lovetta-1 node /runtime/start-from-json.js');
   process.exit(1);
 }
 

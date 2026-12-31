@@ -1417,7 +1417,7 @@ async function getFishAudioBalance() {
 
 /**
  * Convert any audio format to WAV via ffmpeg.
- * Requires ffmpeg buildpack on Heroku.
+ * Requires ffmpeg (the image of the shared box has it).
  * @param {Buffer} audioBuffer - Raw audio bytes
  * @param {string} inputExt - File extension hint for ffmpeg (e.g. 'webm', 'aac', 'mp4')
  */
