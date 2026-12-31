@@ -2285,7 +2285,7 @@ test('Qwen4 failure or empty reply falls back to the model that served the chat 
   expect(sent[2]).toEqual(['qwen/qwen3-235b-a22b-2507', null]);
 });
 
-test('the newer small model reads his words, never writes hers (#2810)', async () => {
+test('the newer small model reads his words, never writes hers (#2810); hers come from the model of the chat (#3017)', async () => {
   const ai = require('../server/src/ai');
   const { asksForPhoto, actsAsIfSent } = require('../server/src/taste');
   const { hisLanguage, localizeLine } = require('../server/src/media-chat');
@@ -2300,14 +2300,14 @@ test('the newer small model reads his words, never writes hers (#2810)', async (
     expect(used.splice(0)).toEqual([ai.PROVEN_CHAT_MODEL]);
     await localizeLine('I missed you.', ['Привет, как ты?']);
     expect(used.length).toBeGreaterThan(0);
-    expect(new Set(used)).toEqual(new Set([ai.PROVEN_CHAT_MODEL]));
+    expect(new Set(used)).toEqual(new Set([ai.HER_MODEL]));
   } finally { ai.plainChatCompletion = real; }
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test' });
   try {
     const { rows } = await pool.query("SELECT key, value #>> '{}' AS model FROM app_settings WHERE key IN ('memory_extraction_model', 'scene_model', 'proactive_model', 'tip_thankyou_model') ORDER BY key");
     expect(Object.fromEntries(rows.map((r) => [r.key, r.model]))).toEqual({
-      memory_extraction_model: ai.SERVICE_MODEL, scene_model: ai.PROVEN_CHAT_MODEL, proactive_model: ai.PROVEN_CHAT_MODEL, tip_thankyou_model: ai.PROVEN_CHAT_MODEL });
+      memory_extraction_model: ai.SERVICE_MODEL, scene_model: ai.HER_MODEL, proactive_model: ai.HER_MODEL, tip_thankyou_model: ai.HER_MODEL });
   } finally { await pool.end(); }
 });
 
@@ -2338,6 +2338,32 @@ test('an empty answer about him is asked once more of the proven model (#2810)',
     expect(used.splice(0)).toEqual([ai.SERVICE_MODEL, ai.PROVEN_CHAT_MODEL]);
     expect(saved).toEqual([]);
   } finally { ai.plainChatCompletion = real; await db.query('DELETE FROM users WHERE id = $1', [him.id]); await db.end(); }
+});
+
+test('a reply that came out in English is put into his language, and only then (#3020)', async () => {
+  const ai = require('../server/src/ai');
+  const { replyInHisLanguage } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  let calls = 0;
+  ai.plainChatCompletion = async () => { calls += 1; return { content: 'LANGUAGE: Dutch\nLINE: *pakt je pols* Rustig aan, ik wil je eerst plagen.' }; };
+  const english = '*grabs your wrist* Eager tonight, are you? Let me tease you a little first.';
+  try {
+    expect(await replyInHisLanguage(english, ['Ik trek je slipje uit', 'Kom bij me liggen schat'])).toBe('*pakt je pols* Rustig aan, ik wil je eerst plagen.');
+    expect(calls).toBe(1);
+    // Nothing to do, and no question asked.
+    for (const [reply, said] of [
+      [english, ['I pull your panties down']],
+      [english, ['My fiancée left me and I want you']],
+      [english, ['Sprich bitte Englisch mit mir']],
+      [english, ['ok', 'show me your dress', 'Hallo, wie geht es dir?']],
+      ['*pakt je pols* Rustig aan, ik wil je eerst plagen.', ['Ik trek je slipje uit']],
+      ['Ich will dich, baby. You drive me crazy, weißt du das?', ['Ich will dich auch']],
+      ['', ['Ich will dich auch']],
+    ]) expect(await replyInHisLanguage(reply, said)).toBe(reply);
+    expect(calls).toBe(1);
+    ai.plainChatCompletion = async () => { throw new Error('down'); };
+    expect(await replyInHisLanguage(english, ['Ik trek je slipje uit'])).toBe(english);
+  } finally { ai.plainChatCompletion = real; }
 });
 
 test.describe('A video that fails is tried again, within the money limit (#1508)', () => {

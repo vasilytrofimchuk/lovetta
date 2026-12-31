@@ -2049,6 +2049,11 @@ const MIGRATIONS = [
     name: 'v114_memory_model',
     sql: `UPDATE app_settings SET value = '"qwen/qwen4-35b-a3b"' WHERE key = 'memory_extraction_model' AND value::text = '"qwen/qwen3-235b-a22b-2507"'`,
   },
+  {
+    // Her notes, thanks and scene lines come from the model of the chat (#3017); one chosen by hand in the admin panel stays.
+    name: 'v115_her_words_qwen4_max',
+    sql: `UPDATE app_settings SET value = '"qwen/qwen4-max"' WHERE key IN ('scene_model', 'proactive_model', 'tip_thankyou_model') AND value::text = '"qwen/qwen3-235b-a22b-2507"'`,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

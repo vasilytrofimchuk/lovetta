@@ -614,7 +614,7 @@ async function localizeLine(line, said) {
   const his = await hisLanguage(said);
   if (!his) return line;
   const userText = his.text;
-  const { plainChatCompletion } = require('./ai');
+  const { plainChatCompletion, HER_MODEL } = require('./ai');
   const { detectRefusal } = require('./age-guard');
   // Only when there is an action to translate: told about actions, the model adds its own to a plain line.
   const actions = line.includes('*')
@@ -626,7 +626,7 @@ async function localizeLine(line, said) {
       `${system} The LINE is said by a woman about herself: where the language has grammatical gender, every word about "I" is feminine. She says it to a man, so every word about "you" (also "mine", said of him) is masculine, unless the MESSAGE shows a woman wrote it. ${actions}Keep the tone and the emojis, add nothing. Reply with exactly two lines:\nLANGUAGE: <the language of the MESSAGE, named in English>\nLINE: <the LINE in that language>`,
       [{ role: 'user', content: `MESSAGE: ${String(userText).slice(0, 300)}\nLINE: ${line}` }],
       // 0: at the usual 0.7 it breaks words now and then («d'attend jud») (#1937)
-      { max_tokens: Math.max(110, Math.ceil(line.length * 0.9) + 20), temperature: 0, model: 'qwen/qwen3-235b-a22b-2507' }
+      { max_tokens: Math.max(110, Math.ceil(line.length * 0.9) + 20), temperature: 0, model: HER_MODEL }
     );
     const text = String(result.content || '').trim().replace(/^LANGUAGE:[^\n]*\n+/i, '').replace(/^LINE:\s*/i, '').trim();
     return text && !detectRefusal(text).refused ? text : line;
@@ -642,6 +642,21 @@ async function localizeLine(line, said) {
     console.warn('[media] line translation failed:', err.message);
     return line;
   }
+}
+
+// «Sprich Englisch mit mir», «answer in English» — then English is what he wants.
+const WANTS_ENGLISH_RE = /(?<!\p{L})(?:engl|ingl[eéê]|angl(?:ais|iel|ick|ičt)|engels|англ)|إنجليز|انجليز|انگلیس|अंग्रे|英語|英语/iu;
+/**
+ * The net under an ordinary reply (#3020): he writes another language and the whole reply came out in English — it is put into
+ * his. Anything less than plainly English is left as it is; a man who writes English costs no question here.
+ */
+async function replyInHisLanguage(reply, said) {
+  if (!reply || !plainEnglish(reply) || surelyNonEnglish(reply)) return reply;
+  const words = [].concat(said || []).map((t) => String(t || '').trim()).filter(Boolean);
+  if (words.some((t) => WANTS_ENGLISH_RE.test(t))) return reply;
+  const telling = words.find((t) => looksNonEnglish(t) || plainEnglish(t));
+  if (telling && plainEnglish(telling) && !surelyNonEnglish(telling)) return reply; // «my fiancée left me»
+  return localizeLine(reply, words);
 }
 
 // -- Promises without a photo (#809) ----------------------------
@@ -698,6 +713,7 @@ module.exports = {
   generateOrReuseMedia,
   getMediaFailureLine,
   localizeLine,
+  replyInHisLanguage,
   looksNonEnglish,
   plainEnglish,
   hisLanguage,
