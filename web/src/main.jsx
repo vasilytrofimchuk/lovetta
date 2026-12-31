@@ -4,8 +4,10 @@ import './index.css'
 import { isCapacitor, isAndroid, setAndroidPush } from './lib/platform'
 import { apiUrl } from './lib/api'
 import { reloadWhenOutdated } from './lib/outdated'
+import { rescueMedia } from './lib/mediaFallback'
 
 reloadWhenOutdated()
+rescueMedia()
 
 // The web app runs only inside the iOS app (2026-11-04). A browser — including an in-app browser,
 // which the server cannot tell from the app — goes to the App Store page. Email links for password

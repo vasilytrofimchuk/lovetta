@@ -113,7 +113,7 @@ function TemplateCard({ t, onSelect }) {
       )}
       {t.video_url && active && !videoBroken && (
         <video ref={videoRef} src={t.video_url} muted loop playsInline autoPlay
-          onError={() => { setVideoBroken(true); track('video_failed', { source: 'girl_card', template_id: t.id }); }}
+          onError={(e) => { setVideoBroken(true); track('video_failed', { source: 'girl_card', template_id: t.id, reason: `media_${e.currentTarget.error?.code || 0}` }); }}
           className="absolute inset-0 w-full h-full object-cover" />
       )}
       {!t.avatar_url && !t.video_url && (

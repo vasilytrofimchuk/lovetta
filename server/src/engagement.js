@@ -49,6 +49,17 @@ function localNow(timezone, now = new Date()) {
   return { tz, day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) % 24 };
 }
 
+/** Part of the day by the clock: the words she may use when she greets him. */
+const dayPart = (hour) => (hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : hour < 22 ? 'evening' : 'night');
+
+/** For the chat model: what time it is where he is (#2947: «how's your morning?» at 19:13). '' when his zone is unknown. */
+async function clockNote(pool, userId, now = new Date()) {
+  const { rows } = await pool.query('SELECT timezone FROM users WHERE id = $1', [userId]).catch(() => ({ rows: [] }));
+  if (!validTimezone(rows[0]?.timezone)) return '';
+  const { hour } = localNow(rows[0].timezone, now);
+  return `\n\nHIS CLOCK: it is ${dayPart(hour)} where he is, about ${hour}:00, and the same for you. When you greet him, ask about his day or say what you are doing, keep to this time of day; do not name the hour. A scene the two of you play keeps its own time.`;
+}
+
 async function userTimezone(pool, userId) {
   const { rows } = await pool.query('SELECT timezone FROM users WHERE id = $1', [userId]);
   return validTimezone(rows[0]?.timezone) ? rows[0].timezone : DEFAULT_TIMEZONE;
@@ -647,7 +658,7 @@ async function forgetMemory(pool, userId, companionId, factId) {
   return rowCount > 0;
 }
 
-module.exports = {
+module.exports = { clockNote, dayPart,
   PAYERS_SQL, runMorningNotes, runAnniversaryGifts, writeMorningNote, safeRecentWords, noteGapDays, localNow, validTimezone,
   userTimezone, platformOfDevice, relationship, levelForDays, claimDay, dayScene, giftCountdown,
   listMemories, forgetMemory, factForReader, isIntimate, LEVELS,

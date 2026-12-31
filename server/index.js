@@ -126,7 +126,9 @@ app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['htm
 // API routes
 app.use('/api', trackingApi);
 
-app.get(/^\/api\/voice-file\/(.+)$/, require('./src/voice-file'));
+const { voiceFile, mediaFile } = require('./src/stored-file');
+app.get(/^\/api\/voice-file\/(.+)$/, voiceFile);
+app.get(/^\/api\/media-file\/(.+)$/, mediaFile);
 app.use('/api/auth', authApi);
 app.use('/api/billing', billingApi);
 app.use('/api/admin', adminApi);

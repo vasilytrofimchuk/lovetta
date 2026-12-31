@@ -9,7 +9,10 @@ const { getPool } = require('../server/src/db');
 const SQL = `
   WITH t AS (
     SELECT t.*, u.device_type FROM taste_test t JOIN users u ON u.id = t.user_id
-     WHERE u.email NOT LIKE 'conativer%' AND u.email NOT LIKE '%@relaysoftnorth.com' AND u.deleted_at IS NULL),
+     -- people who left without an e-mail or closed the account count too: two of the buyers did (#2949)
+     WHERE COALESCE(u.email, '') NOT LIKE 'conativer%' AND COALESCE(u.email, '') NOT LIKE '%@relaysoftnorth.com'
+       -- our own check accounts lose the address when they are closed: they came from a computer or our server's country
+       AND NOT (u.deleted_at IS NOT NULL AND (COALESCE(u.device_type, '') = 'web-desktop' OR COALESCE(u.country, 'Finland') = 'Finland'))),
   did AS (
     SELECT t.user_id,
       EXISTS (SELECT 1 FROM user_events e WHERE e.user_id = t.user_id AND e.event_type = 'purchase_started') AS tapped,

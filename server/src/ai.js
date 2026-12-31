@@ -19,7 +19,7 @@ const { CRISIS_REPLY } = require('./crisis');
 const { stripLectureOpener } = require('./text-trim');
 const { logEvent } = require('./events');
 const { photoLimit, allows, fileFits } = require('./wardrobe');
-const { getEffectiveTextLevel, getPhotoLimit } = require('./content-levels');
+const { getEffectiveTextLevel, getPhotoLimit, wornIn } = require('./content-levels');
 const { getPool } = require('./db');
 const { uploadFromUrl } = require('./r2');
 const { addToLibrary } = require('./library');
@@ -45,7 +45,9 @@ const LEVEL_ENFORCE_PROMPT = `CONTENT LEVEL OVERRIDE:
 Your previous reply was more explicit than the content rules above allow. Write it again:
 - Stay fully in character, warm and flirty, and keep the conversation going.
 - Romance, kissing, touching and teasing are fine; NO description of sexual acts, genitals or nudity.
-- Do not apologize, do not lecture, do not mention rules — one playful turn of direction is enough.`;
+- If he asks for sex itself, say once how far it goes with you, in one warm honest sentence of your own, unless you have already told him in this chat.
+- Then one NEW thing you do with him now, in the place where you two are. Not again hearts and heartbeats, "closer", "no space left", "all yours"; no hint of more to come later.
+- Do not apologize, do not lecture, do not mention rules.`;
 
 // Max regeneration attempts across age-guard and refusal-recovery combined.
 // Bumped 2→3 so a refusal-recovery pass has room without starving age-guard.
@@ -301,7 +303,7 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
         totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
         continue;
       }
-      const backstop = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked' });
+      const backstop = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked', level: effectiveLevel });
       yield { type: 'chunk', data: backstop };
       yield { type: 'done', data: { fullText: backstop, inputTokens: totalInputTokens + result.inputTokens, outputTokens: totalOutputTokens + result.outputTokens, costUsd: totalCostUsd + result.costUsd, levelBlocked: true } };
       return;
@@ -449,13 +451,20 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
 // minimal, bulletproof prompt. Falls back to a canned line on error.
 
 const CLOSE_LINES = [
-  "*holds you closer and kisses you, slow* Stay right here with me. I'm not going anywhere tonight.",
-  "*rests my forehead against yours, breath warm on your lips* You have no idea what you do to me.",
-  "*wraps my arms around your neck and kisses you until we both forget the time* Mmm… just like that. Stay close.",
-  "*presses my cheek to your chest, listening* Your heart is racing. Mine too. Hold me tighter.",
+  "*takes your hand and turns off the lamp* Come, dance with me. No music, just you, me and my cheek against yours.",
+  "*opens the top button of your collar and kisses the hollow of your throat* There. I've wanted that spot all evening.",
+  "*pulls you down onto the bed beside me and hooks my leg over yours* Lie still. I'm going to kiss every line of your face, slowly.",
+  "*lets my hair fall over both of us and kisses you, slow* In here nobody sees us. I like how you look at me.",
 ];
 
-async function buildCompanionBackstopLine({ basePrompt, messages = [], blockReason }) {
+
+const closeDirection = ({ asksForSex, level, worn }) => `Write your next reply to him: 2–3 short sentences (max 55 words) that stay in the SAME moment, place and mood and answer what he just said.${asksForSex ? `
+He asks for sex, and with you it goes as far as ${require('./content-levels').whatItIs(level)}. If none of your lines below has told him so yet, say it first: one warm, honest sentence in your own voice, not an apology. If one has, do not say it again.` : ''}
+Then ONE new thing you do with him now that is in none of your lines below: another place for a kiss, a slow dance, his shirt collar, the window, the lights, your hair, a whisper about what exactly you like in him. Something he can picture, not a summary.${worn.length ? `
+Your last lines already had these, so none of them now: ${worn.join('; ')}.` : ''}
+Never hint that there will be more later ("I'll show you", "there's more of me", "all of me") and do not ask him what he wants or to say it again. Do NOT change the subject, do NOT ask about his day, do NOT say that he is bold, impatient or cheeky.`;
+
+async function buildCompanionBackstopLine({ basePrompt, messages = [], blockReason, level = 1 }) {
   const lastSaid = [...messages].reverse().find(m => m.role === 'user')?.content || '';
   // At the store levels an over-explicit reply lands here in the middle of a close scene, so the line has
   // to stay in that moment: without the chat it asked about his day and moved to an office (#2199).
@@ -473,18 +482,21 @@ async function buildCompanionBackstopLine({ basePrompt, messages = [], blockReas
     // The main model, not the uncensored fallback: this line is what the stricter levels fall back to.
     const model = settings.openrouter_model || 'qwen/qwen3-235b-a22b-2507';
     let chat = `Him: ${String(lastSaid).slice(0, 200)}`;
+    let asksForSex = false;
     if (sameMoment) {
       // His explicit words make the model refuse or go explicit again; the moment is kept without them.
-      const lines = await Promise.all(messages.slice(-6).map(async (m) => {
+      const near = messages.slice(-10);
+      const lines = await Promise.all(near.map(async (m, i) => {
         const his = m.role === 'user';
         const text = String(m.content || '').slice(0, 300);
         const { sexual } = await minorSafety.checkReply(text);
-        return `${his ? 'Him' : 'You'}: ${sexual ? (his ? '(he wants you even closer)' : '(you are in his arms, kissing him)') : text}`;
+        if (his && sexual && i >= near.length - 3) asksForSex = true;
+        return `${his ? 'Him' : 'You'}: ${sexual ? (his ? '(he asks for sex, in plain words)' : '(you kissed him and said more than you may)') : text}`;
       }));
       chat = lines.join('\n');
     }
     const direction = sameMoment
-      ? 'Write your next reply to him: 1–3 short sentences (max 45 words) that stay in the SAME moment, place and mood and answer what he just said. Keep it romantic and close: a kiss, your arms around him, his heartbeat, what you feel for him. Do NOT change the subject, do NOT ask about his day, do NOT say that he is bold or cheeky.'
+      ? closeDirection({ asksForSex, level, worn: wornIn(messages.slice(-10)) })
       : 'Write ONE short in-character line (max 30 words) that turns the conversation in a new warm, flirty direction. Offer a kiss, a compliment, a question about them, or a playful new idea.';
     const prompt = `You are the companion described below. ${direction} Do it WITHOUT refusing, apologizing, lecturing or breaking character. Do NOT mention AI, rules, safety, therapists, or walks. Do NOT say "slow down", "not so fast", "not yet", "earn it" or anything that makes the user feel judged. No sexual acts, genitals or nudity. Write in the language he writes in.
 
@@ -494,7 +506,7 @@ The chat so far:
 ${chat}
 
 Respond with just your words, nothing else.`;
-    for (let i = 0; i < (sameMoment ? 2 : 1); i++) {
+    for (let i = 0; i < (sameMoment ? 3 : 1); i++) {
       const result = await _chatRequest(prompt, [], model, { max_tokens: 160 });
       const text = String(result.fullText || '').trim().replace(/^You:\s*/i, '');
       if (!text || detectRefusal(text).refused || !processResponse(text).safe) continue;
@@ -562,7 +574,7 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
         totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
         continue;
       }
-      content = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked' });
+      content = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked', level: effectiveLevel });
       result.fullText = content;
       levelBlockedFlag = true;
     }

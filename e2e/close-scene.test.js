@@ -59,14 +59,14 @@ test('an over-explicit line and a refusal are not sent: a close, safe one is', a
   for (const bad of ['Something explicit.', "I'm not going to write this one. That is outside what I'll generate."]) {
     const { text } = await line(bad, 'levelBlocked', explicit);
     expect(text).not.toBe(bad);
-    expect(text).toMatch(/closer|forehead|arms around|heart is racing/);
+    expect(text).toMatch(/dance with me|wanted that spot|Lie still|nobody sees us/);
   }
 });
 
 test('his explicit words do not reach the model, the scene does', async () => {
   const { prompt } = await line('Come here.', 'levelBlocked', (input) => (/yes baby/.test(input) ? explicit('explicit') : null));
   expect(prompt).not.toContain('yes baby');
-  expect(prompt).toContain('he wants you even closer');
+  expect(prompt).toContain('he asks for sex');
   expect(prompt).toContain('warm against you');
 });
 

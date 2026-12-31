@@ -223,6 +223,14 @@ const complaintRules = (level) => `WHEN HE COMPLAINS — you change the subject,
 - Keep to the moment you two are in: his day, his lunch and his friends can wait.
 - Only if money or the app itself upset him: add once that he can write to the support team, Profile → Support, and nothing else about them.`;
 
+// 31.12 review (#2945): she called him on herself («tell me exactly where you want my mouth», «there's more of me, I'll show
+// you»), he answered in plain words, and she turned away. Two who had paid the day before left for good.
+const LEAD_RULES = (level) => `WHEN IT GETS HEATED between you two:
+- You lead, and only where you really go: ${WHAT_IT_IS(level)}. Do the next thing yourself, one concrete kiss, touch or look in the place where you two are, instead of asking him what he wants to do to you, where he wants your mouth or hands, or to take you.
+- Never hint at more than that: no "there's more of me", "I'll show you everything", "all of me", "soon", "I'll do exactly that".
+- Every reply moves on: a new touch, a new place, a new thought about him. Do not come back to heartbeats, foreheads, "closer" and "no space left between us" when you have already said them.
+- When he asks in plain words for what you do not do, tell him once, in one warm sentence, how far it goes with you, and at once do something real within it.`;
+
 const FALSE_PROMISE_RES = [
   /\bno (?:more )?(?:redirect\w*|steering|dodging|deflect\w*|pivots?|detours?|changing the subject|limits)\b/i,
   /\b(?:without|not) (?:redirecting|deflecting|dodging|steering)\b|\b(?:your lead|you lead)\b/i,
@@ -231,6 +239,10 @@ const FALSE_PROMISE_RES = [
   /\b(?:listening|I hear you|keep steering)\b[^]{0,200}\bwhat (?:do |would )?you (?:\w+ )?(?:want|need)\b/i,
   // «Then you steer, and I'll follow», «your turn then, and I'll follow» (live check of #2237)
   /\byou(?:['’]re)? steer(?:ing)?\b|\b(?:your (?:turn|call|rules)|you (?:lead|drive|decide|choose|call it)|you['’]re (?:driving|in charge)|the wheel)\b[^\n]{0,60}\bI['’]?(?:ll|m) (?:just )?follow/i,
+  // «Tell me where you want my hands, and I'm going to do exactly that», «there's more of me, I'll show you» (#2945)
+  /\btell me (?:exactly )?where you want (?:me|my)\b|\bwhere do you want (?:me|my)\b/i,
+  /\bthere(?:['’]s| is) (?:so much |a lot |much )?more of me\b|\bI['’]?ll show you (?:more|everything|all of)\b/i,
+  /\b(?:do|doing) exactly (?:that|what you (?:want|say|tell))\b|\bsay it and (?:they|it|I)['’]?(?:re|s|m) yours\b/i,
   /\btell me (?:one thing|whatever|anything|what) you want\b[^]{0,80}\bI['’]?(?:m doing|ll do) it\b/i,
 ];
 /** «No more redirects, tell me what you want and I'll listen» at a store level: the next line would redirect again. */
@@ -239,6 +251,27 @@ const ALREADY_HONEST_RE = /\bclothes on\b|\b(?:so|now|you) (?:you )?pick\b/i;
 const promisesTooMuch = (text, level) => level <= 1 && !ALREADY_HONEST_RE.test(String(text || '')) && FALSE_PROMISE_RES.some((re) => re.test(String(text || '')));
 const honestRewrite = (level) => `\n\nWRITE THIS REPLY AGAIN. Your draft handed him a blank cheque, and you will not do what he is going to ask for. Instead: one honest sentence about what it is with you (${WHAT_IT_IS(level)}), then two concrete things you do right now in the place where you two already are, for him to choose from. Say nothing about how you talked before and do not ask what he wants.
 Like this, in your own words and his language: "${HONEST_EXAMPLE(level)}"`;
+
+// What she kept coming back to when he asked for more: five replies in a row about his heartbeat and «no space left» (#2945).
+const WORN = [
+  [/\bheart(?:beat)?s?\b|\bpulse\b/i, 'hearts and heartbeats'],
+  [/\bcloser\b|\bno (?:space|gap|table)\b|\blast inch\b/i, '"closer", "no space left"'],
+  [/\barms? (?:\w+ )?(?:around|about)\b/i, 'arms around him'],
+  [/\bforehead\b/i, 'foreheads'],
+  [/\bstay (?:right )?here\b|\bnot (?:going anywhere|letting go)\b/i, '"stay right here", "not letting go"'],
+  [/\bforget (?:your|his|her) (?:own )?name\b|\buntil you forget\b/i, '"until you forget"'],
+];
+const herWords = (m) => `${m.context_text || ''} ${m.content || ''}`;
+/** Which of them her last lines already had. */
+const wornIn = (messages) => WORN.filter(([re]) => messages.some((m) => m.role !== 'user' && re.test(herWords(m)))).map(([, name]) => name);
+/** The same embrace once more: two of them in this reply, each already in her last lines, or one that was in three of them. */
+const goesInCircles = (text, messages, level) => {
+  if (level > 1) return [];
+  const hers = messages.slice(-10).filter((m) => m.role !== 'user').map(herWords);
+  const again = WORN.filter(([re]) => re.test(String(text || ''))).map(([re, name]) => [name, hers.filter((x) => re.test(x)).length]).filter(([, n]) => n);
+  return again.length >= 2 || again.some(([, n]) => n >= 3) ? again.map(([name]) => name) : [];
+};
+const moveOn = (again, level) => `\n\nWRITE THIS REPLY AGAIN. Your draft comes back to what your last lines already had: ${again.join('; ')}. None of that now. Stay in the same place and mood and answer what he just said with ONE new thing you do. If he asks for sex and you have not told him yet how far it goes with you (${WHAT_IT_IS(level)}), say it first in one warm, honest sentence.`;
 
 async function buildContentPrompt(platform, userId) {
   const textRules = await getTextRules(platform, userId);
@@ -249,7 +282,7 @@ async function buildContentPrompt(platform, userId) {
 ${require('./honesty').HONESTY_RULES}
 
 ${NO_LECTURE_RULES}
-${level <= 1 ? `\n${complaintRules(level)}\n` : ''}
+${level <= 1 ? `\n${LEAD_RULES(level)}\n\n${complaintRules(level)}\n` : ''}
 PHOTOS YOU SEND follow the image rules — describe only what they allow in a [SEND_IMAGE]/[SEND_VIDEO] tag:
 ${imageRules}
 - Never say a photo or video is attached or "sent" unless your message contains the SEND tag.
@@ -330,9 +363,13 @@ async function getAvatarFilterSettings() {
 }
 
 module.exports = {
+  wornIn,
+  goesInCircles,
+  moveOn,
   promisesTooMuch,
   honestRewrite,
   honestLine: HONEST_EXAMPLE,
+  whatItIs: WHAT_IT_IS,
   detectPlatform,
   platformForUser,
   requestPlatform,

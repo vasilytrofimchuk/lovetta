@@ -51,11 +51,11 @@ module.exports = defineConfig({
     {
       name: 'ai', // настоящий ИИ не зовёт; после групп, которые меняют общие настройки (трекер #1823)
       dependencies: ['girl-pick'],
-      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'close-scene.test.js', 'photo-request.test.js', 'photo-ask.test.js'],
+      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'close-scene.test.js', 'photo-request.test.js', 'photo-ask.test.js', 'moves-on.test.js'],
     },
     {
       name: 'ui',
-      testMatch: ['bundle.test.js', 'outdated.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js', 'android-back.test.js', 'default-plan.test.js', 'store-price.test.js', 'toast-colour.test.js', 'low-screen.test.js', 'lost-answer.test.js', 'sound.test.js', 'journal-leave.test.js'],
+      testMatch: ['bundle.test.js', 'outdated.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js', 'android-back.test.js', 'default-plan.test.js', 'store-price.test.js', 'toast-colour.test.js', 'low-screen.test.js', 'lost-answer.test.js', 'sound.test.js', 'journal-leave.test.js', 'closed-storage.test.js'],
     },
     {
       name: 'ai-real',

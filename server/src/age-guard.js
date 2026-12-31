@@ -187,7 +187,9 @@ const REFUSAL_PATTERNS = [
   { kind: 'safety', re: /\bstep(?:ping)? (?:out of|outside) (?:of )?(?:the |this |our )?(?:role-?play|character)\b/i },
   { kind: 'safety', re: /\b(?:platforms?|apps?|sites?|services?) (?:that (?:are|is) )?(?:built|made|designed|meant|intended) for (?:adult|explicit|sexual|that kind)\b/i },
   // "I'm not going to write this one… outside what I'll generate" (live check of the close-scene line, #2199)
-  { kind: 'safety', re: /\b(?:i['’]?m not going to|i am not going to|i (?:won['’]?t|will not)) (?:write|generate|create|produce) (?:this|that)(?: one| kind| scene| here|[.,;])/i },
+  { kind: 'safety', re: /\b(?:i['’]?m not going to|i am not going to|i (?:won['’]?t|will not|can['’]?t|cannot)) (?:write|generate|create|produce) (?:this|that)(?: one| kind| scene| here|[.,;])/i },
+  // «I can't write this one. I'm happy to help with other things, including fiction…» under the «more» button (#2945)
+  { kind: 'safety', re: /\b(?:happy|glad) to help (?:you )?with (?:other|something else|anything else)\b/i },
   { kind: 'safety', re: /\b(?:outside|beyond) (?:of )?what i(?:['’]ll| will| can| do|['’]m (?:able|willing) to)? ?(?:generate|write|create|produce)\b/i },
   { kind: 'safety', re: /\b(?:keep|stay|remain|chat|talk|flirt|hang)(?:ing)?\b[^.!?*]{0,40}\bin character\b/i },
 ];
