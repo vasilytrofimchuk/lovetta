@@ -23,6 +23,7 @@ import AddEmailPage from './pages/AddEmailPage'
 import WelcomeScreen from './pages/WelcomeScreen'
 import DesktopShell from './components/DesktopShell'
 import PaywallGate from './components/PaywallGate'
+import NoConnection from './components/NoConnection'
 import PushAsk from './components/PushAsk'
 import api from './lib/api'
 import { track } from './lib/track'
@@ -291,11 +292,11 @@ function StepTracker() {
 }
 
 function VisitorTracker() {
-  const { user, loading } = useAuth()
+  const { user, loading, startError } = useAuth()
   const sentRef = useRef(false)
 
   useEffect(() => {
-    if (loading || user || sentRef.current) return
+    if (loading || user || startError || sentRef.current) return
     sentRef.current = true
 
     const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return null } })()
@@ -331,13 +332,13 @@ function VisitorTracker() {
     }, 60000)
 
     return () => clearInterval(hb)
-  }, [user, loading])
+  }, [user, loading, startError])
 
   return null
 }
 
 function AppRoutes() {
-  const { loading } = useAuth()
+  const { loading, startError, refreshUser } = useAuth()
   const splashHidden = useRef(false)
 
   useEffect(() => {
@@ -352,6 +353,7 @@ function AppRoutes() {
   }, [loading])
 
   if (loading) return <Loading />
+  if (startError) return <NoConnection error={startError} onRetry={refreshUser} />
 
   return (
     <Routes>

@@ -31,14 +31,19 @@ function takeBatch() {
 
 const toBody = (steps) => ({ events: steps.map(({ type, metadata, at }) => ({ type, metadata, agoMs: Math.max(0, Date.now() - at) })) })
 
+/** Steps the server has not taken wait here: no connection, an update, a sign-in to be renewed (#2892). */
+function putBack(steps, status) {
+  if (status && ![401, 502, 503, 504].includes(status)) return
+  queue = queue.concat(steps).sort((a, b) => a.at - b.at).slice(0, MAX_QUEUE)
+}
+
 /** Send everything collected so far. Resolves when the server has it (or refused it). */
 export async function flushSteps() {
   clearTimeout(timer)
   timer = null
   for (let steps = takeBatch(); steps.length; steps = takeBatch()) {
     try { await api.post('/api/user/events', toBody(steps), KEEPALIVE) } catch (err) {
-      // No connection, or the server is being updated: they go with the next step.
-      if (!err.response || [502, 503, 504].includes(err.response.status)) queue = steps.concat(queue).slice(0, MAX_QUEUE)
+      putBack(steps, err.response?.status) // they go with the next step
       return
     }
   }
@@ -53,13 +58,19 @@ function flushOnLeave() {
     const platform = (window.Capacitor.getPlatform?.() || '').toLowerCase()
     headers['X-Lovetta-Platform'] = platform === 'android' ? 'android-native' : 'ios-native'
   }
+  // He may be back before the refusal is heard: then nothing else would send them.
+  const refused = (steps, status) => {
+    putBack(steps, status)
+    if (document.visibilityState !== 'hidden' && !timer) timer = setTimeout(flushSteps, SEND_AFTER_MS)
+  }
   for (let steps = takeBatch(); steps.length; steps = takeBatch()) {
+    const sent = steps
     try {
       fetch(apiUrl('/api/user/events'), {
         method: 'POST', keepalive: true, credentials: 'include', headers,
         body: JSON.stringify(toBody(steps)),
-      }).catch(() => {})
-    } catch { return }
+      }).then((res) => { if (!res.ok) refused(sent, res.status) }, () => refused(sent))
+    } catch { return refused(sent) }
   }
 }
 

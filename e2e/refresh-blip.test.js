@@ -2,7 +2,9 @@
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost:5432/lovetta_test';
 const http = require('http');
 const { test, expect } = require('@playwright/test');
+const jwt = require('jsonwebtoken');
 const { BASE, createTestUser } = require('./helpers');
+const { getPool } = require('../server/src/db');
 
 /** The real server behind a line of ours; `fate(req, res)` answers instead of it (true) or lets the request through. */
 async function line(fate) {
@@ -75,12 +77,47 @@ test('no connection at the start: the app says so and does not ask to sign in ag
   } finally { server.close(); }
 });
 
-test('the answer to a renewal was lost on the way: the same key works once more', async ({ request }) => {
+const renew = (request, refreshToken) => request.post(`${BASE}/api/auth/refresh`, { data: { refreshToken } });
+
+test('the answer to a renewal was lost on the way: the old key works two more minutes, not longer', async ({ request }) => {
   const user = await createTestUser(request);
-  const renew = () => request.post(`${BASE}/api/auth/refresh`, { data: { refreshToken: user.refreshToken } });
-  await new Promise((done) => setTimeout(done, 1100)); // a key made in the same second is the same key
-  expect((await renew()).status()).toBe(200); // the phone never heard this one
-  const again = await renew();
+  expect((await renew(request, user.refreshToken)).status()).toBe(200); // the phone never heard this one
+  const again = await renew(request, user.refreshToken);
   expect(again.status()).toBe(200);
-  expect((await again.json()).refreshToken).toBeTruthy();
+  const newest = (await again.json()).refreshToken;
+  const { rows: [{ sec }] } = await getPool().query(
+    'SELECT EXTRACT(EPOCH FROM MIN(expires_at) - NOW())::int AS sec FROM refresh_tokens WHERE user_id = $1', [user.userId]);
+  expect(sec).toBeGreaterThan(60);
+  expect(sec).toBeLessThanOrEqual(120);
+  // Two minutes later, by moving the clock of his keys.
+  await getPool().query("UPDATE refresh_tokens SET expires_at = expires_at - INTERVAL '121 seconds' WHERE user_id = $1", [user.userId]);
+  expect((await renew(request, user.refreshToken)).status()).toBe(401);
+  expect((await renew(request, newest)).status()).toBe(200);
+});
+
+test('signing out ends the old key at once', async ({ request }) => {
+  const user = await createTestUser(request);
+  expect((await renew(request, user.refreshToken)).status()).toBe(200);
+  expect((await request.post(`${BASE}/api/auth/logout`, { headers: user.authHeaders })).status()).toBe(200);
+  expect((await renew(request, user.refreshToken)).status()).toBe(401);
+});
+
+test('trouble in our database is not «your key is wrong»; a wrong key is', async ({ request }) => {
+  // A key signed by us for a person whose number the database cannot read: the query itself fails.
+  const broken = jwt.sign({ userId: 'not-a-number' }, 'test-refresh-secret-000');
+  expect((await renew(request, broken)).status()).toBe(503);
+  expect((await renew(request, 'nonsense')).status()).toBe(401);
+});
+
+test('a key the server really refused signs the person out', async ({ page, request }) => {
+  const user = await createTestUser(request);
+  await getPool().query('DELETE FROM refresh_tokens WHERE user_id = $1', [user.userId]);
+  await page.goto(`${BASE}/api/health`);
+  await page.evaluate(([a, b]) => {
+    localStorage.setItem('lovetta-token', a);
+    localStorage.setItem('lovetta-refresh-token', b);
+  }, [`${user.accessToken}old`, user.refreshToken]);
+  await page.goto(`${BASE}/my/profile`);
+  await page.waitForURL('**/my/login', { timeout: 10000 });
+  expect(await page.evaluate(() => localStorage.getItem('lovetta-refresh-token'))).toBeNull();
 });

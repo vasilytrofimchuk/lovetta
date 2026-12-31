@@ -120,3 +120,20 @@ for (const [name, fail] of [
     } finally { server.close(); }
   });
 }
+
+test('an app put away when the day of its key is over keeps the steps (tracker #2892)', async ({ page, request }) => {
+  const user = await createTestUser(request);
+  const server = await line(async () => false);
+  const kinds = async () => (await getPool().query(
+    "SELECT event_type FROM user_events WHERE user_id = $1 AND event_type IN ('screen_view', 'app_opened', 'app_left', 'app_returned')",
+    [user.userId])).rows.map((r) => r.event_type).sort();
+  try {
+    await open(page, server, user);
+    await expect.poll(kinds, { timeout: 15000 }).toEqual(['app_opened', 'screen_view']);
+    await page.evaluate(() => localStorage.setItem('lovetta-token', `${localStorage.getItem('lovetta-token')}old`));
+    await turn(page, 'hidden');
+    await wait(500);
+    await turn(page, 'visible');
+    await expect.poll(kinds, { timeout: 10000 }).toEqual(['app_left', 'app_opened', 'app_returned', 'screen_view']);
+  } finally { server.close(); }
+});

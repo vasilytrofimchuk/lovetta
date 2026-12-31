@@ -13,25 +13,31 @@ export function useAuth() {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  // Why we could not ask who he is: his sign-in is intact, so he is not sent to the login screen (#2896).
+  const [startError, setStartError] = useState(null)
 
   const refreshUser = useCallback(async () => {
     const token = localStorage.getItem('lovetta-token')
     if (!token) {
       setUser(null)
+      setStartError(null)
       setLoading(false)
       return
     }
     try {
       const { data } = await api.get('/api/auth/me')
       setUser(data.user)
+      setStartError(null)
     } catch (err) {
-      setUser(null)
       // Only clear tokens on a real 401. A network blip, 5xx, or aborted
       // request shouldn't strand a logged-in user — `lib/api.js` already
       // handles 401-refresh on the next request, and forcing the user back
       // to login on every transient outage is a latent footgun (was the
       // suspected cause of the Apple-relay ghost cohort until disproved).
-      if (err?.response?.status === 401) {
+      const signedOut = err?.response?.status === 401
+      setStartError(signedOut ? null : err)
+      if (signedOut) {
+        setUser(null)
         localStorage.removeItem('lovetta-token')
         localStorage.removeItem('lovetta-refresh-token')
       }
@@ -88,6 +94,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('lovetta-token')
     localStorage.removeItem('lovetta-refresh-token')
     setUser(null)
+    setStartError(null)
   }
 
   const deleteAccount = async () => {
@@ -95,10 +102,11 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('lovetta-token')
     localStorage.removeItem('lovetta-refresh-token')
     setUser(null)
+    setStartError(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, signup, logout, deleteAccount, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, startError: user ? null : startError, login, signup, logout, deleteAccount, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )
