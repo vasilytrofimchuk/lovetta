@@ -93,6 +93,24 @@ test.describe('Three messages before the paywall', () => {
     expect(chat.messages.filter((m) => m.media_type === 'image' && m.media_url)).toHaveLength(2);
   });
 
+  test('he writes Dutch and the reply came out in English: he sees Dutch, an English chat is untouched (#3020)', async ({ request }) => {
+    const realPlain = ai.plainChatCompletion;
+    ai.plainChatCompletion = async (system) => ({ content: /two lines/.test(system) ? 'LANGUAGE: Dutch\nLINE: Rustig aan schat, ik wil je eerst plagen.' : 'NO', costUsd: 0 });
+    try {
+      const u = await newcomer(request);
+      reply = { content: 'Not so fast, let me tease you a little first.' };
+      const saved = async () => (await pool.query(
+        `SELECT m.content, m.quality_flags FROM messages m JOIN conversations c ON c.id = m.conversation_id
+          WHERE c.user_id = $1 AND m.role = 'assistant' ORDER BY m.created_at DESC LIMIT 1`, [u.userId])).rows[0];
+      expect((await say(u, 'Ik wil je kussen, kom bij mij')).done).toBeTruthy();
+      expect((await saved()).content).toBe('Rustig aan schat, ik wil je eerst plagen.');
+      expect((await saved()).quality_flags).toContain('translated_reply');
+      await say(u, 'I want to kiss you now');
+      expect((await saved()).content).toBe('Not so fast, let me tease you a little first.');
+      expect((await saved()).quality_flags).not.toContain('translated_reply');
+    } finally { ai.plainChatCompletion = realPlain; }
+  });
+
   test('a photo he asks for comes at once and nothing is generated', async ({ request }) => {
     const u = await newcomer(request);
     reply = { content: 'Here you go [IMAGE: me on the beach]' };

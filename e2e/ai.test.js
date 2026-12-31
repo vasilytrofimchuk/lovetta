@@ -2340,6 +2340,32 @@ test('an empty answer about him is asked once more of the proven model (#2810)',
   } finally { ai.plainChatCompletion = real; await db.query('DELETE FROM users WHERE id = $1', [him.id]); await db.end(); }
 });
 
+test('a reply that came out in English is put into his language, and only then (#3020)', async () => {
+  const ai = require('../server/src/ai');
+  const { replyInHisLanguage } = require('../server/src/media-chat');
+  const real = ai.plainChatCompletion;
+  let calls = 0;
+  ai.plainChatCompletion = async () => { calls += 1; return { content: 'LANGUAGE: Dutch\nLINE: *pakt je pols* Rustig aan, ik wil je eerst plagen.' }; };
+  const english = '*grabs your wrist* Eager tonight, are you? Let me tease you a little first.';
+  try {
+    expect(await replyInHisLanguage(english, ['Ik trek je slipje uit', 'Kom bij me liggen schat'])).toBe('*pakt je pols* Rustig aan, ik wil je eerst plagen.');
+    expect(calls).toBe(1);
+    // Nothing to do, and no question asked.
+    for (const [reply, said] of [
+      [english, ['I pull your panties down']],
+      [english, ['My fiancée left me and I want you']],
+      [english, ['Sprich bitte Englisch mit mir']],
+      [english, ['ok', 'show me your dress', 'Hallo, wie geht es dir?']],
+      ['*pakt je pols* Rustig aan, ik wil je eerst plagen.', ['Ik trek je slipje uit']],
+      ['Ich will dich, baby. You drive me crazy, weißt du das?', ['Ich will dich auch']],
+      ['', ['Ich will dich auch']],
+    ]) expect(await replyInHisLanguage(reply, said)).toBe(reply);
+    expect(calls).toBe(1);
+    ai.plainChatCompletion = async () => { throw new Error('down'); };
+    expect(await replyInHisLanguage(english, ['Ik trek je slipje uit'])).toBe(english);
+  } finally { ai.plainChatCompletion = real; }
+});
+
 test.describe('A video that fails is tried again, within the money limit (#1508)', () => {
   const { Pool } = require('pg');
   const ai = require('../server/src/ai');
