@@ -576,7 +576,7 @@ async function extractFactsFromChunkAI(pool, conversationId, companionId, userId
     metadata: { type: 'fact_extraction', factsCount: factsJson.length },
   });
 
-  return saveExtractedFacts(pool, conversationId, factsJson.slice(0, 8).map(f => ({ category: f?.category, fact: f?.fact })), messages[messages.length - 1]?.id);
+  return saveExtractedFacts(pool, conversationId, factsJson.slice(0, 8).flatMap(tidyFact), messages[messages.length - 1]?.id);
 }
 
 // -- Save facts to DB (shared by regex + AI) ----------------------
@@ -631,6 +631,17 @@ function nameFromFact(fact) {
 /** A name in a remembered fact: also «Мария», «محمد», «José». */
 const isFactName = (name, opts) => isPlausibleName(name, opts)
   || (/[^A-Za-z'’-]/.test(name) && !notAName(name, opts) && !NAME_STOPWORDS.has(name.toLowerCase()));
+
+const NAME_AND_MORE_RE = /^(user's (?:real |first |actual )?name is \p{L}[\p{L}\p{M}'’-]{1,19})(?:\s*\([^)]*\))?(?:(?:,\s*(?:and\s+)?|\s+and\s+)(?:he\s+)?(.+))?$/iu;
+/** The model's line as the rest of the memory reads it: about «User», his name apart from the rest (#2810). */
+function tidyFact(item) {
+  const category = item?.category;
+  if (typeof item?.fact !== 'string') return [];
+  const fact = item.fact.trim().replace(/^his\s/i, "User's ").replace(/^he\s/i, 'User ');
+  const [, name, rest] = fact.replace(/\.$/, '').match(NAME_AND_MORE_RE) || [];
+  if (!name) return [{ category, fact }];
+  return [{ category, fact: name }, ...(rest ? [{ category, fact: `User ${/^\d/.test(rest) ? 'is ' : ''}${rest}` }] : [])];
+}
 
 // Extract a dedup key from a fact: use the subject + topic words (not just "User")
 // "User's name is Vasily" → "user's name"
@@ -826,6 +837,7 @@ Good:
 ]
 Bad (never return these): "User kisses ${companionName}'s neck", "User pulls her onto the bed", "User wants a selfie", "User is learning something", "User is called Captain by the crew".
 
+Every fact is one short English sentence that starts with "User". His name is a fact of its own with nothing added, spelled the way he wrote it: "User's name is Олег" — no translation in brackets, no city or age beside it.
 Only facts that are explicitly stated. Do NOT invent.
 ${existingText}`;
 }
@@ -1050,9 +1062,9 @@ module.exports = {
   isPlausibleName,
   maybeCompactOldSummaries,
   isJunkFact,
+  tidyFact,
   factSimilarity,
   nameFromFact,
   saveExtractedFacts,
   extractFactsWithRegex,
-  buildExtractionPrompt,
 };
