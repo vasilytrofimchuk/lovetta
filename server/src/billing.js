@@ -378,9 +378,9 @@ async function insertTipThankYou(pool, userId, companionId, amountCents = 0) {
   const conversationId = convRows[0].id;
 
   // Generate thank-you in companion's voice via AI
-  const { chatCompletion, getAISettings } = require('./ai');
+  const { chatCompletion, getAISettings, HER_MODEL } = require('./ai');
   const aiSettings = await getAISettings();
-  const tipModel = aiSettings.tip_thankyou_model || 'qwen/qwen3-235b-a22b-2507';
+  const tipModel = aiSettings.tip_thankyou_model || HER_MODEL;
   const traits = Array.isArray(companion.traits) ? companion.traits.join(', ') : '';
   const familyNote = require('./chat-intelligence').familyRoleNote(companion, { platform: await require('./content-levels').platformForUser(userId, 'web') });
   const systemPrompt = `You are ${companion.name}, a ${companion.age}-year-old woman.

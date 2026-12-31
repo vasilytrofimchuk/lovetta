@@ -558,9 +558,9 @@ function parseContextText(text) {
 
 async function generateScene(companion, messageContent, recentMessages = []) {
   try {
-    const { plainChatCompletion, getAISettings } = require('./ai');
+    const { plainChatCompletion, getAISettings, HER_MODEL } = require('./ai');
     const settings = await getAISettings();
-    const sceneModel = settings.scene_model || 'qwen/qwen3-235b-a22b-2507';
+    const sceneModel = settings.scene_model || HER_MODEL;
     // The chat so far, so the scene matches where they actually are (07.11 review: 323 of 404 scene
     // lines were "Dim/Moonlit/Candlelit" — at a morning lake, a gym, a farm).
     const context = recentMessages.slice(-4)

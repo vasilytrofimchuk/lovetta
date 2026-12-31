@@ -135,8 +135,11 @@ async function buildSystemPrompt(basePrompt, platform = 'web', userId = null) {
 // the player still gets an answer from the model that served the chat before it (#1358).
 const PROVEN_CHAT_MODEL = 'qwen/qwen3-235b-a22b-2507';
 // Quiet work nobody reads: his memory, «is this a request for a photo», the language he writes (#2810). Never a line
-// of hers: in Russian it drops English words into its own text. When it fails, PROVEN_CHAT_MODEL answers.
+// of hers: it drops English and even Chinese words into its own text. When it fails, PROVEN_CHAT_MODEL answers.
 const SERVICE_MODEL = 'qwen/qwen4-35b-a3b';
+// Everything she says outside the chat itself: notes she sends first, thanks for a gift, the scene line, translations of ready
+// lines (#3017). On ten languages it alone never slipped into English; the small one put Chinese characters into German.
+const HER_MODEL = 'qwen/qwen4-max';
 
 async function _chatRequest(systemPrompt, messages, model, extraParams = {}) {
   if (!model.startsWith('qwen/qwen4')) return _sendChat(systemPrompt, messages, model, extraParams);
@@ -1520,6 +1523,7 @@ async function transcribeSpeech(audioBuffer, fileName = 'audio.webm') {
 
 module.exports = {
   SERVICE_MODEL,
+  HER_MODEL,
   PROVEN_CHAT_MODEL,
   evenLoudness,
   streamChat,

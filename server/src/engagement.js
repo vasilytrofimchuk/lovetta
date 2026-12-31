@@ -162,7 +162,7 @@ const ai = require('./ai');
   let cost = 0;
   try {
     const settings = await ai.getAISettings();
-    const model = settings.proactive_model || 'qwen/qwen3-235b-a22b-2507';
+    const model = settings.proactive_model || ai.HER_MODEL;
     const rules = platform === 'playstore' ? '\n\n' + await buildContentPrompt('playstore', row.user_id) : '';
     const { rows: prevRows } = await pool.query(
       `SELECT content FROM messages WHERE conversation_id = $1 AND proactive_slot = 'morning_note'
@@ -475,7 +475,7 @@ async function giftLine(pool, row, girl, complete) {
     const res = await (complete || ai.plainChatCompletion)(
       `You are ${girl.name}, his girlfriend in a chat app. You two have been together for a month. You are sending him a photo of your new look and a short video. Write ONE warm text (at most 25 words) to go with them. Invent no shared events. Nothing sexual. Never mention money, subscriptions or apps.
 Reply with the message only, no asterisks.`, [],
-      { model: settings.proactive_model || 'qwen/qwen3-235b-a22b-2507', max_tokens: 100 });
+      { model: settings.proactive_model || ai.HER_MODEL, max_tokens: 100 });
     const note = cleanReactivationNote(res?.content, { actionsEnabled: false });
     const last = await lastUserMessages(pool, row.conversation_id);
     return await localizeLine(note && !isIntimate(note.content) ? note.content : fallback, [...last].reverse());
