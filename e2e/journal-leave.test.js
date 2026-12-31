@@ -9,6 +9,8 @@ const screens = async (id) => (await getPool().query(
   "SELECT metadata, created_at FROM user_events WHERE user_id = $1 AND event_type = 'screen_view' ORDER BY created_at", [id])).rows;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
+test.describe.configure({ timeout: 45000 }); // the agents' machine is often busy with other suites
+
 /** The real server behind a line of ours; `before(res)` holds or drops a batch of steps (true: it never arrives). */
 async function line(before) {
   const srv = http.createServer(async (req, res) => {

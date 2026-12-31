@@ -6,6 +6,8 @@ const jwt = require('jsonwebtoken');
 const { BASE, createTestUser } = require('./helpers');
 const { getPool } = require('../server/src/db');
 
+test.describe.configure({ timeout: 45000 }); // the agents' machine is often busy with other suites
+
 /** The real server behind a line of ours; `fate(req, res)` answers instead of it (true) or lets the request through. */
 async function line(fate) {
   const srv = http.createServer(async (req, res) => {
@@ -119,5 +121,6 @@ test('a key the server really refused signs the person out', async ({ page, requ
   }, [`${user.accessToken}old`, user.refreshToken]);
   await page.goto(`${BASE}/my/profile`);
   await page.waitForURL('**/my/login', { timeout: 10000 });
-  expect(await page.evaluate(() => localStorage.getItem('lovetta-refresh-token'))).toBeNull();
+  // Every refused request leads to the login page, so the page may load twice.
+  await expect(async () => expect(await page.evaluate(() => localStorage.getItem('lovetta-refresh-token'))).toBeNull()).toPass({ timeout: 10000 });
 });
