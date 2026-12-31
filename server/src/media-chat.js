@@ -644,6 +644,21 @@ async function localizeLine(line, said) {
   }
 }
 
+// «Sprich Englisch mit mir», «answer in English» — then English is what he wants.
+const WANTS_ENGLISH_RE = /(?<!\p{L})(?:engl|ingl[eéê]|angl(?:ais|iel|ick|ičt)|engels|англ)|إنجليز|انجليز|انگلیس|अंग्रे|英語|英语/iu;
+/**
+ * The net under an ordinary reply (#3020): he writes another language and the whole reply came out in English — it is put into
+ * his. Anything less than plainly English is left as it is; a man who writes English costs no question here.
+ */
+async function replyInHisLanguage(reply, said) {
+  if (!reply || !plainEnglish(reply) || surelyNonEnglish(reply)) return reply;
+  const words = [].concat(said || []).map((t) => String(t || '').trim()).filter(Boolean);
+  if (words.some((t) => WANTS_ENGLISH_RE.test(t))) return reply;
+  const telling = words.find((t) => looksNonEnglish(t) || plainEnglish(t));
+  if (telling && plainEnglish(telling) && !surelyNonEnglish(telling)) return reply; // «my fiancée left me»
+  return localizeLine(reply, words);
+}
+
 // -- Promises without a photo (#809) ----------------------------
 //
 // "Uploading the first one—right now", "here's a little pic for you" with no SEND tag: the player
@@ -698,6 +713,7 @@ module.exports = {
   generateOrReuseMedia,
   getMediaFailureLine,
   localizeLine,
+  replyInHisLanguage,
   looksNonEnglish,
   plainEnglish,
   hisLanguage,

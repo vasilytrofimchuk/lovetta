@@ -17,7 +17,7 @@ const APPLE_REVIEWER_ID = '00000000-0000-0000-0000-000000001234';
 let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
 const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine, goesInCircles, moveOn } = require('./content-levels');
-const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, hisWords, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
+const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, replyInHisLanguage, hisWords, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
 const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
@@ -973,6 +973,11 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
 
       if (taste && askedForPhoto && !sendSelfie) cleanText = dropHandover(cleanText) || cleanText; // no photo goes with it (#2203)
       cleanText = sanitizeMediaPromise(cleanText, mediaPending || sendSelfie);
+      // He writes German and the reply came out in English: into his language before he sees it (#3020).
+      if (!aiResult.crisis && !aiResult.minorSafetyBlocked) {
+        const his = await replyInHisLanguage(cleanText, hisWords(recentMessages));
+        if (his !== cleanText) { cleanText = his; qualityFlags.push('translated_reply'); }
+      }
       if (sendSelfie && !cleanText.trim()) cleanText = await localizeLine(tasteTest.SELFIE_LINE, hisWords(recentMessages));
       // Media wanted but paused for this account: say so in her voice and record why (#809: 27 of
       // these in 14 days ended with neither a photo nor a word).
