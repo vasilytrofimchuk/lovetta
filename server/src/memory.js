@@ -1063,6 +1063,7 @@ module.exports = {
   maybeCompactOldSummaries,
   isJunkFact,
   tidyFact,
+  buildExtractionPrompt,
   factSimilarity,
   nameFromFact,
   saveExtractedFacts,
