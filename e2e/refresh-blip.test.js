@@ -78,6 +78,7 @@ test('no connection at the start: the app says so and does not ask to sign in ag
 test('the answer to a renewal was lost on the way: the same key works once more', async ({ request }) => {
   const user = await createTestUser(request);
   const renew = () => request.post(`${BASE}/api/auth/refresh`, { data: { refreshToken: user.refreshToken } });
+  await new Promise((done) => setTimeout(done, 1100)); // a key made in the same second is the same key
   expect((await renew()).status()).toBe(200); // the phone never heard this one
   const again = await renew();
   expect(again.status()).toBe(200);
