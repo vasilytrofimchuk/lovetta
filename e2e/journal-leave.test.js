@@ -86,3 +86,37 @@ test('steps of a person who signed out never go to the next one', async ({ page,
     expect(await screens(first.userId)).toHaveLength(0);
   } finally { server.close(); }
 });
+
+/** The app is put away and taken out again: the screen is hidden, the page lives on. */
+const turn = (page, state) => page.evaluate((s) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+
+for (const [name, fail] of [
+  ['without a connection', (res) => res.destroy()],
+  ['while the server is being updated', (res) => res.writeHead(502).end()],
+]) {
+  test(`an app put away ${name} keeps the steps until it is back (tracker #2892)`, async ({ page, request }) => {
+    const user = await createTestUser(request);
+    let broken = true;
+    let met = 0;
+    const server = await line(async (res) => { if (broken) { met++; fail(res); } return broken; });
+    const kinds = async () => (await getPool().query(
+      "SELECT event_type FROM user_events WHERE user_id = $1 AND event_type IN ('screen_view', 'app_opened', 'app_left', 'app_returned') ORDER BY created_at, id",
+      [user.userId])).rows.map((r) => r.event_type).sort();
+    try {
+      await open(page, server, user);
+      await expect.poll(() => met, { timeout: 15000 }).toBeGreaterThan(0);
+      await wait(300); // the app has heard that it failed
+      await turn(page, 'hidden');
+      await wait(500);
+      expect(await kinds()).toEqual([]);
+      broken = false;
+      await turn(page, 'visible');
+      await expect.poll(kinds, { timeout: 10000 }).toEqual(['app_left', 'app_opened', 'app_returned', 'screen_view']);
+      await wait(3000); // …and only once
+      expect(await kinds()).toHaveLength(4);
+    } finally { server.close(); }
+  });
+}
