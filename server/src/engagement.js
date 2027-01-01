@@ -196,8 +196,8 @@ const ai = require('./ai');
     ]);
     const prompt = buildNotePrompt(row.name, {
       task: 'It is morning. Wish him a good morning and ask one simple question about his day.',
-      // Only his name: with anything more the greeting started to make up mornings around it.
-      facts: facts.filter(f => /name is/i.test(f)), lastMessages, previousNotes: previous.slice().reverse(), actionsEnabled,
+      // Only his name and how he asked to be called: with anything more the greeting started to make up mornings around it.
+      facts: facts.filter(f => /name is|to be called/i.test(f)), lastMessages, previousNotes: previous.slice().reverse(), actionsEnabled,
     }) + rules;
     const res = await call(prompt, [], { model, max_tokens: 120 });
     cost += res?.costUsd || 0;

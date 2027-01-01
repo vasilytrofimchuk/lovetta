@@ -225,6 +225,71 @@ test.describe('Memory — lasting facts, near duplicates, the user\'s name', () 
     expect(await names(['José', 'Dan'])).toEqual(["User's name is José"]);
   });
 
+  test('«call me X» is how to address him, not his name (#3022)', async () => {
+    const reset = async (profile = null) => {
+      await pool.query('DELETE FROM companion_memories WHERE conversation_id = $1', [conversationId]);
+      await pool.query('DELETE FROM messages WHERE conversation_id = $1', [conversationId]);
+      await pool.query('DELETE FROM user_profile WHERE user_id = $1', [userId]);
+      if (profile) await pool.query('INSERT INTO user_profile (user_id, display_name) VALUES ($1, $2)', [userId, profile]);
+    };
+    // One batch of his messages, as extractFacts handles it; `ai` — what the model returned.
+    const says = async (lines, ai = []) => {
+      for (const content of lines) {
+        await pool.query(`INSERT INTO messages (conversation_id, role, content, created_at) VALUES ($1, 'user', $2, clock_timestamp())`, [conversationId, content]);
+      }
+      const all = (await pool.query(`SELECT role, content FROM messages WHERE conversation_id = $1 ORDER BY created_at`, [conversationId])).rows;
+      await memory.updateUserProfile(pool, userId, conversationId, all, 'Lily');
+      await memory.saveExtractedFacts(pool, conversationId, ai.map((fact) => ({ category: 'relationship', fact })), null);
+      await memory.saveExtractedFacts(pool, conversationId, memory.extractFactsWithRegex(lines.map((content) => ({ content })), 'Lily'), null);
+      await memory.updateUserProfile(pool, userId, conversationId, all, 'Lily', { factsSaved: true });
+      const { rows: [p] } = await pool.query('SELECT display_name FROM user_profile WHERE user_id = $1', [userId]);
+      return [p?.display_name ?? null, ...(await facts()).map((f) => f.fact).sort()];
+    };
+    const mark = ['Mark', 'User wants to be called Captain', "User's name is Mark"];
+
+    await reset();
+    await says(['My name is Mark']);
+    expect(await says(['Please call me captain'])).toEqual(mark);
+    expect(await says(['actually, call me boss'], ["User wants Lily to call him 'boss'"])).toEqual(['Mark', 'User wants to be called Boss', "User's name is Mark"]);
+    expect(await says(["don’t call me Boss anymore"])).toEqual(['Mark', "User's name is Mark"]);
+
+    // The nickname first, the name later — in one batch and in two.
+    await reset();
+    expect(await says(['call me captain', 'my name is Mark'])).toEqual(mark);
+    await reset();
+    expect(await says(['call me captain'])).toEqual(['Captain', "User's name is Captain"]);
+    expect(await says(['my name is Mark'])).toEqual(mark);
+
+    // Only the model caught the name.
+    await reset();
+    expect(await says(["I'm Mark, a nurse", 'call me captain'], ["User's name is Mark", "User wants to be called 'captain'"])).toEqual(mark);
+
+    // A new chat: the name is known from the profile only.
+    await reset('Mark');
+    expect(await says(['call me captain'])).toEqual(['Mark', 'User wants to be called Captain']);
+    expect(await says(['ok, call me Mark'])).toEqual(['Mark', "User's name is Mark"]);
+
+    // Nothing known yet: that is how people introduce themselves.
+    await reset();
+    expect(await says(['just call me Alex'], ['User wants to be called Alex'])).toEqual(['Alex', "User's name is Alex"]);
+
+    // Other facts do not take the place of the request.
+    await reset('Mark');
+    expect(await says(['call me captain'], ['User wants to be a ship captain']))
+      .toEqual(['Mark', 'User wants to be a ship captain', 'User wants to be called Captain']);
+
+    await reset();
+    for (const line of ["don't call me Boss", 'never call me Steve', 'I hate it when you call me Steve', 'stop calling me Boss', 'call me over', 'call me tonight', 'call me old fashioned',
+      'call me as soon as you can', 'did you just call me Steve?', 'call me daddy', 'call me Lily', 'call me whatever']) {
+      expect(await says([line]), line).toEqual([null]);
+    }
+    for (const line of ["don't worry, call me Steve", "I don't care just call me Steve", "why don't you call me Steve", 'You can call me "Steve"']) {
+      await reset();
+      expect(await says([line]), line).toEqual(['Steve', "User's name is Steve"]);
+    }
+    await reset();
+  });
+
   test('a guessed name must agree with the profile name', async () => {
     await pool.query('DELETE FROM companion_memories WHERE conversation_id = $1', [conversationId]);
     await pool.query(
