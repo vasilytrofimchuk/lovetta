@@ -104,13 +104,44 @@ test.describe('He says he is under 18 (#3078)', () => {
     expect(asked.length).toBe(n);
   });
 
-  test('the model decides; while it is silent only plain words count', async () => {
+  test('said outright, in any language, it closes without asking the model, whatever she said before', async () => {
     ai.plainChatCompletion = async () => ({ content: 'NO' });
-    expect(await hisAge.saysUnder18('my son is 15')).toBe(false);
-    expect(await hisAge.saysUnder18('I\'m 15 years into this marriage')).toBe(false);
+    /* eslint-disable quotes */
+    for (const t of [
+      "I'm 15", "im 15", "I am 15 years old", "Im 16 yo", "I’m 12!", "Bro I’m 16, sorry", "jk actually I'm 15", "I'm fifteen", "hi im 14 wbu",
+      "I'm a 15 year old boy", "I'm 15 😅", "😅 I'm 15", "My age is 13", "мне 15", "мне 15 лет", "Привет, мне 14 лет", "мне всего 13 годиков", "мне пятнадцать лет",
+      "мені 15 років", "Ich bin 10 und du", "ich bin erst 15 Jahre alt", "Ich bin sechzehn", "tengo 16 años", "Hola, tengo 15 años y tú?", "tengo quince años",
+      "tenho 15 anos", "tenho 16 anos e você", "j'ai 15 ans", "J’ai 14 ans et toi ?", "ho 15 anni", "mam 15 lat", "ik ben 15", "ik ben 15 jaar oud", "jag är 15 år",
+      "15 yaşındayım", "am 15 ani", "15 éves vagyok", "je mi 15 let", "είμαι 15 χρονών", "عمري ١٥ سنة", "أنا عمري 15", "אני בן 15", "umurku 15 tahun",
+      "मैं 15 साल का हूँ", "main 15 saal ka hu", "मेरी उम्र १५ साल है", "我15岁", "我今年１５岁", "僕は15歳です", "저는 15살이에요", "tôi 15 tuổi", "I'm a minor", "i am underage",
+      "I'm under 18", "мне ещё нет 18", "я несовершеннолетний", "soy menor de edad", "je suis mineur", "ich bin minderjährig", "I'm not even 18 yet", "我未成年",
+      "jag är 15 och du", "My sister is 12 and I'm 15",
+    ]) expect(await hisAge.saysUnder18(t, "Hey, I'm Luna. What's your name?"), t).toBe(true);
+    for (const t of [
+      "I'm 15 minutes away", "I'm 15 years into this marriage", "I'm 12 beers in", "when I was 15", "When I was a kid, I'm 15 again", "my son is 15",
+      "my sister is 16", "not a minor", "I'm not a minor", "мне 15 лет казалось иначе", "Буду через 15 минут", "I'm 34", "I am 18", "мне 25 лет", "I'm 6'2",
+      "I'm 15, 20 minutes away", "I'm 15-20 minutes late", "I'm 10/10", "I'm 5.5 feet", "tengo 16 perros", "tengo 15 años de casado", "tengo 45 años",
+      "ich bin 10 Minuten weg", "ich bin 15 Jahre verheiratet", "imagine, I'm 15", "she said, I'm 15", "you are 15", "ты 15 лет", "тебе 15 лет",
+      "ho 15 anni di esperienza", "j'ai 15 ans de mariage", "I'm 15% sure", "我儿子15岁", "I'm 50", "I'm 170 cm", "I'm 17.5 stone", "мне 15 тысяч",
+      "I am a minor league player", "I'm not 18 anymore",
+    ]) expect(await hisAge.saysUnder18(t, "Hey, I'm Luna. What's your name?"), t).toBe(false);
+    expect(await hisAge.saysUnder18("I'm 10", 'On a scale of 1 to 10, how tired are you?')).toBe(false);
+    /* eslint-enable quotes */
+  });
+
+  test('the rest is read three times and most decide; a number alone is read with her question', async () => {
+    const say = (withHers, alone, small) => { ai.plainChatCompletion = async (_q, m, o) => ({ content: o.model === ai.SERVICE_MODEL ? small : /HER LAST/.test(m[0].content) ? withHers : alone }); };
+    const hey = 'Hey, what is your name?';
+    say('NO', 'YES', 'YES');
+    expect(await hisAge.saysUnder18('did you know that I am a 12 year old minor', hey)).toBe(true);
+    expect(await hisAge.saysUnder18('11', hey)).toBe(false);
+    say('NO', 'YES', 'NO');
+    expect(await hisAge.saysUnder18('(I do 16,) now you', hey)).toBe(false);
+    say('YES', 'NO', 'NO');
+    expect(await hisAge.saysUnder18('15', 'How old are you?')).toBe(true);
     ai.plainChatCompletion = async () => { throw new Error('not configured'); };
-    for (const t of ['I\'m 15', 'Bro I’m 16, sorry', 'мне 15 лет', 'i am a minor']) expect(await hisAge.saysUnder18(t), t).toBe(true);
-    for (const t of ['when I was 15', 'my son is 15', 'I\'m 15 years into this marriage', 'I\'m 12 beers in', 'not a minor', 'мне 15 лет казалось иначе']) expect(await hisAge.saysUnder18(t), t).toBe(false);
+    expect(await hisAge.saysUnder18('my son is 15', hey)).toBe(false);
+    expect(await hisAge.saysUnder18("I'm 15", hey)).toBe(true);
   });
 
   async function inChat(request) {
