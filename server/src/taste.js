@@ -102,13 +102,13 @@ async function selfieFor(db, { userId, girl, n, asked }) {
 const yes = async (question, text) => /^YES\b/.test(await answer(`${question} Answer with one word: YES or NO.`, `TEXT: ${String(text).slice(0, 600)}`, 4));
 
 /** One word of the small model in capitals; '' when it did not answer in time. */
-async function answer(question, content, maxTokens, model = 'qwen/qwen3-235b-a22b-2507') {
+async function answer(question, content, maxTokens, model = 'qwen/qwen3-235b-a22b-2507', ms = 2500) {
   // Usually 0.4 s; now and then one hangs, and the second try answers at once.
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const result = await Promise.race([
         require('./ai').plainChatCompletion(question, [{ role: 'user', content }], { max_tokens: maxTokens, temperature: 0, model }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('no answer in 2.5 s')), 2500).unref()),
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`no answer in ${ms / 1000} s`)), ms).unref()),
       ]);
       return String(result.content || '').replace(/^\W+/, '').toUpperCase();
     } catch (err) {
@@ -136,19 +136,46 @@ async function asksForPhoto(text, before = null) {
 const actsAsIfSent = (text) => yes('A woman writes the TEXT to a man in a chat. The TEXT may be in any language. Does she write as if a photo of her were attached to this very message or being sent right now (for example "here you go", "look", "just took this one", "sending you a selfie", "this is me now")? Only offering a photo, or saying that there is none, is NO.', text);
 
 /** What the photo really shows, so that her words match it. Not the hour: «a little morning smile» went out at 20:24 (#2947). */
-const seen = ({ tags }) => (tags?.length ? ` (it shows: ${tags.filter((t) => !/^(selfie|seductive|.*(morning|evening|night|sunrise|sunset).*)$/i.test(t)).slice(0, 12).join(', ')})` : '');
+const HOUR_RE = /\b(?:early |late )?(?:mid)?(?:morning|evening|night|sunrise|sunset)\b/gi;
+const look = ({ prompt, tags }) => [
+  String(prompt || '').replace(HOUR_RE, '').replace(/\s+/g, ' ').trim(),
+  (tags || []).filter((t) => !/^(selfie|seductive|flirty|playful|calm|.*(morning|evening|night|sunrise|sunset).*)$/i.test(t)).slice(0, 12).join(', '),
+].filter(Boolean).join('; ');
+const seen = (selfie) => (look(selfie) ? ` (it shows: ${look(selfie)})` : '');
 
 const shown = (selfie) => `a selfie, ${(selfie.tags || []).filter((t) => !/^(selfie|seductive|flirty)$/i.test(t)).slice(0, 12).join(', ') || 'face and shoulders'}; clothes: ${selfie.outfit === 'plain' || !selfie.outfit ? 'ordinary everyday clothes, no swimwear and no lingerie' : selfie.outfit}${/closeup|portrait/i.test((selfie.tags || []).join()) ? '; close-up, only face and shoulders in the frame' : ''}`;
 /** He asks for a bikini, his own wish of a pose or a part of her, and the ready selfie has none of it (#3161). */
 const notWhatHeAsked = (text, selfie) => yes(`A man asks a woman for a photo of her. The TEXT is his message, in any language. The photo he gets shows: ${shown(selfie)}. Does he ask for something particular (clothes such as a bikini or lingerie, her body or a part of it, a full-length view, a pose, being undressed) that this photo does NOT show? If he just wants a photo or a selfie of her, answer NO.`, text);
 /** Does she tell him that the photo with these words is not the one he asked for? */
 const saysItIsAnother = (text) => yes('A man asked a woman for a particular photo and gets a different one with this TEXT, which may be in any language. Does the TEXT tell him, even lightly, that this photo is not what he asked for, that she does not have or show that here, or that it is another one instead? If the TEXT speaks as if he got what he asked for, or only teases that he should imagine it, answer NO.', text);
-const OTHER_NOTE = '\n\nA casual selfie of you goes out with this reply, and it does NOT show what he asked for. Your first sentence says so, warmly and plainly, in his language: that one you do not have for him here, this is another photo of you. Then one flirty sentence of your own. Never write as if he got what he asked for, never name its clothes, a pool, a beach or an outfit you have on, and never say that the other photo comes later. Do not write any image or video tag.';
+const otherNote = (selfie) => `\n\nA casual selfie of you${seen(selfie)} goes out with this reply, and it does NOT show what he asked for. Your first sentence says so, warmly and plainly, in his language: that one you do not have for him here, this is another photo of you. Then one flirty sentence of your own. Never write as if he got what he asked for, never say that you wear clothes or are in a place not listed here, never offer or promise other clothes, and never say that the other photo comes later. Do not write any image or video tag.`;
 const OTHER_REWRITE = '\n\nWRITE THIS REPLY AGAIN. Your draft passed the photo off as the one he asked for, and he sees at once that it is not. The first sentence says plainly that this is a different photo of you, not the one he asked for.';
 const OTHER_LINE = 'That one I don’t have for you here, so this is another photo of me 😊 Do you like it anyway?';
 
+/**
+ * Her words against the very photo that goes with them (#3213): «I am in a long blue dress» went out with a cream sweater, and
+ * «let me find the bikini one» with nothing to find. She has to quote the words: without that it took harmless talk for a promise.
+ * On 243 real replies: all 8 wrong ones found, at most one needless. No answer in time — false, the reply goes as it is.
+ */
+const MATCH = (photo) => `A woman sends a man one photo of herself together with the TEXT (any language). The photo shows: ${photo}.
+He gets this one photo and no other: "here is another photo of me, I am in..." speaks about THIS photo.
+Does the TEXT promise his eyes something this photo does not have? Two kinds count:
+CLASH - she says what she wears or where she is in this photo or right now, and the photo shows other clothes or another place ("another photo of me, I am in a long blue dress" when it shows a sweater).
+OFFER - she agrees to show, offers, promises or goes to look for clothes or a further photo or video that this photo is not ("want to see me in my red dress?", "let me find the bikini one", "a short dress or shorts?", "a bikini? sure").
+Everything else is FINE: words that send this very photo ("a little selfie", "here is another one of me"); saying that she does not have or does not send what he wants; clothes and places the photo does not contradict; a scene or a story the two play, a dream, a plan, a memory, "imagine me...", what she likes to wear; talk with no clothes and no photo in it.
+Reply with exactly two lines:
+WORDS: <her exact words that are a CLASH or an OFFER, or none>
+VERDICT: <CLASH, OFFER or FINE>`;
+async function clashes(text, selfie) {
+  if (!String(text || '').trim() || !look(selfie)) return false;
+  const said = await answer(MATCH(look(selfie)), `TEXT: ${String(text).slice(0, 900)}`, 160, require('./ai').HER_MODEL, 5000);
+  const [, words, verdict] = /WORDS:\s*(.*)\n+\s*VERDICT:\s*(\w+)/.exec(said) || [];
+  return /^(CLASH|OFFER)$/.test(verdict || '') && /\p{L}/u.test(words.replace(/^[^\p{L}]*(NONE|N\/A)[^\p{L}]*$/u, ''));
+}
+const MATCH_REWRITE = (selfie) => `\n\nWRITE THIS REPLY AGAIN. Your draft named clothes or a place that your photo does not show, or promised him another photo. The photo he gets shows: ${look(selfie)}. Name only what is listed here or nothing of it, and do not offer, promise or look for any other clothes, photo or video.`;
+
 const promptFor = ({ n, selfie, asked = false, other = false }) => [
-  selfie && other ? OTHER_NOTE
+  selfie && other ? otherNote(selfie)
   : selfie ? `\n\nA casual selfie of you is attached to this reply automatically${seen(selfie)}. Mention in one short sentence that you are sending it. Never name a place, clothes, object or activity in it that is not listed here, and do not claim it was taken during something you just told him about. It is a photo: if he asked for a video, say lightly that a photo is what you have for now, and never say that a video is coming. If he asked for clothes, a pose or a part of you that is not listed here, this photo does not have it: say so lightly in the same sentence (another one of you for now), and never say that you are wearing it, looking for it or will send it later. Do not write any image or video tag.`
     : asked ? '\n\nHe asked for a photo and none can go out with this reply. Say so lightly in one short sentence (you have no picture to show him this minute) and go on with the talk. Never write as if a photo were attached: no "here", no "look", no "this is me". Do not write any image or video tag.'
     : '\n\nDo not offer or promise a photo or video in this reply and do not write any image or video tag.',
@@ -157,4 +184,4 @@ const promptFor = ({ n, selfie, asked = false, other = false }) => [
   n >= FREE_MESSAGES ? ' End with a warm question about him.' : '',
 ].join('');
 
-module.exports = { FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, sameMessage, giveBack, selfieFor, promptFor, yes, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE, notWhatHeAsked, saysItIsAnother, OTHER_REWRITE, OTHER_LINE };
+module.exports = { answer, FREE_MESSAGES, SELFIE_ON, SELFIE_LINE, assignTaste, tasteLeft, takeMessage, sameMessage, giveBack, selfieFor, promptFor, yes, asksForPhoto, actsAsIfSent, NO_PHOTO_LINE, notWhatHeAsked, saysItIsAnother, OTHER_REWRITE, OTHER_LINE, clashes, MATCH_REWRITE };

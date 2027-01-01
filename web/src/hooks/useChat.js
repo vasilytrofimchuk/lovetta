@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import api, { authFetch, getResponseErrorMessage } from '../lib/api';
+import api, { accountClosed, authFetch, getResponseErrorMessage } from '../lib/api';
 import { isPaywallError } from '../lib/paywall';
 import { track } from '../lib/track';
 import { maybeAskForReview } from '../lib/review';
@@ -27,6 +27,7 @@ export default function useChat(companionId) {
   const [conversation, setConversation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [streaming, setStreaming] = useState(false);
+  const [closed, setClosed] = useState(false); // her last words: the account is closed (#3078)
   const [streamingText, setStreamingText] = useState('');
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState(null);
@@ -288,6 +289,7 @@ export default function useChat(companionId) {
 
           try {
             const event = JSON.parse(jsonStr);
+            if (event.accountClosed) { accountClosed(); setClosed(true); }
 
             if (event.type === 'typing') {
               // Server is thinking
@@ -529,7 +531,7 @@ export default function useChat(companionId) {
   const clearError = () => setError(null);
 
   return {
-    takeDailyPhoto, tasteLeft,
+    takeDailyPhoto, tasteLeft, closed,
     messages, companion, setCompanion, conversation, loading, streaming, streamingText,
     hasMore, error, shouldRequestTip, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,

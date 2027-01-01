@@ -23,7 +23,7 @@ const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
 const { claimAnswer } = require('./resend');
-const { asksIfAi, keepHonest, HONEST_NOTE } = require('./honesty');
+const { asksIfAi, admitsAi, keepHonest, HONEST_NOTE, HONEST_LINE } = require('./honesty');
 const { getRedis } = require('./redis');
 const { sendPushNotification, brief } = require('./push');
 const { reportPayerTrouble } = require('./payer-trouble');
@@ -53,6 +53,7 @@ const {
 } = require('./chat-intelligence');
 
 const { requireAiConsent } = require('./ai-consent');
+const hisAge = require('./his-age');
 const { voiceNote } = require('./voice-request');
 
 const router = Router();
@@ -758,6 +759,19 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     const turnAnalysis = analyzeUserMessage(trimmedContent, recentMessages);
     const aiMessages = formatMessagesForAI(recentMessages);
     const herLast = recentMessages.filter(m => m.role === 'assistant').pop();
+    // «I'm 15»: a firm answer, and the account is closed (#3078).
+    const minor = await hisAge.check(pool, { userId: req.userId, companionId: companion.id, text: trimmedContent, herLast: herLast?.content, said: hisWords(recentMessages) });
+    if (minor) {
+      const { rows: [saved] } = await pool.query(
+        `INSERT INTO messages (conversation_id, role, content, quality_flags) VALUES ($1, 'assistant', $2, ARRAY['said_under_18']) RETURNING id`, [conversation.id, minor.line]);
+      const accountClosed = req.userId !== hisAge.KEEP_OPEN;
+      // Before the closing: from then on his other requests are refused, and the app has to know why.
+      res.write(`data: ${JSON.stringify({ type: 'chunk', text: minor.line, accountClosed })}\n\n`);
+      await minor.close();
+      replied = true;
+      res.write(`data: ${JSON.stringify({ type: 'done', messageId: saved.id, content: minor.line, contextText: null, sceneText: null, mediaUrl: null, mediaType: null, mediaPending: false, accountClosed, tasteLeft: taste ? tasteTest.FREE_MESSAGES - taste : null })}\n\n`);
+      return res.end();
+    }
     // Asked now, read below: the answer comes while the prompt is being put together.
     const wantsToSeeHer = turnAnalysis.mediaIntent ? Promise.resolve(false) : tasteTest.asksForPhoto(trimmedContent, herLast);
     await rememberName(pool, req.userId, herLast?.content, trimmedContent, companion.name)
@@ -918,6 +932,23 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       });
       aiResult = honest.result;
       if (honest.flag) qualityFlags.push(honest.flag);
+      // She names clothes her photo does not show, or promises another one: once more, then a ready line (#3213).
+      const offPhoto = (r) => tasteTest.clashes(parseMediaTags(r.content).cleanText, selfie);
+      const plain = (r) => !!r?.content && !(r.crisis || r.minorSafetyBlocked || r.ageGuardBlocked || r.levelBlocked || r.refusalBlocked);
+      if (taste && selfie && plain(aiResult) && await offPhoto(aiResult)) {
+        qualityFlags.push('rewritten_photo_words');
+        const next = await chatCompletion(beforeTaste + tasteNote() + tasteTest.MATCH_REWRITE(selfie), aiMessages, {
+          userId: req.userId, companionId: companion.id, platform, subscription: sub,
+        }).catch(() => null);
+        const good = plain(next) && !(await Promise.all([
+          offPhoto(next),
+          otherPhoto && tasteTest.saysItIsAnother(next.content).then((ok) => !ok),
+          asksWhatSheIs && admitsAi(next.content).then((ok) => !ok),
+        ])).some(Boolean);
+        const ready = asksWhatSheIs ? HONEST_LINE : otherPhoto ? tasteTest.OTHER_LINE : tasteTest.SELFIE_LINE;
+        if (good || next?.crisis || next?.minorSafetyBlocked) aiResult = next;
+        else aiResult = { ...aiResult, content: await localizeLine(ready, hisWords(recentMessages)) };
+      }
     } finally {
       clearInterval(heartbeat);
     }

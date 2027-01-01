@@ -1061,6 +1061,22 @@ router.post('/users/:id/grant-subscription', async (req, res) => {
   }
 });
 
+// -- PUT /api/admin/users/:id/closed — { closed, reason }: the sign-in closed or opened again, nothing is deleted (#3078) --
+router.put('/users/:id/closed', async (req, res) => {
+  const pool = getPool();
+  if (!pool) return res.status(503).json({ error: 'No database' });
+  const { closed, reason } = req.body || {};
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id) || typeof closed !== 'boolean') return res.status(400).json({ error: 'closed must be true or false' });
+  if (closed && !String(reason || '').trim()) return res.status(400).json({ error: 'reason required' });
+  try {
+    if (!await require('./his-age').setClosed(pool, req.params.id, closed, String(reason || '').slice(0, 200))) return res.status(404).json({ error: 'User not found' });
+    res.json({ ok: true, closed });
+  } catch (err) {
+    console.error('[admin] close user error:', err.message);
+    res.status(500).json({ error: 'Failed to change the account' });
+  }
+});
+
 // -- DELETE /api/admin/users/:id (soft delete) ------------
 router.delete('/users/:id', async (req, res) => {
   const pool = getPool();

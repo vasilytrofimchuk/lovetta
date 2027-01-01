@@ -22,7 +22,8 @@ function getFreePort() {
   });
 }
 
-async function waitForServer(url, maxRetries = 30) {
+// A minute: 15 s were not enough for a fresh base when the machine is busy with other suites.
+async function waitForServer(url, maxRetries = 120) {
   for (let i = 0; i < maxRetries; i++) {
     try {
       await new Promise((resolve, reject) => {

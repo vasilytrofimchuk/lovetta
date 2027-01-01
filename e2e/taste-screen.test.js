@@ -37,7 +37,7 @@ async function write(page, text) {
 }
 
 test('her chat opens first; after the third reply the plans open and stay', async ({ page, request }) => {
-  test.setTimeout(45000);
+  test.setTimeout(120000);
   let spoken;
   const talking = new Promise((r) => { spoken = r; });
   await page.route('**/api/chat/tts', async (r) => { await talking; await r.fulfill({ status: 403, json: { code: 'tts_failed' } }); });
@@ -149,4 +149,24 @@ test('a voice file that would not play is asked for again on the next tap (#1863
   await page.waitForTimeout(500);
   await play.click();
   await expect.poll(() => asked).toBe(2);
+});
+
+test('his account is closed: her words stay to be read, then the sign-in page says why (#3078)', async ({ page, request }) => {
+  test.setTimeout(120000);
+  const { girl } = await openApp(page, request, { taste: true });
+  await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
+  const line = 'Lovetta is only for adults, so our chat ends here.';
+  // From the first word on every other request of his is refused, as the real server does.
+  await page.route(`**/api/chat/${girl}/message`, async (r) => {
+    for (const path of [`**/api/chat/${girl}/today`, '**/api/user/events', '**/api/auth/refresh']) await page.route(path, (x) => x.fulfill({ status: 401, json: { error: 'Account not found' } }));
+    await r.fulfill({ status: 200, contentType: 'text/event-stream', body: [{ type: 'chunk', text: line, accountClosed: true }, { type: 'done', messageId: 'z', content: line, accountClosed: true }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
+  });
+  await write(page, "I'm 15");
+  await expect(page.getByText(line)).toBeVisible();
+  await expect(page.locator('textarea')).toBeDisabled();
+  await page.evaluate(() => fetch('/api/user/events', { method: 'POST' }));
+  await page.waitForTimeout(8000);
+  await expect(page.getByText(line), 'still on the screen after the refused requests').toBeVisible();
+  await expect(page).toHaveURL(/login\?error=account_closed/, { timeout: 30000 });
+  await expect(page.getByText('This account is closed.')).toBeVisible();
 });

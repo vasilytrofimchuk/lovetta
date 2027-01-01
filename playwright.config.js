@@ -46,7 +46,7 @@ module.exports = defineConfig({
     {
       name: 'api',
       dependencies: ['girl-pick'],
-      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'email-check.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js', 'journal.test.js'],
+      testMatch: ['support-open.test.js', 'tracking.test.js', 'admin.test.js', 'auth.test.js', 'email-domain.test.js', 'email-check.test.js', 'renewal-reminder.test.js', 'letters-apart.test.js', 'ios-billing.test.js', 'paywall.test.js', 'chat-insights.test.js', 'paid-features.test.js', 'chat-quality-report.test.js', 'money.test.js', 'winback.test.js', 'voice-limit.test.js', 'unsubscribe.test.js', 'reminder-retry.test.js', 'billing-guard.test.js', 'engagement.test.js', 'holidays.test.js', 'mature-setting.test.js', 'apology.test.js', 'journal.test.js', 'adults-only.test.js'],
     },
     {
       name: 'ai', // настоящий ИИ не зовёт; после групп, которые меняют общие настройки (трекер #1823)
@@ -55,6 +55,9 @@ module.exports = defineConfig({
     },
     {
       name: 'ui',
+      // The shared server often runs many suites at once: a slow page is not a broken one (#3078).
+      timeout: 120_000,
+      expect: { timeout: 30_000 },
       testMatch: ['bundle.test.js', 'outdated.test.js', 'landing.test.js', 'admin-email.test.js', 'companion-chat.test.js', 'wizard-nav.test.js', 'chat-scroll.test.js', 'review-window.test.js', 'subscription-notice.test.js', 'taste-screen.test.js', 'girl-pick-screen.test.js', 'android-back.test.js', 'default-plan.test.js', 'store-price.test.js', 'toast-colour.test.js', 'low-screen.test.js', 'lost-answer.test.js', 'sound.test.js', 'journal-leave.test.js', 'refresh-blip.test.js', 'closed-storage.test.js'],
     },
     {

@@ -392,12 +392,15 @@ async function migrateWithRetry(maxAttempts = 5) {
 async function start() {
   await migrateWithRetry();
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[lovetta] Server running on port ${PORT}`);
     require('./src/scheduler').startScheduler();
     chatApi.resumePendingMedia(require('./src/db').getPool()).catch((err) => console.warn('[media-bg] resume failed:', err.message));
 
   });
+  // By default a quiet connection is dropped after 5 seconds, at the very moment the proxy sends the next request into it.
+  server.keepAliveTimeout = 125_000;
+  server.headersTimeout = 130_000;
 }
 
 start().catch(err => {

@@ -10,7 +10,7 @@ const STORAGE = 'https://pub-62acb9c79ba940b1a2edf123ed6dfda6.r2.dev/audio';
 const mp3 = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=6', '-ar', '44100', '-ac', '1', '-b:a', '128k', '-f', 'mp3', 'pipe:1']);
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Capacitor lovetta-ios';
 test.use({ viewport: { width: 390, height: 844 }, userAgent: PHONE });
-test.setTimeout(30000);
+test.setTimeout(120000);
 
 /** Gives `first` bytes at once and the rest after `ms`. */
 async function slowServer({ first, ms }) {

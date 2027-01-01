@@ -102,7 +102,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         girl_is_own: !!g?.isOwn,
         has_voice: !!g?.voiceUrl,
         default_plan: selectedPlan,
-        content_note: isAndroid(),
+        content_note: isAppStore(),
         offerings: o ? 'store' : (isAppStore() ? 'fallback' : 'web'),
         path: typeof window !== 'undefined' ? window.location.pathname : null,
       })
@@ -356,7 +356,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
               : 'border-brand-border hover:border-brand-muted'
           }`}
         >
-          <div className={`w-[18px] h-[18px] rounded-full border-2 mx-auto mb-2 transition-all ${
+          <div className={`w-[18px] h-[18px] rounded-full border-2 mx-auto mb-2 transition-all [@media(max-height:600px)]:hidden ${
             selectedPlan === 'monthly'
               ? 'border-brand-accent bg-brand-accent shadow-[inset_0_0_0_3px_#1a1128]'
               : 'border-brand-border'
@@ -377,7 +377,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
           <span className="absolute -top-[9px] left-1/2 -translate-x-1/2 bg-brand-accent text-white text-[0.65rem] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide whitespace-nowrap">
             Best value
           </span>
-          <div className={`w-[18px] h-[18px] rounded-full border-2 mx-auto mb-2 transition-all ${
+          <div className={`w-[18px] h-[18px] rounded-full border-2 mx-auto mb-2 transition-all [@media(max-height:600px)]:hidden ${
             selectedPlan === 'yearly'
               ? 'border-brand-accent bg-brand-accent shadow-[inset_0_0_0_3px_#1a1128]'
               : 'border-brand-border'
@@ -399,8 +399,8 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
             <span>{f}</span>
           </li>
         ))}
-        {/* What the Google Play app does not have, said before the payment and not after it (#2274) */}
-        {isAndroid() && (
+        {/* What the apps do not have, said before the payment and not after it: Google Play (#2274), the App Store (#3192) */}
+        {isAppStore() && (
           <>
             <li className="flex items-start gap-2 text-[0.85rem] text-brand-text-secondary">
               <span className="text-brand-accent font-bold text-[0.9rem] leading-none mt-px flex-shrink-0">✓</span>
@@ -414,7 +414,7 @@ export default function PlanModal({ isOpen, onClose, onSuccess, fullScreen = fal
         )}
       </ul>
 
-      <div className="pt-3">
+      <div className="pt-3 [@media(max-height:600px)]:pt-0">
         <div className="space-y-5">
           {error && (
             <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-200">

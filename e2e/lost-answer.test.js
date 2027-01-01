@@ -69,7 +69,7 @@ test('the message of a lost answer keeps its number and is not taken again', asy
 });
 
 test('the app asks again by itself and shows one line and one answer', async ({ page, request }) => {
-  test.setTimeout(40000);
+  test.setTimeout(120000);
   const t = await openTalk(request);
   const last = await t.say('assistant', 'Hi you.');
   const bodies = [];

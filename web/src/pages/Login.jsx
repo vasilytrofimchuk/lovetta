@@ -9,6 +9,11 @@ import { clearOnboardingData } from '../lib/onboarding'
 import { getAppPageHeight } from '../lib/layout'
 import logoSrc from '../../../public/assets/brand/logo_text.png'
 
+const OAUTH_ERRORS = {
+  account_closed: 'This account is closed. Write to support if you think it is a mistake.',
+  school_email: 'School email addresses are not accepted. Lovetta is for adults 18+ only',
+}
+
 export default function Login() {
   const { login, refreshUser } = useAuth()
   const nativeApp = isCapacitor()
@@ -43,7 +48,7 @@ export default function Login() {
     const nextPath = searchParams.get('next')
 
     if (oauthError) {
-      setError(oauthError === 'account_closed' ? 'This account is closed. Write to support if you think it is a mistake.' : 'Google sign-in failed. Please try again.')
+      setError(OAUTH_ERRORS[oauthError] || 'Google sign-in failed. Please try again.')
     } else if (oauth === 'success' && accessToken && refreshToken) {
       ;(async () => {
         localStorage.setItem('lovetta-token', accessToken)

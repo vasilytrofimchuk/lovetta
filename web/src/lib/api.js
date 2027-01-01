@@ -49,7 +49,16 @@ function clearStoredTokens() {
   localStorage.removeItem('lovetta-refresh-token')
 }
 
+// His account was closed by the last reply (#3078): any request now gets 401, and the sign-in page used to take her words
+// away before he read them. They stay for a while, then the sign-in page says why.
+const CLOSED_READING_MS = 20_000
+let closing = null
+export function accountClosed() {
+  if (!closing) closing = setTimeout(() => { window.location.href = `${LOGIN_PATH}?error=account_closed` }, CLOSED_READING_MS)
+}
+
 function redirectToLogin() {
+  if (closing) return
   if (window.location.pathname !== LOGIN_PATH) {
     window.location.href = LOGIN_PATH
   }
