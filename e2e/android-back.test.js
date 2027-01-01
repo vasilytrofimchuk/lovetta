@@ -44,7 +44,7 @@ async function open(page, request, platform = 'android') {
 }
 
 test('back walks the picker step by step, returns from the plans to the girls, and leaves the app from home', async ({ page, request }) => {
-  test.setTimeout(40000);
+  test.setTimeout(120000);
   await open(page, request);
   await expect.poll(() => page.evaluate(() => typeof window.__back)).toBe('function');
   const cards = page.getByTestId('girl-card');

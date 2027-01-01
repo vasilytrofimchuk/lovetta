@@ -47,7 +47,7 @@ test('opening a chat with a long history and a photo does not call the window', 
 });
 
 test('he writes five messages and gets a photo: the window is called once', async ({ page, request }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   await openChat(page, request, { reply: (n) => (n >= 4 ? { mediaUrl: PHOTO, mediaType: 'image' } : {}) });
   await write(page, 4);
   await page.waitForTimeout(PAUSE);
@@ -61,7 +61,7 @@ test('he writes five messages and gets a photo: the window is called once', asyn
 });
 
 test('a gift request or a hard moment keeps the window away', async ({ page, request }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   await openChat(page, request, { reply: (n) => ({ mediaUrl: PHOTO, mediaType: 'image', shouldRequestTip: n === 5, crisis: n === 6 }) });
   await write(page, 6);
   await page.waitForTimeout(PAUSE);

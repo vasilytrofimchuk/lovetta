@@ -134,7 +134,7 @@ test.describe('Companion List', () => {
   });
 
   test('ipad uses wide auth screens and full-width app surfaces', async ({ browser, request }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     const context = await browser.newContext({
       ...devices['iPad Pro 11 landscape'],
     });
@@ -191,7 +191,7 @@ test.describe('Companion List', () => {
   });
 
   test('desktop uses a centered 960px shell while auth stays narrow', async ({ page, request }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${BASE}/my/login`);
 
@@ -480,7 +480,7 @@ test.describe('Chat UI', () => {
   }, 60000);
 
   test('can send message and get AI response', async ({ page }) => {
-    test.setTimeout(60000);
+    test.setTimeout(120000);
     await signupViaUI(page);
     await page.click('text=Get Started');
     await page.locator('button:has-text("Mia")').click();

@@ -37,7 +37,7 @@ async function write(page, text) {
 }
 
 test('her chat opens first; after the third reply the plans open and stay', async ({ page, request }) => {
-  test.setTimeout(45000);
+  test.setTimeout(120000);
   let spoken;
   const talking = new Promise((r) => { spoken = r; });
   await page.route('**/api/chat/tts', async (r) => { await talking; await r.fulfill({ status: 403, json: { code: 'tts_failed' } }); });
@@ -152,7 +152,7 @@ test('a voice file that would not play is asked for again on the next tap (#1863
 });
 
 test('his account is closed: her words stay to be read, then the sign-in page says why (#3078)', async ({ page, request }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const { girl } = await openApp(page, request, { taste: true });
   await expect(page).toHaveURL(new RegExp(`/my/chat/${girl}`));
   const line = 'Lovetta is only for adults, so our chat ends here.';

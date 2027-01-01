@@ -72,8 +72,8 @@ for (const android of [true, false]) {
     for (const [width, height] of android ? [[360, 844], [360, 740], [360, 640]] : [[390, 844], [375, 812], [375, 667], [320, 568]]) {
       await page.setViewportSize({ width, height });
       if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/paywall-${android ? 'android' : 'iphone'}-${height}.png` });
-      const box = await page.getByRole('button', { name: /^Subscribe/ }).boundingBox();
-      expect(box.y + box.height, `the button is on the screen at ${height}`).toBeLessThanOrEqual(height);
+      // the cards glide to their new size, so it is asked until they stand still
+      await expect.poll(async () => { const b = await page.getByRole('button', { name: /^Subscribe/ }).boundingBox(); return b.y + b.height; }, `the button is on the screen at ${height}`).toBeLessThanOrEqual(height);
     }
   });
 }

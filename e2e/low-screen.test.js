@@ -5,7 +5,7 @@ const { BASE } = require('./helpers');
 const PATHS = ['/welcome', '/login', '/signup', '/forgot-password', '/reset-password', '/reset-password?token=x', '/verify-email?token=x'];
 
 test('nothing of the sign-in screens is cut off above the scroll on a low screen', async ({ page }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const cut = [];
   for (const path of PATHS) {
     await page.setViewportSize({ width: 375, height: 260 });

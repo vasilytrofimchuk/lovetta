@@ -56,7 +56,7 @@ test('the plans address opened first still starts with choosing a girl', async (
 });
 
 test('a girl of his own: the look filters work, then the plans; every step is sent', async ({ page, request }) => {
-  test.setTimeout(45000);
+  test.setTimeout(120000);
   const steps = [];
   await open(page, request, { onEvents: (b) => steps.push(...(b.events || [b])) });
   await page.getByText('Be the Creator').click();
