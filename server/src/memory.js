@@ -177,11 +177,47 @@ function isPlausibleName(candidate, { self = false } = {}) {
   return (self && TITLES.has(lower)) || !notAName(lower, { self });
 }
 
+// After «call me»: when, how or what he is like — not a name («call me over», «call me tonight», «call me old»).
+const NOT_AFTER_CALL_ME = new Set(('as man over up down later back tonight tomorrow today yesterday sometime sometimes soon early late again before after during until till ' +
+  'once every each asap instead first last old young big little crazy weird silly stupid dumb lazy naughty dirty bad pretty names name mr mrs ms dr').split(' '));
+const CALL_ME_RE = /\b(call|calling) me ["“‘']?(\p{L}[\p{L}'-]{1,19})(?![\p{L}'-])/giu;
+
+/**
+ * What he asked to be called, by his messages in order: «call me captain» is a form of address, not his name (#3022).
+ * Returns { name, refused }: the last request still standing and what he asked NOT to be called.
+ */
+function askedToBeCalled(messages, companionName) {
+  const companionLower = (companionName || '').toLowerCase();
+  let name = null;
+  let refused = new Set();
+  for (const m of messages) {
+    const text = String(m.content || '').replace(/’/g, "'");
+    for (const match of text.matchAll(CALL_ME_RE)) {
+      const lower = match[2].toLowerCase();
+      // «don't worry, call me Mike»: only the words of the same clause say no.
+      const clause = text.slice(0, match.index).split(/[.,!?;:\n—]|\b(?:and|but|so)\b/i).pop();
+      const near = clause.split(/\bjust\b/i).pop().replace(/\b(?:why|if)\s+(?:you\s+)?(?:don't|dont|not)\b/gi, '');
+      if (/\b(?:don't|dont|do not|never|not|stop|quit|hate|nobody|no one)\b(?!\s+(?:worry|care|mind|hesitate|be)\b)/i.test(near)) {
+        refused.add(lower);
+        if (name && name.toLowerCase() === lower) name = null;
+        continue;
+      }
+      if (match[1].toLowerCase() === 'calling' || /\b(?:did|used to|why (?:do|would))\b/i.test(clause)) continue;
+      if (NAME_STOPWORDS.has(lower)) { name = null; continue; } // «call me daddy» is left to the model, an older request no longer stands
+      const word = match[2][0].toUpperCase() + lower.slice(1);
+      if (NOT_AFTER_CALL_ME.has(lower) || lower === companionLower || !isFactName(word, { self: true })) continue;
+      name = word;
+      refused.delete(lower);
+    }
+  }
+  return { name, refused: [...refused] };
+}
+
 /**
  * Extract a candidate display-name from messages.
  *
  * Two passes:
- *  - User-side: "I'm X", "my name is X", "call me X", "I go by X"
+ *  - User-side: "I'm X", "my name is X", "I go by X"; only then "call me X" (source 'user_call')
  *  - Assistant-side: "Hey X", "Hi X", "Oh X" — requires 3+ distinct
  *    assistant turns using the same name before committing.
  *
@@ -201,7 +237,6 @@ function detectDisplayName(messages, companionName) {
       /\bI(?:'?m| am)\s+([A-Z][a-z]{1,19}),?\s*(?:nice|pleased|good)\b/i,
       // Explicit qualifiers
       /\bI(?:'?m| am) (?:called|named) ([A-Z][a-z]{1,19})\b/i,
-      /\bcall me ([A-Z][a-z]{1,19})\b/i,
       /\bI go by ([A-Z][a-z]{1,19})\b/i,
       /\bthis is ([A-Z][a-z]{1,19}) (?:speaking|btw|here)\b/i,
     ];
@@ -212,6 +247,9 @@ function detectDisplayName(messages, companionName) {
       }
     }
   }
+
+  const asked = askedToBeCalled(messages.filter((m) => m.role === 'user'), companionName).name;
+  if (asked) return { name: asked, source: 'user_call', confidence: 'high' };
 
   // Assistant-side: the companion addresses the user. Count distinct turns.
   const counts = new Map();
@@ -236,6 +274,7 @@ function nameFromAnswer(herLine, hisLine) {
   if (!ASKED_NAME_RE.test(String(herLine || ''))) return null;
   const m = String(hisLine || '').trim().match(/^(?:(?:hi|hey|hello)[,!. ]+)?(it'?s |i'?m |i am |my name is |my name'?s |name'?s |call me )?([\p{L}][\p{L}'’-]{1,19})[\s.!)😊😉😏🙂]*$/iu);
   if (!m) return null;
+  if (/^call/i.test(m[1] || '') && NOT_AFTER_CALL_ME.has(m[2].toLowerCase())) return null;
   if (notAName(m[2], { self: !!m[1] }) || NAME_STOPWORDS.has(m[2].toLowerCase())) return null;
   return m[2][0].toUpperCase() + m[2].slice(1);
 }
@@ -270,26 +309,38 @@ async function rememberName(pool, userId, herLine, hisLine, companionName, herRe
   return name;
 }
 
-async function updateUserProfile(pool, userId, conversationId, allMessages, companionName) {
+/** The name remembered in this chat, or null. */
+async function chatName(pool, conversationId) {
+  const { rows } = await pool.query('SELECT fact FROM companion_memories WHERE conversation_id = $1', [conversationId]);
+  return rows.map((r) => nameFromFact(r.fact)).find(Boolean) || null;
+}
+
+/**
+ * First-detected-wins: an already set name stays (he plays different personas with different girls).
+ * The one exception: the profile holds only what he asked to be called, and now his name is known.
+ */
+async function updateUserProfile(pool, userId, conversationId, allMessages, companionName, { factsSaved = false } = {}) {
   if (!userId) return;
   try {
     const detected = detectDisplayName(allMessages, companionName);
-    if (detected) {
-      // Only set if not already set (first-detected-wins avoids thrashing
-      // between roleplay personas the user uses across companions).
-      await pool.query(
-        `INSERT INTO user_profile (user_id, display_name)
-         VALUES ($1, $2)
-         ON CONFLICT (user_id) DO UPDATE
-           SET display_name = CASE
-             WHEN user_profile.display_name IS NULL OR user_profile.display_name = ''
-               THEN EXCLUDED.display_name
-             ELSE user_profile.display_name
-           END,
-           updated_at = NOW()`,
-        [userId, detected.name]
-      );
-    }
+    if (!detected) return;
+    // «call me captain»: his name may be in the same messages, so the facts are read first.
+    if ((detected.source === 'user_call') !== factsSaved) return;
+    const name = (detected.source === 'user_call' && await chatName(pool, conversationId)) || detected.name;
+    const asked = detected.source === 'assistant_addr' ? null
+      : askedToBeCalled(allMessages.filter((m) => m.role === 'user'), companionName).name;
+    await pool.query(
+      `INSERT INTO user_profile (user_id, display_name)
+       VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE
+         SET display_name = CASE
+           WHEN COALESCE(user_profile.display_name, '') = '' OR lower(user_profile.display_name) = lower($3)
+             THEN EXCLUDED.display_name
+           ELSE user_profile.display_name
+         END,
+         updated_at = NOW()`,
+      [userId, name, asked]
+    );
   } catch (err) {
     console.warn('[memory] user_profile update failed:', err.message);
   }
@@ -347,6 +398,7 @@ async function extractFacts(pool, conversationId, companionId, userId) {
 
   // User-profile update: look at BOTH roles so assistant-side name captures work.
   // Pull a recent window — last 50 messages — for name/address detection.
+  let recentMessages = [];
   try {
     const { rows: recentBothRoles } = await pool.query(
       `SELECT role, content FROM messages
@@ -354,7 +406,8 @@ async function extractFacts(pool, conversationId, companionId, userId) {
        ORDER BY created_at DESC LIMIT 50`,
       [conversationId]
     );
-    await updateUserProfile(pool, userId, conversationId, recentBothRoles.reverse(), companionName);
+    recentMessages = recentBothRoles.reverse();
+    await updateUserProfile(pool, userId, conversationId, recentMessages, companionName);
   } catch (err) {
     console.warn('[memory] user_profile update skipped:', err.message);
   }
@@ -378,6 +431,7 @@ async function extractFacts(pool, conversationId, companionId, userId) {
   if (regexFacts.length > 0) {
     totalExtracted += await saveExtractedFacts(pool, conversationId, regexFacts, lastMessageId);
   }
+  await updateUserProfile(pool, userId, conversationId, recentMessages, companionName, { factsSaved: true });
 
   if (totalExtracted > 0) {
     console.log(`[memory] extracted ${totalExtracted} facts (regex + ${Math.min(chunks.length, 3)} AI chunks) for conversation ${conversationId}`);
@@ -394,10 +448,10 @@ function extractFactsWithRegex(messages, companionName) {
     const text = m.content;
 
     // Name: "my name is X", "I'm X, nice to meet"
-    const nameMatch = text.match(/(?:my name is|call me) ([A-Z][a-z]{1,15})\b/i)
+    const nameMatch = text.match(/my name is ([A-Z][a-z]{1,15})\b/i)
       || text.match(/(?:I'?m |I am )([A-Z][a-z]{1,15}),?\s*(?:nice|pleased|good)/i);
     const regexName = nameMatch ? nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1).toLowerCase() : null;
-    // "call me daddy" is not a name. The user said it himself, so it may replace an older name.
+    // The user said it himself, so it may replace an older name.
     if (regexName && isPlausibleName(regexName, { self: true }) && regexName.toLowerCase() !== companionLower) {
       facts.push({ category: 'identity', fact: `User's name is ${regexName}`, selfStated: true });
     }
@@ -502,6 +556,11 @@ function extractFactsWithRegex(messages, companionName) {
     const breedMatch = text.match(/getting (?:a )?(?:second )?(?:dog,? )?(?:maybe )?(?:a )?(golden retriever|labrador|poodle|bulldog|beagle|husky)/i);
     if (breedMatch) facts.push({ category: 'life', fact: `User wants to get a ${breedMatch[1]}` });
   }
+
+  // After the names: with a name known it is only how to address him (saveExtractedFacts decides).
+  const { name: asked, refused } = askedToBeCalled(messages, companionName);
+  for (const word of refused) facts.push({ category: 'identity', fact: `User wants to be called ${word}`, refused: true });
+  if (asked) facts.push({ category: 'identity', fact: `User wants to be called ${asked}`, selfStated: true });
 
   // Deduplicate
   const seen = new Set();
@@ -631,6 +690,11 @@ function nameFromFact(fact) {
   return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : null;
 }
 
+// "User wants to be called Captain" — one per chat; what he is called in one scene is not a request.
+const ADDRESS_FACT_RE = /^user (?:(?:wants|prefers|likes|would like|asks) to be (?:called|addressed as)|(?:wants|asks|would like) \p{L}+ to call him) (?!by\b)["'“‘]?(.{1,40}?)["'”’]?(?: by \p{L}+)?\.?$/iu;
+const addressFromFact = (fact) => String(fact || '').trim().match(ADDRESS_FACT_RE)?.[1] || null;
+const sameWord = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+
 /** A name in a remembered fact: also «Мария», «محمد», «José». */
 const isFactName = (name, opts) => isPlausibleName(name, opts)
   || (/[^A-Za-z'’-]/.test(name) && !notAName(name, opts) && !NAME_STOPWORDS.has(name.toLowerCase()));
@@ -652,6 +716,7 @@ function tidyFact(item) {
 // "User's favorite movie is Interstellar" → "user's favorite movie"
 function factKey(fact) {
   if (nameFromFact(fact)) return "user's name";
+  if (addressFromFact(fact)) return 'wants to be called';
   const lower = fact.toLowerCase();
   // Try "User's X is Y" pattern — key = "user's x"
   const possessiveMatch = lower.match(/^user'?s?\s+(\w+(?:\s+\w+)?)\s+(?:is|are)\b/);
@@ -702,12 +767,21 @@ const MAX_INTIMACY_FACTS = 12;
 
 /**
  * Store facts. A fact that matches an existing one by key, or nearly by wording, updates it.
- * The user's name is special: one per chat, and only the user himself ("my name is X", "call me X")
- * can change it — a role-play side character calling him another name does not (audit #809).
+ * The user's name is special: one per chat, and only the user himself ("my name is X") can change it —
+ * a role-play side character calling him another name does not (audit #809). "Call me X" is his name only
+ * while no name is known; after that it is a fact of its own, one per chat (#3022).
  */
 async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId) {
   let saved = 0;
   let profileName;
+  const readProfileName = async () => {
+    if (profileName !== undefined) return;
+    const { rows: pr } = await pool.query(
+      `SELECT up.display_name FROM conversations c LEFT JOIN user_profile up ON up.user_id = c.user_id WHERE c.id = $1`,
+      [conversationId]).catch(() => ({ rows: [] }));
+    profileName = pr[0]?.display_name || null;
+  };
+  const forget = (rows) => rows.length && pool.query('DELETE FROM companion_memories WHERE id::text = ANY($1::text[])', [rows.map((r) => String(r.id))]);
 
   for (const item of factsJson) {
     if (!item || !item.category || !item.fact) continue;
@@ -717,14 +791,26 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
     if (!fact || fact.length > 500) continue;
     if (isJunkFact(fact)) continue;
 
+    let match = null;
+    const address = addressFromFact(fact);
+    if (address) {
+      await readProfileName();
+      const { rows } = await pool.query('SELECT id, fact FROM companion_memories WHERE conversation_id = $1', [conversationId]);
+      const requests = rows.filter((r) => addressFromFact(r.fact));
+      if (item.refused) { await forget(requests.filter((r) => sameWord(addressFromFact(r.fact), address))); continue; }
+      const name = rows.map((r) => nameFromFact(r.fact)).find(Boolean) || profileName;
+      if (name ? sameWord(name, address) : item.selfStated) {
+        await forget(requests);
+        fact = `User's name is ${address}`;
+      } else {
+        match = requests[0];
+        await forget(requests.slice(1));
+      }
+    }
+
     const newName = nameFromFact(fact);
     if (newName) {
-      if (!item.selfStated && profileName === undefined) {
-        const { rows: pr } = await pool.query(
-          `SELECT up.display_name FROM conversations c LEFT JOIN user_profile up ON up.user_id = c.user_id WHERE c.id = $1`,
-          [conversationId]).catch(() => ({ rows: [] }));
-        profileName = pr[0]?.display_name || null;
-      }
+      if (!item.selfStated) await readProfileName();
       const known = !!profileName && profileName.toLowerCase() === newName.toLowerCase();
       if (!isFactName(newName, { self: item.selfStated || known })) continue;
       category = 'identity';
@@ -742,14 +828,16 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
         await pool.query(
           `UPDATE companion_memories SET fact = $1, category = 'identity', updated_at = NOW(), source_message_id = $2 WHERE id = $3`,
           [fact, lastMessageId, nameRows[0].id]);
-        if (nameRows.length > 1) {
-          await pool.query(`DELETE FROM companion_memories WHERE id = ANY($1::uuid[])`, [nameRows.slice(1).map(r => r.id)]).catch(() =>
-            pool.query(`DELETE FROM companion_memories WHERE id = ANY($1::int[])`, [nameRows.slice(1).map(r => r.id)]));
-        }
-        continue;
+        await forget(nameRows.slice(1));
+        // The name before it was only «call me Captain»: now that his real one is known, it stays as a request.
+        const before = nameFromFact(nameRows[0].fact);
+        const { rows: said } = await pool.query(
+          `SELECT content FROM messages WHERE conversation_id = $1 AND role = 'user' AND content ILIKE '%call%me%' ORDER BY created_at`, [conversationId]);
+        if (allFacts.some(e => addressFromFact(e.fact)) || !sameWord(askedToBeCalled(said).name, before)) continue;
+        fact = `User wants to be called ${before}`;
       }
       // No name yet: a guessed name must agree with the name in his profile, when there is one.
-      if (!item.selfStated && profileName && !known) continue;
+      else if (!item.selfStated && profileName && !known) continue;
     }
 
     const { rows: existing } = await pool.query(
@@ -758,11 +846,11 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
     );
 
     const key = factKey(fact);
-    let match = existing.find(e => factKey(e.fact) === key);
-    if (!match && !newName) {
+    if (!match) match = existing.find(e => factKey(e.fact) === key);
+    if (!match && !newName && !address) {
       let best = 0;
       for (const e of existing) {
-        if (nameFromFact(e.fact)) continue;
+        if (nameFromFact(e.fact) || addressFromFact(e.fact)) continue;
         const sim = factSimilarity(fact, e.fact);
         if (sim >= NEAR_DUPLICATE && sim > best) { best = sim; match = e; }
       }
@@ -770,8 +858,8 @@ async function saveExtractedFacts(pool, conversationId, factsJson, lastMessageId
 
     if (match) {
       await pool.query(
-        `UPDATE companion_memories SET fact = $1, updated_at = NOW(), source_message_id = $2 WHERE id = $3`,
-        [fact, lastMessageId, match.id]
+        `UPDATE companion_memories SET fact = $1, category = $4, updated_at = NOW(), source_message_id = $2 WHERE id = $3`,
+        [fact, lastMessageId, match.id, category]
       );
     } else {
       if (category === 'intimacy' && existing.length >= MAX_INTIMACY_FACTS) {
@@ -824,7 +912,7 @@ Categories:
 
 DO NOT EXTRACT:
 - Anything that happened inside a role-play or intimate scene: actions, positions, places, clothes, who did what to whom, how he reached climax. These belong to the story, not to memory.
-- Names, jobs or relatives of role-play characters, or a name someone in the story calls him. Only a name he gives as his own ("my name is…", "call me…").
+- Names, jobs or relatives of role-play characters, or a name someone in the story calls him. Only a name he gives as his own ("my name is…", "call me…"). When he gives his name and also asks to be called something else, keep both: "User's name is Mark" and "User wants to be called Captain".
 - One-off requests ("wants a photo"), passing moods ("is tired today"), conversation events ("asked", "agreed", "continued").
 - Vague lines ("User is learning something", "User initiates explicit content", "User is focused on affection").
 - Anything already known (see below) — not even reworded.
@@ -941,7 +1029,7 @@ async function buildUserContext(userId, opts = {}) {
     if (!p) return '';
 
     const lines = [];
-    if (p.display_name) lines.push(`- Name: ${p.display_name} (use this; you already know it — NEVER ask his name again)`);
+    if (p.display_name) lines.push(`- Name: ${p.display_name} (you already know it — NEVER ask his name again; use it unless he asked to be called something else)`);
     if (p.preferred_language) lines.push(`- Language: ${p.preferred_language} (mirror this unless the user switches)`);
     if (p.preferred_style) lines.push(`- Style: ${p.preferred_style}`);
     if (p.response_depth) lines.push(`- Response depth: ${p.response_depth}`);
@@ -1070,6 +1158,9 @@ module.exports = {
   factSimilarity,
   nameFromFact,
   saveExtractedFacts,
+  addressFromFact,
+  updateUserProfile,
+  extractFacts,
   extractFactsWithRegex,
   extractFactsFromChunkAI,
 };
