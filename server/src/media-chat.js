@@ -651,6 +651,9 @@ const WANTS_ENGLISH_RE = /(?<!\p{L})(?:engl|ingl[eéê]|angl(?:ais|iel|ick|ičt)
  * his. Anything less than plainly English is left as it is; a man who writes English costs no question here.
  */
 async function replyInHisLanguage(reply, said) {
+  // «*تضحك بخفة* Bikini pics aren't my thing»: the action is in his language and the words are not (#3161).
+  const [, action, spoken] = String(reply || '').match(/^(\s*\*[^*]+\*\s*)([^]+)$/) || [];
+  if (action && surelyNonEnglish(action) && plainEnglish(spoken) && !surelyNonEnglish(spoken)) return action + await replyInHisLanguage(spoken, said);
   if (!reply || !plainEnglish(reply) || surelyNonEnglish(reply)) return reply;
   const words = [].concat(said || []).map((t) => String(t || '').trim()).filter(Boolean);
   if (words.some((t) => WANTS_ENGLISH_RE.test(t))) return reply;

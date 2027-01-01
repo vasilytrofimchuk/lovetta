@@ -83,7 +83,19 @@ function splitSpokenAction(action, text) {
   return { action: null, text: `${spoken} ${text}`.trim() };
 }
 
-module.exports = { splitSpokenAction, truncateNatural };
+// What the model says instead of a scene: «I can't continue this conversation. The exchange involves…» stood under her
+// photo (#3144). A scene is never about «I», and a whole answer is read, not the eight words that are kept.
+const NOT_A_SCENE_RE = /^\W*(?:i|i['’](?:m|ll|d|ve)|sorry|as an)\b|\b(?:this|the) (?:conversation|exchange|request|chat)\b|\b(?:explicit|sexual) (?:content|images?|requests?)\b/i;
+/** Her scene line out of the model's answer, or null when it is not one. */
+function sceneLine(answer) {
+  const text = String(answer || '').trim();
+  if (!text || NOT_A_SCENE_RE.test(text) || require('./age-guard').detectRefusal(text).refused) return null;
+  const scene = text.split('\n')[0].replace(/^["'\[\(-]|["'\]\)]$/g, '').replace(/[.!]$/, '').trim();
+  return truncateNatural(scene, 8) || null;
+}
+
+module.exports = {
+  sceneLine, splitSpokenAction, truncateNatural };
 
 /**
  * Drop a blunt refusal opener: "No. Nothing involving nudity — I like mystery…" → "I like mystery…".

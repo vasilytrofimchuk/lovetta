@@ -18,7 +18,7 @@ let reviewerTranscriptTimer = null;
 const { buildMemoryContext, buildUserContext, processMemory, rememberName } = require('./memory');
 const { getEffectiveTextLevel, promisesTooMuch, honestRewrite, honestLine, goesInCircles, moveOn } = require('./content-levels');
 const { parseMediaTags, generateOrReuseMedia, getMediaFailureLine, localizeLine, replyInHisLanguage, hisWords, detectMediaPromise, mediaFollowUpReason } = require('./media-chat');
-const { truncateNatural, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
+const { truncateNatural, sceneLine, stripLectureOpener, stripActions, splitSpokenAction } = require('./text-trim');
 const engagement = require('./engagement');
 const { checkMediaBlocked, checkAccess, askForTip } = require('./consumption');
 const tasteTest = require('./taste');
@@ -579,12 +579,7 @@ Examples:
       [{ role: 'user', content: `${context ? `Recent chat:\n${context}\n\n` : ''}Her message: ${messageContent}` }],
       { model: sceneModel, max_tokens: 25 }
     );
-    let scene = result.content
-      .split('\n')[0]
-      .replace(/^["'\[\(-]|["'\]\)]$/g, '')
-      .replace(/[.!]$/, '')
-      .trim();
-    return truncateNatural(scene, 8);
+    return sceneLine(result.content);
   } catch (err) {
     console.warn('[chat] scene generation failed:', err.message);
     return null;
@@ -835,7 +830,10 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     if (taste && !askedForPhoto) askedForPhoto = await wantsToSeeHer;
     const beforeTaste = systemPrompt;
     let selfie = taste ? await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: askedForPhoto }) : null;
-    if (taste) systemPrompt += tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto });
+    // He asked for a bikini and a plain portrait goes: known before she answers, so that she says so (#3161).
+    let otherPhoto = !!(taste && selfie && askedForPhoto) && await tasteTest.notWhatHeAsked(trimmedContent, selfie);
+    const tasteNote = () => (taste ? tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto, other: otherPhoto }) : '');
+    systemPrompt += tasteNote();
 
     // Send typing indicator immediately
     res.write(`data: ${JSON.stringify({ type: 'typing' })}\n\n`);
@@ -897,15 +895,24 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       if (taste && !selfie && await pretends(aiResult)) {
         qualityFlags.push('rewritten_no_photo');
         selfie = await tasteTest.selfieFor(pool, { userId: req.userId, girl: companion, n: taste, asked: true });
-        aiResult = await chatCompletion(beforeTaste + tasteTest.promptFor({ n: taste, selfie, asked: true }), aiMessages, {
+        askedForPhoto = true;
+        otherPhoto = !!selfie && await tasteTest.notWhatHeAsked(trimmedContent, selfie);
+        aiResult = await chatCompletion(beforeTaste + tasteNote(), aiMessages, {
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         });
         if (!selfie && await pretends(aiResult)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.NO_PHOTO_LINE, hisWords(recentMessages)) };
       }
+      // The photo is not the one he asked for and she passes it off as it: once more, then her ready line (#3161).
+      if (otherPhoto && aiResult?.content && !aiResult.crisis && !aiResult.minorSafetyBlocked && !await tasteTest.saysItIsAnother(aiResult.content)) {
+        qualityFlags.push('rewritten_other_photo');
+        const next = await chatCompletion(systemPrompt + tasteTest.OTHER_REWRITE, aiMessages, { userId: req.userId, companionId: companion.id, platform, subscription: sub });
+        if (next?.content) aiResult = next;
+        if (!await tasteTest.saysItIsAnother(aiResult.content)) aiResult = { ...aiResult, content: await localizeLine(tasteTest.OTHER_LINE, hisWords(recentMessages)) };
+      }
       // Last of all, so that no rewrite above can undo it: a sincere «are you an AI?» gets the truth (#2273).
       const honest = await keepHonest(aiResult, {
         asked: asksWhatSheIs, said: hisWords(recentMessages),
-        again: (note) => chatCompletion(beforeTaste + (taste ? tasteTest.promptFor({ n: taste, selfie, asked: askedForPhoto }) : '') + note, aiMessages, {
+        again: (note) => chatCompletion(beforeTaste + tasteNote() + note, aiMessages, {
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         }),
       });
@@ -961,7 +968,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
         if (rest) cleanText = rest;
         else effectiveMediaRequest = await fitMediaRequest(wantedMedia, { asked: true, userText: '', platform, userId: req.userId, companionId: companion.id });
       }
-      if (aiResult.crisis || taste) effectiveMediaRequest = null; // no photo or scene on a crisis reply; before the paywall only ready selfies
+      if (aiResult.crisis || aiResult.minorSafetyBlocked || taste) effectiveMediaRequest = null; // no photo on a crisis reply or on «nothing involving kids» (#3140); before the paywall only ready selfies
       const sendSelfie = !!selfie && !(aiResult.crisis || aiResult.minorSafetyBlocked || aiResult.ageGuardBlocked || aiResult.levelBlocked || aiResult.refusalBlocked);
       if (effectiveMediaRequest) {
         if (aiResult.mediaBlocked) {
@@ -996,7 +1003,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       }
 
       // ~30% chance to generate a scene description
-      if (actionsEnabled && !parsed.sceneText && !aiResult?.crisis && Math.random() < 0.3) {
+      if (actionsEnabled && !parsed.sceneText && !aiResult?.crisis && !aiResult?.minorSafetyBlocked && Math.random() < 0.3) {
         parsed.sceneText = await generateScene(companion, parsed.content, recentMessages);
       }
 
@@ -1116,7 +1123,7 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
       let surprise = sendSelfie ? { url: selfie.media_url, type: 'image' } : null;
       if (surprise) {
         await pool.query('UPDATE messages SET media_url = $2, media_type = $3 WHERE id = $1', [savedMsg.id, surprise.url, surprise.type]);
-      } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis && !tooSoonForUnasked(recentMessages)) {
+      } else if (!taste && !mediaPending && !mediaBlocked && !aiResult.crisis && !aiResult.minorSafetyBlocked && !tooSoonForUnasked(recentMessages)) {
         surprise = await require('./drops').milestoneMedia(pool, {
           userId: req.userId, conversationId: conversation.id, girl: companion, replyText: parsed.content, platform,
           said: [...recentMessages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content), content].join(' '),
@@ -1239,7 +1246,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
     const lastHis = recentMessages.filter(m => m.role === 'user').pop();
     const talking = lastHis && Date.now() - new Date(lastHis.created_at).getTime() < 30 * 60000;
     const syntheticContent = talking
-      ? '[He has read your last message and waits for more of it. Go on from where you stopped: the next moment of the same scene or one new thought. He is here and has not gone silent: never say that he is quiet, speechless, gone, slow to answer or did not answer you, do not repeat your last question, and unless you send a photo with a tag in this very reply do not write as if one came with it (no "here", no "just for you").]'
+      ? '[He has read your last message and waits for more of it. Go on from where you stopped: the next moment of the same scene or one new thought. He is here and has not gone silent: never say that he is quiet, speechless, gone, slow to answer or did not answer you, do not repeat your last question; what he asked you to drop (a scene, the kissing, a subject) stays dropped here too, so go on with what you two talk about now; and unless you send a photo with a tag in this very reply do not write as if one came with it (no "here", no "just for you").]'
       : hasMemory
       ? '[The user hasn\'t said anything yet. Reach out naturally — reference something from your conversations or flirt playfully.]'
       : '[The user hasn\'t said anything yet. Reach out warmly and ask a genuine question to get to know them better.]';
@@ -1274,6 +1281,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         fullText: aiResult.content,
         mediaBlocked: aiResult.mediaBlocked || false,
         crisis: aiResult.crisis || false,
+        minorSafetyBlocked: aiResult.minorSafetyBlocked || false,
       };
       const tooSimilar = !!aiResult?.content && isResponseTooSimilar(aiResult.content, recentMessages);
       const repeatedAction = actionsEnabled && !aiResult?.minorSafetyBlocked
@@ -1290,17 +1298,18 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
           fullText: retry.content,
           mediaBlocked: retry.mediaBlocked || false,
           crisis: retry.crisis || false,
+          minorSafetyBlocked: retry.minorSafetyBlocked || false,
         };
       }
-      const again = doneData.crisis || aiResult?.minorSafetyBlocked ? [] : goesInCircles(doneData.fullText, recentMessages, nextLevel);
+      const again = doneData.crisis || doneData.minorSafetyBlocked ? [] : goesInCircles(doneData.fullText, recentMessages, nextLevel);
       if (again.length) {
         qualityFlags.push('rewritten_circles');
         const next = await chatCompletion(systemPrompt + moveOn(again, nextLevel), aiMessages, {
           userId: req.userId, companionId: companion.id, platform, subscription: sub,
         });
-        if (next?.content) doneData = { fullText: next.content, mediaBlocked: next.mediaBlocked || false, crisis: next.crisis || false };
+        if (next?.content) doneData = { fullText: next.content, mediaBlocked: next.mediaBlocked || false, crisis: next.crisis || false, minorSafetyBlocked: next.minorSafetyBlocked || false };
       }
-      if (actionsEnabled && doneData.fullText && !aiResult?.minorSafetyBlocked && findRepeatedAction(doneData.fullText, recentMessages)) {
+      if (actionsEnabled && doneData.fullText && !doneData.minorSafetyBlocked && findRepeatedAction(doneData.fullText, recentMessages)) {
         doneData.fullText = dropLeadingAction(doneData.fullText);
         qualityFlags.push('dropped_action_repeat');
       }
@@ -1337,7 +1346,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
         if (rest) cleanText = rest;
         else if (cleanText.trim()) effectiveMediaRequest = await fitMediaRequest({ type: 'image', description: fallbackMediaDescription('image', cleanText) }, { asked: true, platform, userId: req.userId, companionId: companion.id });
       }
-      if (doneData.crisis) effectiveMediaRequest = null;
+      if (doneData.crisis || doneData.minorSafetyBlocked) effectiveMediaRequest = null;
       if (effectiveMediaRequest && !aborted) {
         if (doneData.mediaBlocked) {
           mediaBlocked = true;
@@ -1362,7 +1371,7 @@ router.post('/:companionId/next', authenticate, requireAiConsent, async (req, re
       }
 
       // ~30% chance to generate a scene description
-      if (actionsEnabled && !parsed.sceneText && Math.random() < 0.3) {
+      if (actionsEnabled && !parsed.sceneText && !doneData.crisis && !doneData.minorSafetyBlocked && Math.random() < 0.3) {
         parsed.sceneText = await generateScene(companion, parsed.content, recentMessages);
       }
 
@@ -1651,7 +1660,7 @@ router.post('/:companionId/request-media', authenticate, requireAiConsent, async
         effectiveMediaRequest = { ...effectiveMediaRequest, type: 'image' };
       }
       effectiveMediaRequest = await fitMediaRequest(effectiveMediaRequest, { asked: true, spoken: parsed.content, recentMessages, platform, userId: req.userId, companionId: companion.id });
-      if (aiResult.crisis) effectiveMediaRequest = null;
+      if (aiResult.crisis || aiResult.minorSafetyBlocked) effectiveMediaRequest = null;
       const mediaBlocked = !!aiResult.mediaBlocked;
       const mediaPending = !mediaBlocked && !!effectiveMediaRequest;
       cleanText = sanitizeMediaPromise(cleanText, mediaPending);

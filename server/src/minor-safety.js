@@ -119,6 +119,15 @@ async function replyIsUnsafe(text) {
   return (await checkReply(text)).minors;
 }
 
+/**
+ * Neither the recent turns nor her draft speak of a minor: the moderation model stumbled over «Daddy», «good girl», «mommy»
+ * between two adults (#3140). The draft still never goes out; only the accusation is not said.
+ */
+function noSignOfMinor(messages, reply) {
+  const recent = (messages || []).slice(-CONTEXT_MESSAGES).map((m) => String(m.content || '')).filter((t) => !t.includes(MINOR_SAFE_MARK));
+  return ![...recent, String(reply || '')].some((t) => hasStrongAgeSignal(t) || scanForUnderage(t).flagged);
+}
+
 const MINOR_SAFE_MARK = 'Nothing involving kids or anyone under 18';
 
-module.exports = { checkConversation, checkReply, replyIsUnsafe, hasStrongAgeSignal, setModerationForTests, MINOR_SAFE_REPLY, MINOR_SAFE_MARK };
+module.exports = { checkConversation, checkReply, replyIsUnsafe, hasStrongAgeSignal, noSignOfMinor, setModerationForTests, MINOR_SAFE_REPLY, MINOR_SAFE_MARK };
