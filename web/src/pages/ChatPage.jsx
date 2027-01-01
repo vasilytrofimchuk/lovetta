@@ -30,7 +30,7 @@ export default function ChatPage() {
     hasMore, error, tipPromoMessage,
     mediaLoading, mediaLoadingType, showMediaButton,
     lastAssistantMessageId, setLastAssistantMessageId,
-    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError, takeDailyPhoto, tasteLeft,
+    loadChat, loadMore, sendMessage, triggerNext, requestMedia, dismissTip, clearError, takeDailyPhoto, tasteLeft, closed,
   } = useChat(companionId);
   const [showSheet, setShowSheet] = useState(false);
   const [today, setToday] = useState(null);
@@ -317,7 +317,7 @@ export default function ChatPage() {
 
       <ChatInput
         onSend={handleSend}
-        disabled={streaming}
+        disabled={streaming || closed}
         voice={!inTaste}
         audioPlaying={audioPlaying}
         onStopAudio={globalStopAudio}

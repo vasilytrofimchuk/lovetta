@@ -764,10 +764,12 @@ router.post('/:companionId/message', authenticate, requireAiConsent, async (req,
     if (minor) {
       const { rows: [saved] } = await pool.query(
         `INSERT INTO messages (conversation_id, role, content, quality_flags) VALUES ($1, 'assistant', $2, ARRAY['said_under_18']) RETURNING id`, [conversation.id, minor.line]);
+      const accountClosed = req.userId !== hisAge.KEEP_OPEN;
+      // Before the closing: from then on his other requests are refused, and the app has to know why.
+      res.write(`data: ${JSON.stringify({ type: 'chunk', text: minor.line, accountClosed })}\n\n`);
       await minor.close();
       replied = true;
-      res.write(`data: ${JSON.stringify({ type: 'chunk', text: minor.line })}\n\n`);
-      res.write(`data: ${JSON.stringify({ type: 'done', messageId: saved.id, content: minor.line, contextText: null, sceneText: null, mediaUrl: null, mediaType: null, mediaPending: false, accountClosed: true, tasteLeft: taste ? tasteTest.FREE_MESSAGES - taste : null })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'done', messageId: saved.id, content: minor.line, contextText: null, sceneText: null, mediaUrl: null, mediaType: null, mediaPending: false, accountClosed, tasteLeft: taste ? tasteTest.FREE_MESSAGES - taste : null })}\n\n`);
       return res.end();
     }
     // Asked now, read below: the answer comes while the prompt is being put together.
