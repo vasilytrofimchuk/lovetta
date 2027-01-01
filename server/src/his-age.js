@@ -12,7 +12,8 @@ const { trackerAlert } = require('./tracker-alert');
 const REASON = 'said_under_18 #3078';
 
 // 5–17 standing alone: not 15:30, 1.15, $15, 15%, 2015
-const NUMBER = String.raw`(?<![\p{L}\p{N}$€£₽#@/.,:+-])(?:[5-9]|1[0-7])(?![\p{N}%$€£°"″'’]|[.,:/-]\p{N})`;
+// (Chinese, Japanese and Korean write it with no space: 我15岁)
+const NUMBER = String.raw`(?<!(?![\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}])[\p{L}\p{N}$€£₽#@/.,:+-])(?:[5-9]|1[0-7])(?![\p{N}%$€£°"″'’]|[.,:/-]\p{N})`;
 // what the number counts when it is not an age, in the languages seen here
 const UNIT = String.raw`(?!\s*(?:-\s*)?(?:min|mins|minut\w*|hours?|hrs?|h|sec\w*|seconds?|days?|weeks?|months?|am|pm|a\.m|p\.m|o['’]?clock|cm|mm|m|km|kg|kilos?|lbs?|pounds?|inch\w*|in|ft|feet|foot|miles?|times?|x|bucks|dollars?|euros?|percent|hundred|thousand|million|k|stunden?|tagen?|wochen?|monaten?|uhr|horas?|minutos?|d[ií]as?|semanas?|meses|heures?|jours?|semaines?|mois|минут\p{L}*|час\p{L}*|дн\p{L}*|день|недел\p{L}*|месяц\p{L}*|см|км|кг|раз\p{L}*|руб\p{L}*)(?![\p{L}]))`;
 const NUMBER_RE = new RegExp(NUMBER + UNIT, 'iu');
@@ -100,9 +101,9 @@ function worthAsking(text, herLast = '') {
 
 /** Does he say he is under 18? */
 async function saysUnder18(text, herLast = '') {
-  if (!worthAsking(text, herLast)) return false;
   const said = digits(text).trim();
   if (saysOutright(said.slice(0, 2000), herLast)) return true;
+  if (!worthAsking(text, herLast)) return false;
   const { answer } = require('./taste');
   const { HER_MODEL, SERVICE_MODEL } = require('./ai');
   const his = `HIS MESSAGE: ${said.slice(0, 600)}`;
