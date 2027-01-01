@@ -17,6 +17,7 @@ const { authenticate, forgetUser } = require('./auth-middleware');
 const { undeliverableReason, sendVerificationEmail, sendResetEmail, sendNewRegistrationNotification, sendAppleReviewerLoginAlert } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
 const { isDisposableEmail, DISPOSABLE_EMAIL_ERROR } = require('./disposable-email');
+const { isSchoolEmail, SCHOOL_EMAIL_ERROR } = require('./school-email');
 const { checkEmailShape, allowVerificationMail } = require('./email-check');
 const { fireSignupPostback } = require('./trafficstars');
 const { classifyDevice } = require('./device');
@@ -141,6 +142,7 @@ router.post('/signup', authLimiter, async (req, res) => {
     if (isDisposableEmail(email)) {
       return res.status(400).json({ error: DISPOSABLE_EMAIL_ERROR });
     }
+    if (isSchoolEmail(email)) return res.status(400).json({ error: SCHOOL_EMAIL_ERROR });
 
     // Check duplicate
     const { rows: existing } = await pool.query(
@@ -477,6 +479,7 @@ router.post('/change-email', authenticate, resendLimiter, async (req, res) => {
     if (!shape.ok) return res.status(400).json({ error: shape.error, suggestion: shape.suggestion || null });
     if (!(await emailDomainExists(email))) return res.status(400).json({ error: EMAIL_DOMAIN_ERROR });
     if (isDisposableEmail(email)) return res.status(400).json({ error: DISPOSABLE_EMAIL_ERROR });
+    if (isSchoolEmail(email)) return res.status(400).json({ error: SCHOOL_EMAIL_ERROR });
     if (await undeliverableReason(email)) return res.status(400).json({ error: "We couldn't deliver mail to this address — use another one" });
     const { rows: dup } = await pool.query('SELECT id FROM users WHERE LOWER(email) = $1 AND id <> $2', [email, req.userId]);
     if (dup.length) return res.status(409).json({ error: 'An account with this email already exists' });
@@ -672,6 +675,7 @@ router.get('/google/callback', async (req, res) => {
           [googleId, picture, name, user.id]
         );
       } else {
+        if (isSchoolEmail(email)) return res.redirect('/my/login?error=school_email');
         // New Google user — try to use age/consent data from state param
         let birthMonth = null, birthYear = null, hasConsent = false;
         let stateRefCode = null;
@@ -817,6 +821,7 @@ router.post('/google/token', async (req, res) => {
           [googleId, picture, name, user.id]
         );
       } else {
+        if (isSchoolEmail(email)) return res.status(400).json({ error: SCHOOL_EMAIL_ERROR });
         // New user — require age + consent
         const bMonth = parseInt(birthMonth, 10);
         const bYear = parseInt(birthYear, 10);
@@ -967,6 +972,7 @@ router.post('/apple', authLimiter, async (req, res) => {
           [appleId, displayName, user.id, classifyEmail(email)]
         );
       } else {
+        if (isSchoolEmail(email)) return res.status(400).json({ error: SCHOOL_EMAIL_ERROR });
         // New user — require age/consent
         const month = parseInt(bm, 10);
         const year = parseInt(by, 10);

@@ -36,6 +36,23 @@ const router = Router();
 // custom_avatars.age is a range; the girl gets its middle.
 const AVATAR_AGES = { '18-22': 21, '23-29': 25, '30-39': 33, '40-50': 45 };
 
+/**
+ * A portrait we show ourselves: one of the faces to choose from, or a ready girl's. Her photos are drawn from it, so an
+ * address from the request could be the picture of a real person (tracker #3173). Her clip and age come from here as well.
+ */
+async function ourPortrait(pool, url) {
+  const { rows } = await pool.query(
+    `SELECT p.* FROM (
+       SELECT image_url, video_url, age::text AS age, FALSE AS ready FROM custom_avatars WHERE is_active AND image_url = $1
+       UNION ALL
+       SELECT avatar_url, video_url, age::text, TRUE FROM companion_templates WHERE is_active AND avatar_url = $1) p
+      WHERE NOT EXISTS (SELECT 1 FROM media_checks k WHERE k.url = p.image_url AND NOT k.ok)
+      ORDER BY p.ready LIMIT 1`, [url]);
+  if (!rows.length) return null;
+  const [face] = await withoutFailedVideos(pool, rows);
+  return { url: face.image_url, video: face.video_url || null, age: face.ready ? Number(face.age) : AVATAR_AGES[face.age] || null };
+}
+
 function withTimeout(promise, ms, label) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -152,7 +169,7 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       return res.status(403).json({ error: `Maximum ${maxCompanions} companions allowed` });
     }
 
-    const { templateId, name, personality, backstory, traits, communicationStyle, age, avatarUrl, videoUrl, voiceId } = req.body || {};
+    const { templateId, name, personality, backstory, traits, communicationStyle, age, avatarUrl, voiceId } = req.body || {};
     let companionData;
     let opener = null;
 
@@ -187,22 +204,19 @@ router.post('/', authenticate, requireAiConsent, async (req, res) => {
       if (!avatarUrl || !String(avatarUrl).trim()) {
         return res.status(400).json({ error: 'Avatar is required for custom companions' });
       }
-      // The app sends no age, so every created girl became 18 whatever her portrait looked like.
-      let avatarAge = null;
-      if (avatarUrl) {
-        const { rows } = await pool.query('SELECT age FROM custom_avatars WHERE image_url = $1 LIMIT 1', [avatarUrl]);
-        avatarAge = AVATAR_AGES[rows[0]?.age] || null;
-      }
+      const portrait = await ourPortrait(pool, String(avatarUrl).trim());
+      if (!portrait) return res.status(400).json({ error: 'This portrait is not available. Please choose another one.' });
       companionData = {
         template_id: null,
         name,
         personality,
         backstory: backstory || '',
-        avatar_url: avatarUrl || null,
-        video_url: videoUrl || null,
+        avatar_url: portrait.url,
+        video_url: portrait.video,
         traits: traits || [],
         communication_style: communicationStyle || 'playful',
-        age: Math.max(18, avatarAge || Number(age) || 25),
+        // The app sends no age: every created girl was 18 whatever her portrait looked like.
+        age: Math.max(18, portrait.age || Number(age) || 25),
         voice_id: voiceId || 'b089032e45db460fb1934ece75a8c51d',
       };
     }

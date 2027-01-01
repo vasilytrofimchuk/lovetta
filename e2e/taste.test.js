@@ -149,6 +149,51 @@ test.describe('Three messages before the paywall', () => {
     } finally { ai.plainChatCompletion = realPlain; }
   });
 
+  test('she names a dress her photo does not show: written again, then a ready line; a match, a dream and a silent check go as they are (#3213)', async ({ request }) => {
+    const realPlain = ai.plainChatCompletion;
+    let silent = false; const asked = [];
+    ai.plainChatCompletion = async (q, [m]) => {
+      if (!/VERDICT:/.test(q)) return { content: 'NO' };
+      asked.push(q);
+      if (silent) throw new Error('not configured');
+      if (/blue dress|платье/.test(m.content)) return { content: `WORDS: ${/платье/.test(m.content) ? 'я в синем платье' : 'I am in a blue dress'}\nVERDICT: CLASH` };
+      return { content: /picnic/.test(m.content) ? 'WORDS: none\nVERDICT: OFFER' : 'WORDS: none\nVERDICT: FINE' };
+    };
+    // each call of the chat model takes the next answer, the last one stays
+    const inTurn = (...list) => { reply = { get content() { return list.length > 1 ? list.shift() : list[0]; } }; };
+    const person = async () => {
+      const u = await newcomer(request);
+      await pool.query("UPDATE companion_media SET prompt = 'morning selfie by the window in a cream sweater', tags = ARRAY['selfie','sweater'] WHERE companion_id = $1", [u.girl]);
+      return u;
+    };
+    try {
+      const u = await person();
+      inTurn('Another photo of me, I am in a blue dress.', 'Here I am in my sweater.');
+      expect((await say(u, 'hi')).done.content).toBe('Here I am in my sweater.');
+      expect(asked[0], 'the check knows the photo, not its hour').toContain('selfie by the window in a cream sweater; sweater.');
+      expect(prompts[0], 'so does she').toContain('it shows: selfie by the window in a cream sweater');
+      expect(prompts[1]).toContain('WRITE THIS REPLY AGAIN');
+
+      const twice = await person();
+      inTurn('Вот другое моё фото — я в синем платье.');
+      const { done } = await say(twice, 'hi');
+      expect(done.mediaUrl).toBeTruthy();
+      expect(done.content).toBe(taste.SELFIE_LINE);
+
+      for (const fine of ['Me by the window in my sweater.', 'Imagine us at a picnic, me in a sundress.']) {
+        const v = await person();
+        inTurn(fine); prompts = [];
+        expect((await say(v, 'hi')).done.content).toBe(fine);
+        expect(prompts).toHaveLength(1);
+      }
+
+      silent = true;
+      const w = await person();
+      inTurn('I am in a blue dress.');
+      expect((await say(w, 'hi')).done.content).toBe('I am in a blue dress.');
+    } finally { ai.plainChatCompletion = realPlain; }
+  });
+
   test('a blank cheque never reaches him: rewritten, then her ready honest line (#2237)', async ({ request }) => {
     const u = await newcomer(request);
     reply = { content: "You're right, I keep steering. So no redirects — tell me what you want and I'll listen." };

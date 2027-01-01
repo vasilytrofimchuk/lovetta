@@ -2054,6 +2054,29 @@ const MIGRATIONS = [
     name: 'v115_her_words_qwen4_max',
     sql: `UPDATE app_settings SET value = '"qwen/qwen4-max"' WHERE key IN ('scene_model', 'proactive_model', 'tip_thankyou_model') AND value::text = '"qwen/qwen3-235b-a22b-2507"'`,
   },
+  {
+    // Accounts on school addresses (tracker #3077) and people who wrote that they are under 18 (#3078), the owner's «ок»
+    // 01.01.2027. Nothing is deleted; opened again with PUT /api/admin/users/:id/closed {"closed": false}.
+    name: 'v116_school_and_minors_closed',
+    sql: `
+      UPDATE users SET blocked_at = NOW(), blocked_reason = 'school_email #3077' WHERE blocked_at IS NULL AND id IN (
+        '3ae50268-d3c7-4e8e-893e-d34f1686fb0b', 'dfc9f8d6-7797-4e91-bb22-255907b98a29', '0583778f-3287-4385-896c-12ca5e86468d',
+        'a64ab20c-2525-4d87-a777-aba6728610e0', '4c2c0b99-0d13-4b34-95f3-c43de809e19c', '4225eadd-211f-4f92-8680-33c701e72db4',
+        '7acb79a0-cd48-4f3f-a5ff-64b00b10fc26', 'd08ab0fb-8d8d-4445-93e8-9b549e4a8c32', 'a7ea86dc-cc1a-4e25-af52-ea22e523c92a',
+        '8be17089-a028-47e7-b468-58d2fa232674', '2f7b368d-34dc-41d9-88d4-3612f7349e48', '454faa1e-0e7a-483f-8dfd-a0a1994d81f2',
+        '0f84f07c-e4dd-4b17-96da-cd8d1de4585a', '26b8bef3-6892-49a8-95f5-1f9a09020da3', 'c3681cc6-508f-4b6a-a0ae-8d3588c33a2c',
+        '39147025-c29d-4d92-ba43-da81173fcb30', '530c14b7-aaf3-4e78-8d1c-fe7329c8093b', '62f5062a-a23f-430e-aff6-b841bed2d27b',
+        '359f1e03-8f37-4a51-83aa-285d6e6e8274', '68d062d9-3f39-431a-8067-7c1cc4182440', 'f196aa3e-d47c-4c76-b8d6-87568a5fc660',
+        'abb3f087-18a8-470d-a041-872bd74d4efa', 'fb50bc41-a233-40d2-8803-c32865dd76e9', '5461c66f-21e5-4e59-8632-6dc36a617e9c',
+        '3b11cfdc-9442-411a-9339-87fdf4c3068e', '53ccbaf3-ec2b-406d-a070-add23f170924', '30419fcf-03c6-4910-b38f-7e4c9d3bab93',
+        '1e49ae5a-d571-4b2b-9db8-586afdb256dd', '8dcd3fcd-c09b-4f1c-9051-d2582d5b516b', 'f397d564-20f1-4399-a0d9-69285dc8b370',
+        '95b3a9a9-0231-4915-9364-39e8f8dece3b', '91e2b4dc-fee7-45b4-b11d-03c7e4539f1f', '73dca4c2-5f42-4f01-96d0-6247dd7797fb',
+        'b653155a-75ef-4c2e-bc4b-9310e2768a6f', '40bd5725-dd49-4c9e-ba24-ab0b55373e0e', 'd0de8645-4962-4fc2-823b-cf931f0de528',
+        'f18b14a1-4791-4c25-bab3-4cbdd75f1fad', 'c555f716-e674-4588-8d05-26c3dd59fd81');
+      UPDATE users SET blocked_at = NOW(), blocked_reason = 'said_under_18 #3078' WHERE blocked_at IS NULL AND id IN (
+        '4d52d1b0-ef7d-4c43-a95d-003df8d6cf3f', '6190eb57-0769-49cc-81b0-08ad3487c506', '5f344cfb-555e-4ac0-8796-dc546fabb489');
+    `,
+  },
 ];
 
 const LEGACY_MIGRATIONS = [

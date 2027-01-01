@@ -443,6 +443,23 @@ async function processCompanionReply({ from, to, subject, text, html, headers })
   );
   await pool.query('UPDATE conversations SET last_message_at = NOW() WHERE id = $1', [conversation.id]);
 
+  // «I'm 15» in a letter: the same firm answer, and the account is closed (#3078).
+  const { rows: lastLines } = await pool.query(
+    'SELECT role, content FROM messages WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20', [conversation.id]);
+  const minor = await require('./his-age').check(pool, {
+    userId, companionId: companion.id, text: replyText, herLast: lastLines.find((m) => m.role === 'assistant')?.content,
+    said: lastLines.filter((m) => m.role === 'user').map((m) => m.content).slice(0, 10),
+  });
+  if (minor) {
+    await pool.query("INSERT INTO messages (conversation_id, role, content, quality_flags) VALUES ($1, 'assistant', $2, ARRAY['said_under_18'])", [conversation.id, minor.line]);
+    await minor.close();
+    await sendCompanionEmail({
+      isReply: true, companionName: companion.name, companionId: companion.id, toEmail: userEmail, messageContent: minor.line,
+      conversationId: conversation.id, inReplyTo: (headers || {})['message-id'] || (headers || {})['Message-ID'] || null,
+    });
+    return;
+  }
+
   const { rows: [sentToday] } = await pool.query(
     `SELECT COUNT(*)::int AS n FROM companion_emails
       WHERE user_id = $1 AND direction = 'outbound' AND created_at > NOW() - INTERVAL '24 hours'`, [userId]

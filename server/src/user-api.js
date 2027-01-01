@@ -9,6 +9,7 @@ const { requestPlatform, getTextLevel, getPlatformPhotoLimit } = require('./cont
 const { getVapidPublicKey } = require('./push');
 const { sendEmail, ADMIN_EMAIL } = require('./email');
 const { emailDomainExists, EMAIL_DOMAIN_ERROR } = require('./email-domain');
+const { isSchoolEmail, SCHOOL_EMAIL_ERROR } = require('./school-email');
 const { logEvent, EVENT_TYPES, CLIENT_STEPS } = require('./events');
 const { hasConsent, setConsent } = require('./ai-consent');
 const { detectPlatform } = require('./content-levels');
@@ -312,6 +313,7 @@ router.put('/real-email', authenticate, async (req, res) => {
     if (!(await emailDomainExists(normalizedEmail))) {
       return res.status(400).json({ error: EMAIL_DOMAIN_ERROR });
     }
+    if (isSchoolEmail(normalizedEmail)) return res.status(400).json({ error: SCHOOL_EMAIL_ERROR });
     const pool = getPool();
 
     // Check if email is already taken by another user
