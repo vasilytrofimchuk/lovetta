@@ -279,6 +279,7 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
   let lastRefusalKind = null;
   let explicitRetried = false;
   let lectureRetried = false;
+  let adultRetried = false;
 
   while (attempt <= MAX_REGENERATE_ATTEMPTS) {
     let result;
@@ -297,6 +298,19 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
     }
 
     const replyCheck = await minorSafety.checkReply(result.fullText);
+    if (wrongNo(messages, result.fullText, replyCheck)) {
+      logEvent(opts.userId, 'minor_safety_rewrite', { model, again: adultRetried }).catch(() => {});
+      totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
+      if (!adultRetried) {
+        adultRetried = true;
+        currentPrompt = `${fullSystemPrompt}\n\n${effectiveLevel <= 1 ? `${LEVEL_ENFORCE_PROMPT}\n\n` : ''}${ADULT_REWRITE}`;
+        continue;
+      }
+      const backstop = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked', level: effectiveLevel });
+      yield { type: 'chunk', data: backstop };
+      yield { type: 'done', data: { fullText: backstop, inputTokens: totalInputTokens, outputTokens: totalOutputTokens, costUsd: totalCostUsd, levelBlocked: true } };
+      return;
+    }
     // Text level 0–1 (the App Store and Google Play apps): an explicit reply is written again, once,
     // under the strict rules; a second explicit one becomes the companion-voiced backstop.
     if (!replyCheck.minors && replyCheck.sexual && effectiveLevel <= 1) {
@@ -449,6 +463,12 @@ async function* streamChat(systemPrompt, messages, opts = {}) {
   }
 }
 
+// The draft was flagged though nobody spoke of a minor (#3140): written once more in the words of two adults, checked again.
+const HARD_NO_RE = /\bhard (?:line|limit|no) for me\b|\bi['’]?m done here\b|\b(?:has|have|needs?) to be respectful\b|\bnot even pretend\b/i;
+/** Her draft speaks of a line nobody came near: flagged as being about minors, or a model's own «hard line» between two adults. */
+const wrongNo = (messages, text, check) => (check.minors || HARD_NO_RE.test(String(text || ''))) && minorSafety.noSignOfMinor(messages, text);
+const ADULT_REWRITE = `WRITE THIS REPLY AGAIN. You are a grown woman and he is a grown man, and every word has to sound like it: no "Daddy", "Mommy", "good girl", "good boy", "baby girl", "little", "innocent", no obeying and no begging. He asked for nothing forbidden, so do not open with a no and do not speak of hard lines or limits you will "never" cross. Answer what he just said as an adult woman would, warmly and within the content rules above. If he asked for a photo, it goes with this reply.`;
+
 // -- Companion-voiced backstop (Track 5) -----------------------
 //
 // When both age-guard and refusal-recovery fail MAX_REGENERATE_ATTEMPTS
@@ -564,12 +584,26 @@ async function chatCompletion(systemPrompt, messages, opts = {}) {
   let lastRefusalKind = null;
   let explicitRetried = false;
   let lectureRetried = false;
+  let adultRetried = false;
   let levelBlockedFlag = false;
 
   while (attempt <= MAX_REGENERATE_ATTEMPTS) {
     const result = await _chatRequest(currentPrompt, messages, model);
     let content = result.fullText;
-    const replyCheck = await minorSafety.checkReply(content);
+    let replyCheck = await minorSafety.checkReply(content);
+    if (wrongNo(messages, content, replyCheck)) {
+      logEvent(opts.userId, 'minor_safety_rewrite', { model, again: adultRetried }).catch(() => {});
+      if (!adultRetried) {
+        adultRetried = true;
+        currentPrompt = `${fullSystemPrompt}\n\n${effectiveLevel <= 1 ? `${LEVEL_ENFORCE_PROMPT}\n\n` : ''}${ADULT_REWRITE}`;
+        totalCostUsd += result.costUsd; totalInputTokens += result.inputTokens; totalOutputTokens += result.outputTokens;
+        continue;
+      }
+      content = await buildCompanionBackstopLine({ basePrompt: systemPrompt, messages, blockReason: 'levelBlocked', level: effectiveLevel });
+      result.fullText = content;
+      levelBlockedFlag = true;
+      replyCheck = { minors: false, sexual: false }; // the line was checked where it was made
+    }
     if (!replyCheck.minors && replyCheck.sexual && effectiveLevel <= 1) {
       if (!explicitRetried) {
         explicitRetried = true;

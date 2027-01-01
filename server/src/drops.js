@@ -44,7 +44,7 @@ async function currentGirl(pool, userId) {
  */
 async function unseenMedia(pool, { userId, avatarUrl, type, level, tags = [], holiday = null, spoken = null }) {
   const { rows } = await pool.query(
-    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags, cm.prompt, cm.holiday FROM companion_media cm
+    `SELECT cm.media_url, cm.media_type, cm.caption, cm.content_level, cm.tags, cm.outfit, cm.prompt, cm.holiday FROM companion_media cm
        JOIN user_companions uc ON uc.id = cm.companion_id
       WHERE uc.avatar_url = $1 AND cm.media_type = $2 AND ${require('./wardrobe').fileFitsSql('cm', level)}
         AND ($4::text IS NULL AND cm.holiday IS NULL OR cm.holiday = $4)

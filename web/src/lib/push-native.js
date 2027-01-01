@@ -11,10 +11,10 @@ export async function registerNativePush() {
   const { PushNotifications } = await import('@capacitor/push-notifications')
 
   // Set up listeners BEFORE requesting permissions (iOS may auto-register on grant)
+  let timeout
+  let giveUp
   const tokenPromise = new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error('Push registration timed out after 15s'))
-    }, 15000)
+    giveUp = () => reject(new Error('Push registration timed out after 15s'))
 
     PushNotifications.addListener('registration', async (token) => {
       clearTimeout(timeout)
@@ -41,6 +41,8 @@ export async function registerNativePush() {
     throw new Error('Push notification permission denied')
   }
 
+  // Counted from here: the time he spends on the system question is not a failure (#3163).
+  timeout = setTimeout(giveUp, 15000)
   await PushNotifications.register()
   console.log('[push] register() called, waiting for token...')
 

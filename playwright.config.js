@@ -51,7 +51,7 @@ module.exports = defineConfig({
     {
       name: 'ai', // настоящий ИИ не зовёт; после групп, которые меняют общие настройки (трекер #1823)
       dependencies: ['girl-pick'],
-      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'close-scene.test.js', 'photo-request.test.js', 'photo-ask.test.js', 'moves-on.test.js'],
+      testMatch: ['ai.test.js', 'chat-quality.test.js', 'crisis.test.js', 'tip-ask.test.js', 'companion-mail.test.js', 'close-scene.test.js', 'photo-request.test.js', 'photo-ask.test.js', 'moves-on.test.js', 'false-alarms.test.js'],
     },
     {
       name: 'ui',

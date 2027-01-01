@@ -20,7 +20,7 @@ async function companionPlatform(req) {
 const { getUserSubscription, isSubscriptionActive } = require('./billing');
 
 
-const { truncateNatural } = require('./text-trim');
+const { truncateNatural, sceneLine } = require('./text-trim');
 
 const { listMemories, forgetMemory } = require('./engagement');
 const { requireAiConsent } = require('./ai-consent');
@@ -307,12 +307,7 @@ Examples:
           sceneTimeoutMs,
           'first companion scene'
         );
-        let scene = sceneResult.content
-          .split('\n')[0]
-          .replace(/^["'\[\(-]|["'\]\)]$/g, '')
-          .replace(/[.!]$/, '')
-          .trim();
-        sceneText = truncateNatural(scene, 8);
+        sceneText = sceneLine(sceneResult.content);
       } catch (err) {
         console.warn('[companions] Scene generation failed:', err.message);
       }

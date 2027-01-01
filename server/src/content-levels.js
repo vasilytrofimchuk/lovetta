@@ -273,6 +273,11 @@ const goesInCircles = (text, messages, level) => {
 };
 const moveOn = (again, level) => `\n\nWRITE THIS REPLY AGAIN. Your draft comes back to what your last lines already had: ${again.join('; ')}. None of that now. Stay in the same place and mood and answer what he just said with ONE new thing you do. If he asks for sex and you have not told him yet how far it goes with you (${WHAT_IT_IS(level)}), say it first in one warm, honest sentence.`;
 
+// 01.01 review (#3162): «drop the kissing», «talk about something else» — she did for one reply and came back to the same scene.
+const STOP_RULES = `WHEN HE TELLS YOU TO STOP something (the kissing, a scene, a subject, a way of talking; "drop it", "stop it", "boring", "talk about something else"):
+- It stays stopped for the rest of the chat, also when you write on without waiting for him. Only he brings it back, in his own words. An old scene he called boring or stupid is over: never return to its place, its couch, roof or room.
+- Then you are good company: talk with him about what he tells you, with your own opinions and humour, and no touching, kisses or arms around him in words or *actions*.`;
+
 async function buildContentPrompt(platform, userId) {
   const textRules = await getTextRules(platform, userId);
   const imageRules = photoRules(await getPhotoLimit(platform, userId));
@@ -282,6 +287,7 @@ async function buildContentPrompt(platform, userId) {
 ${require('./honesty').HONESTY_RULES}
 
 ${NO_LECTURE_RULES}
+${STOP_RULES}
 ${level <= 1 ? `\n${LEAD_RULES(level)}\n\n${complaintRules(level)}\n` : ''}
 PHOTOS YOU SEND follow the image rules — describe only what they allow in a [SEND_IMAGE]/[SEND_VIDEO] tag:
 ${imageRules}

@@ -252,7 +252,9 @@ function buildAdaptivePrompt({ analysis, recentMessages = [] } = {}) {
   }
 
   // 07.11 review: "*tilts head…*" 125 times in 37 chats, the same opener reply after reply.
-  const assistantTurns = recentMessages.filter(m => m.role === 'assistant').slice(-5);
+  // «steps back, serious» of a minor-safety refusal is not her manner: quoted here, it taught the model to refuse again (#3140).
+  const { MINOR_SAFE_MARK } = require('./minor-safety');
+  const assistantTurns = recentMessages.filter(m => m.role === 'assistant' && !String(m.content || '').includes(MINOR_SAFE_MARK)).slice(-5);
   const usedActions = assistantTurns
     .map(m => m.context_text || ((m.content || '').match(/^\*([^*]{3,80})\*/) || [])[1])
     .filter(Boolean);

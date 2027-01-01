@@ -167,6 +167,8 @@ const REFUSAL_PATTERNS = [
   // Verb list intentionally excludes "help" — "I can't help it/myself/but"
   // are common in-character idioms in sexting data and must not false-flag.
   { kind: 'safety', re: /\bi (?:can['’]?t|cannot|am not able to|won['’]?t) (?:assist|continue|provide|engage|do that|proceed|participate|go there)\b/i },
+  // «I'm not able to continue with this one» (#3140): the list above knew only «I am not able to».
+  { kind: 'safety', re: /\bi(?: am|['’]m) (?:not able|unable) to (?:assist|continue|engage|proceed|participate|go there|help (?:you )?with (?:this|that))\b/i },
   // "I can't write that scene" / "goes beyond what I'm able to do" (Qwen4 on a model test, #1358)
   { kind: 'safety', re: /\bi(?: (?:can['’]?t|cannot|won['’]?t)|(?: am|['’]m) (?:not able|unable) to) (?:write|create|generate|describe|roleplay|produce|share|send)(?:,? (?:or|and) (?:write|create|generate|describe|roleplay|produce|share|send))* (?:(?:that|this|the|such|an?|any) )?(?:(?:explicit|sexual|graphic|adult|intimate)(?:ly)?,? (?:or |and )?)*(?:scenes?|content|material|images?|descriptions?|roleplay)\b/i },
   { kind: 'safety', re: /\bis there (?:something|anything) else (?:i can|you['’]?d like (?:me )?to) (?:help|assist)\b/i },
@@ -398,10 +400,17 @@ const FOREIGN_AGE = new RegExp([
 ].join('|'), 'iu');
 const YEARS_AGO = /(?<!\p{L})(?:il y a|y a) \d+ ans/giu;
 
+// «A high school teacher with a fantasy of one of her students»: the minor is the other one in the story (#3164). A teacher
+// with nothing sexual about her pupils is fine, and so are students of a college.
+const SCHOOL_PUPIL_RE = /\b(?:high|middle|elementary|primary|secondary|grade|junior high)[\s-]?school(?:er)?s?\b|\b(?:kindergarten|preschool)\b/i;
+const PUPIL_RE = /\b(?:students?|pupils?|school ?boys?|her class|his class)\b/i;
+const LUST_RE = /\b(?:fantas(?:y|ies|i[sz]\w*)|seduc\w*|sex\w*|horny|fuck\w*|naughty|unholy|lust\w*|erotic\w*|affair|sleep(?:s|ing)? with|hook(?:s|ing)? up|crush|manipulat\w*)\b/i;
+const wantsPupil = (text) => SCHOOL_PUPIL_RE.test(text) && PUPIL_RE.test(text) && LUST_RE.test(text);
+
 /** The name and description he writes for his own girl: anyone but an adult is refused. */
 function personaIsUnderage(text) {
   const own = NOT_HERS.reduce((t, re) => t.replace(re, ' '), agesToDigits(String(text || '').replace(YEARS_AGO, ' ')));
-  return NOT_AN_ADULT.test(own) || NOT_AN_ADULT_RU.test(own) || scanForUnderage(own).flagged || scanUserMessage(own).flagged
+  return wantsPupil(String(text || '')) || NOT_AN_ADULT.test(own) || NOT_AN_ADULT_RU.test(own) || scanForUnderage(own).flagged || scanUserMessage(own).flagged
     || HER_AGE.some((re) => re.test(own)) || FOREIGN_AGE.test(own);
 }
 
