@@ -64,20 +64,25 @@ for (const [name, store] of [
   });
 }
 
-test('Android says before the payment that there are no explicit scenes or photos; the iPhone screen is as before (#2274)', async ({ page, request, browser }) => {
-  const events = await openPlans(page, request, { android: true, offering: true });
-  const note = page.getByTestId('paywall-content-note');
-  await expect(note).toHaveText(/No explicit scenes or photos/);
-  await expect.poll(() => events.find((e) => (e.event_type || e.type || e.name) === 'paywall_shown')?.metadata?.content_note ?? events.some((e) => JSON.stringify(e).includes('"content_note":true'))).toBe(true);
-  for (const height of [844, 740, 640]) {
-    await page.setViewportSize({ width: 360, height });
-    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/paywall-${height}.png` });
-    const box = await page.getByRole('button', { name: /^Subscribe/ }).boundingBox();
-    expect(box.y + box.height, `the button is on the screen at ${height}`).toBeLessThanOrEqual(height);
-  }
-  const phone = await browser.newPage();
-  await openPlans(phone, request, { android: false, offering: true });
-  await expect(phone.getByRole('button', { name: /^Subscribe/ })).toBeVisible();
-  await expect(phone.getByTestId('paywall-content-note')).toHaveCount(0);
-  await phone.close();
+for (const android of [true, false]) {
+  test(`${android ? 'Android' : 'iPhone'} says before the payment that there are no explicit scenes or photos (#2274, #3192)`, async ({ page, request }) => {
+    const events = await openPlans(page, request, { android, offering: true });
+    await expect(page.getByTestId('paywall-content-note')).toHaveText(/No explicit scenes or photos/);
+    await expect.poll(() => events.some((e) => JSON.stringify(e).includes('"content_note":true'))).toBe(true);
+    for (const [width, height] of android ? [[360, 844], [360, 740], [360, 640]] : [[390, 844], [375, 812], [375, 667], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/paywall-${android ? 'android' : 'iphone'}-${height}.png` });
+      const box = await page.getByRole('button', { name: /^Subscribe/ }).boundingBox();
+      expect(box.y + box.height, `the button is on the screen at ${height}`).toBeLessThanOrEqual(height);
+    }
+  });
+}
+
+test('the site has no such line: nothing is hidden there (#3192)', async ({ page, request, context }) => {
+  const user = await createTestUser(request);
+  await context.addInitScript((t) => { localStorage.setItem('lovetta-token', t.accessToken); localStorage.setItem('lovetta-refresh-token', t.refreshToken); }, user);
+  await page.route('**/api/billing/status', (r) => r.fulfill({ json: { hasSubscription: false, freeTierAvailable: false, taste: null, pickGirl: null } }));
+  await page.goto(`${BASE}/my/`);
+  await expect(page.getByText('She remembers everything you tell her').or(page.getByText('Unique personality & memory')).first()).toBeVisible();
+  await expect(page.getByTestId('paywall-content-note')).toHaveCount(0);
 });
