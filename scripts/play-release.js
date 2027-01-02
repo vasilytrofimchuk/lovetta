@@ -19,6 +19,9 @@ const die = (...a) => { console.error(...a); process.exit(1); };
 const PKG = arg('package') || 'ai.lovetta.app';
 const API = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PKG}`;
 const UPLOAD = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${PKG}`;
+/** What waits for Google's review stays there: without this word a commit takes it out of the review and sends everything anew, internal testing too (game-template #3230). */
+const REVIEW = 'changesInReviewBehavior=ERROR_IF_IN_REVIEW';
+const waits = (t) => (/in.?review/i.test(t) ? 'REFUSED: another version waits for Google\'s review, nothing was sent and it keeps its place. ' : '');
 const BUNDLE = arg('bundle') || path.join(__dirname, '..', 'web/android/app/build/outputs/bundle/release/app-release.aab');
 
 function credentials() {
@@ -76,8 +79,8 @@ async function must(what, p) { const r = await p; if (!r.ok) die(`${what} failed
   await must('set track', api('PUT', `${API}/edits/${edit}/tracks/${track}`, { track, releases: [{
     name: arg('name') || `${up.versionCode}`, versionCodes: [String(up.versionCode)], status,
     ...(notes ? { releaseNotes: [{ language: 'en-US', text: notes }] } : {}) }] }));
-  let c = await api('POST', `${API}/edits/${edit}:commit`, {});
-  if (!c.ok && c.text.includes('changesNotSentForReview')) c = await api('POST', `${API}/edits/${edit}:commit?changesNotSentForReview=true`, {});
-  if (!c.ok) die(`commit failed (${c.status}): ${c.text.slice(0, 600)}`);
+  let c = await api('POST', `${API}/edits/${edit}:commit?${REVIEW}`, {});
+  if (!c.ok && c.text.includes('changesNotSentForReview')) c = await api('POST', `${API}/edits/${edit}:commit?${REVIEW}&changesNotSentForReview=true`, {});
+  if (!c.ok) die(`${waits(c.text)}commit failed (${c.status}): ${c.text.slice(0, 600)}`);
   console.log(`committed: ${track} ← ${up.versionCode} [${status}]`);
 })().catch(e => die(e.stack || e.message));

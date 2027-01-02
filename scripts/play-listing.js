@@ -17,6 +17,9 @@ const PKG = C.package;
 const LANG = C.language || 'en-US';
 const API = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PKG}`;
 const UPLOAD = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${PKG}`;
+/** What waits for Google's review stays there: without this word a commit takes it out of the review and sends everything anew, internal testing too (game-template #3230). */
+const REVIEW = 'changesInReviewBehavior=ERROR_IF_IN_REVIEW';
+const waits = (t) => (/in.?review/i.test(t) ? 'REFUSED: another version waits for Google\'s review, nothing was sent and it keeps its place. ' : '');
 
 function credentials() {
   const out = {};
@@ -64,12 +67,12 @@ async function api(method, url, body, raw, type) {
     console.log(`${type}: ${files.length} uploaded`);
   }
 
-  let r = await fetch(`${API}/edits/${edit}:commit`, { method: 'POST', headers: { Authorization: auth } });
+  let r = await fetch(`${API}/edits/${edit}:commit?${REVIEW}`, { method: 'POST', headers: { Authorization: auth } });
   let txt = await r.text();
   if (!r.ok && txt.includes('changesNotSentForReview')) {
-    r = await fetch(`${API}/edits/${edit}:commit?changesNotSentForReview=true`, { method: 'POST', headers: { Authorization: auth } });
+    r = await fetch(`${API}/edits/${edit}:commit?${REVIEW}&changesNotSentForReview=true`, { method: 'POST', headers: { Authorization: auth } });
     txt = await r.text();
   }
-  if (!r.ok) die(`commit failed (${r.status}): ${txt.replace(/\s+/g, ' ').slice(0, 500)}`);
+  if (!r.ok) die(`${waits(txt)}commit failed (${r.status}): ${txt.replace(/\s+/g, ' ').slice(0, 500)}`);
   console.log('committed');
 })().catch(e => die(e.stack || e.message));
